@@ -67,18 +67,21 @@ import type { AttentionItem } from "./dashboard/attention";
 import type { CohortClient } from "@/lib/coachingApi";
 import {
   deriveLandingPriceLabel,
-  deriveRevenueSimulatorFromDraft,
+  deriveSandboxEconomicsFromDraft,
   deriveSandboxPersonaFromDraft,
   loadCoachApplicationDraft,
+  WIZARD_STEPS,
 } from "@/lib/coachApplicationDraft";
 
 import {
   AUTO_REPLIES,
+  buildRevenueHistory,
+  buildRevenueTexts,
+  buildSandboxOverview,
+  buildSandboxPayouts,
   ILLUSTRATIVE_PLATFORM_FEE_PCT,
   MESSAGE_THREADS,
-  REVENUE_HISTORY,
   REVENUE_SIMULATOR_LIMITS,
-  REVENUE_TEXTS,
   SANDBOX_ASSIGNED_PLANS,
   SANDBOX_BRAIN_QA,
   SANDBOX_CHECKINS,
@@ -88,7 +91,6 @@ import {
   SANDBOX_MATERIALS,
   SANDBOX_NOTIFICATIONS,
   SANDBOX_OVERVIEW,
-  SANDBOX_PAYOUTS,
   SANDBOX_ROSTER,
   SANDBOX_TEMPLATES,
   type RevenuePoint,
@@ -289,10 +291,17 @@ export function CoachDashboardSandbox() {
     () => deriveSandboxPersonaFromDraft(applicationDraft),
     [applicationDraft],
   );
-  const simulatorSeed = useMemo(
-    () => deriveRevenueSimulatorFromDraft(applicationDraft),
+  // One economics object drives every revenue surface — Today card, growth
+  // panel, revenue texts, payouts, simulator — so they can never disagree.
+  const economics = useMemo(
+    () => deriveSandboxEconomicsFromDraft(applicationDraft),
     [applicationDraft],
   );
+  const simulatorSeed = economics.seed;
+  const sandboxOverview = useMemo(() => buildSandboxOverview(economics), [economics]);
+  const revenueHistory = useMemo(() => buildRevenueHistory(economics), [economics]);
+  const sandboxPayouts = useMemo(() => buildSandboxPayouts(economics), [economics]);
+  const allRevenueTexts = useMemo(() => buildRevenueTexts(economics), [economics]);
   const landingPriceLabel = useMemo(
     () => deriveLandingPriceLabel(applicationDraft, simulatorSeed.tier1PriceDollars),
     [applicationDraft, simulatorSeed.tier1PriceDollars],
@@ -312,7 +321,7 @@ export function CoachDashboardSandbox() {
   const [checkInReply, setCheckInReply] = useState("");
 
   /* Revenue-texts simulator state */
-  const [revenueTexts, setRevenueTexts] = useState(() => REVENUE_TEXTS.slice(0, 2));
+  const [revenueTexts, setRevenueTexts] = useState(() => allRevenueTexts.slice(0, 2));
   const [autoLaunch, setAutoLaunch] = useState(false);
 
   /* Brain state */
@@ -586,8 +595,8 @@ export function CoachDashboardSandbox() {
 
   const simulateSale = useCallback(() => {
     setRevenueTexts((prev) => {
-      if (prev.length >= REVENUE_TEXTS.length) return prev;
-      return REVENUE_TEXTS.slice(0, prev.length + 1);
+      if (prev.length >= allRevenueTexts.length) return prev;
+      return allRevenueTexts.slice(0, prev.length + 1);
     });
   }, []);
 
@@ -599,13 +608,13 @@ export function CoachDashboardSandbox() {
     }
     autoTimerRef.current = setInterval(() => {
       setRevenueTexts((prev) => {
-        if (prev.length >= REVENUE_TEXTS.length) {
+        if (prev.length >= allRevenueTexts.length) {
           if (autoTimerRef.current) clearInterval(autoTimerRef.current);
           autoTimerRef.current = null;
           setAutoLaunch(false);
           return prev;
         }
-        return REVENUE_TEXTS.slice(0, prev.length + 1);
+        return allRevenueTexts.slice(0, prev.length + 1);
       });
     }, 2000);
     return () => {
@@ -730,7 +739,7 @@ export function CoachDashboardSandbox() {
       case "today":
         return (
           <TodayPanel
-            overview={SANDBOX_OVERVIEW}
+            overview={sandboxOverview}
             firstName={coachPersona.first_name}
             pendingPlanReviews={pendingPlanReviews}
             brainEnabled
@@ -1499,7 +1508,7 @@ export function CoachDashboardSandbox() {
             <div className="grid gap-4 lg:grid-cols-2">
               <PanelCard title="Revenue over time" hint="Illustrative demo data.">
                 <div className="p-4 sm:p-5">
-                  <RevenueChart data={REVENUE_HISTORY} />
+                  <RevenueChart data={revenueHistory} />
                 </div>
               </PanelCard>
 
@@ -1570,7 +1579,7 @@ export function CoachDashboardSandbox() {
                     <button
                       type="button"
                       onClick={simulateSale}
-                      disabled={revenueTexts.length >= REVENUE_TEXTS.length}
+                      disabled={revenueTexts.length >= allRevenueTexts.length}
                       className="flex items-center gap-1.5 rounded-lg bg-amber-400 px-4 py-2 text-sm font-bold text-black transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Smartphone size={14} /> Simulate a sale
@@ -1578,7 +1587,7 @@ export function CoachDashboardSandbox() {
                     <button
                       type="button"
                       onClick={() => setAutoLaunch((v) => !v)}
-                      disabled={revenueTexts.length >= REVENUE_TEXTS.length}
+                      disabled={revenueTexts.length >= allRevenueTexts.length}
                       className={`rounded-lg border px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
                         autoLaunch
                           ? "border-amber-400/60 text-amber-300"
@@ -1591,7 +1600,7 @@ export function CoachDashboardSandbox() {
                       type="button"
                       onClick={() => {
                         setAutoLaunch(false);
-                        setRevenueTexts(REVENUE_TEXTS.slice(0, 2));
+                        setRevenueTexts(allRevenueTexts.slice(0, 2));
                       }}
                       className="rounded-lg px-2.5 py-2 text-xs font-semibold text-text-muted transition hover:text-text-secondary"
                     >
@@ -1599,7 +1608,7 @@ export function CoachDashboardSandbox() {
                     </button>
                   </div>
                   <p className="text-[11px] text-text-muted">
-                    {revenueTexts.length} of {REVENUE_TEXTS.length} launch-day texts received —
+                    {revenueTexts.length} of {allRevenueTexts.length} launch-day texts received —
                     all simulated, no SMS is ever sent from this page.
                   </p>
                 </div>
@@ -1811,7 +1820,7 @@ export function CoachDashboardSandbox() {
                   <input
                     id="sandbox-profile-price"
                     type="text"
-                    defaultValue="$199"
+                    defaultValue={`$${economics.seed.tier1PriceDollars}`}
                     className="mt-1.5 h-10 w-full rounded-lg border border-border-soft bg-surface-muted px-3 text-sm text-text-primary outline-none focus:border-amber-400/60"
                   />
                 </div>
@@ -1829,12 +1838,12 @@ export function CoachDashboardSandbox() {
 
             <PanelCard
               title="Payouts"
-              hint="Weekly direct deposits of your coaching revenue."
+              hint={`You keep ${100 - ILLUSTRATIVE_PLATFORM_FEE_PCT}% of every sale (FitFo fee: ${ILLUSTRATIVE_PLATFORM_FEE_PCT}%). Weekly direct deposits of your take-home.`}
               actions={
                 <div className="text-right">
                   <p className="text-[11px] text-text-muted">Next payout</p>
                   <p className="text-sm font-bold text-emerald-300">
-                    {formatMoney(98_200)} · Friday
+                    {formatMoney(economics.nextPayoutCents)} · Friday
                   </p>
                 </div>
               }
@@ -1850,7 +1859,7 @@ export function CoachDashboardSandbox() {
                     </tr>
                   </thead>
                   <tbody>
-                    {SANDBOX_PAYOUTS.map((row) => (
+                    {sandboxPayouts.map((row) => (
                       <tr key={row.id} className="border-b border-border-soft last:border-b-0">
                         <td className="px-4 py-3 text-text-secondary sm:px-5">{row.dateLabel}</td>
                         <td className="px-4 py-3 font-medium text-text-primary sm:px-5">
@@ -1890,7 +1899,11 @@ export function CoachDashboardSandbox() {
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
           <div className="flex items-center gap-2 text-xs font-black tracking-wide text-amber-300 uppercase sm:text-sm">
             <AlertTriangle size={15} aria-hidden className="shrink-0" />
-            <span>Sandbox environment — not live. Every client, message, and dollar is simulated.</span>
+            <span>
+              {returnToApplication
+                ? `Step 3 of ${WIZARD_STEPS.length} · Live sandbox — every client, message, and dollar is simulated.`
+                : "Sandbox environment — not live. Every client, message, and dollar is simulated."}
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <Link
@@ -1916,7 +1929,7 @@ export function CoachDashboardSandbox() {
                 href="/coaching/applications?sandbox=1&step=4"
                 className="inline-flex items-center rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-black transition hover:bg-amber-300 sm:text-sm"
               >
-                Continue application →
+                Continue to step 4 · Submit →
               </Link>
             )}
           </div>
@@ -2011,7 +2024,7 @@ function AddExerciseRow({ onAdd }: { onAdd: (name: string) => void }) {
 function RevenueSimulatorCard({
   seed,
 }: {
-  seed: ReturnType<typeof deriveRevenueSimulatorFromDraft>;
+  seed: import("@/lib/coachApplicationDraft").RevenueSimulatorSeed;
 }) {
   const [tier1Clients, setTier1Clients] = useState<number>(seed.tier1Clients);
   const [tier2Clients, setTier2Clients] = useState<number>(seed.tier2Clients);
@@ -2149,12 +2162,17 @@ function RevenueSimulatorCard({
           <div className="my-1 h-px bg-border-soft" />
           <Row label="Gross monthly revenue" value={formatMoney(projection.grossCents)} big />
           <Row
-            label={`FitFo platform fee (illustrative, ${ILLUSTRATIVE_PLATFORM_FEE_PCT}%)`}
+            label={`FitFo platform fee (${ILLUSTRATIVE_PLATFORM_FEE_PCT}%)`}
             value={`- ${formatMoney(projection.platformCutCents)}`}
             muted
           />
           <div className="my-1 h-px bg-border-soft" />
-          <Row label="Your take-home" value={formatMoney(projection.takeHomeCents)} big positive />
+          <Row
+            label={`Your take-home (you keep ${100 - ILLUSTRATIVE_PLATFORM_FEE_PCT}%)`}
+            value={formatMoney(projection.takeHomeCents)}
+            big
+            positive
+          />
           <p className="pt-2 text-[11px] text-text-muted">
             Illustrative only — actual fees, plan pricing, and payout timing are set when you apply.
           </p>

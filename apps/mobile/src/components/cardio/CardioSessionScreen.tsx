@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -239,7 +240,18 @@ export function CardioSessionScreen({
   useEffect(() => {
     if (phase !== "live" || !running) return;
     const id = setInterval(() => setClockTick((n) => n + 1), 500);
-    return () => clearInterval(id);
+    // The interval is throttled/suspended in the background; bump immediately
+    // on foreground so the clock snaps to the right value instead of showing
+    // the pre-background time for up to a tick.
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        setClockTick((n) => n + 1);
+      }
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+    };
   }, [phase, running]);
 
   useEffect(() => {

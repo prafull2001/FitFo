@@ -9,6 +9,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   View,
 } from "react-native";
@@ -18,6 +19,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text, TextInput } from "../LocalizedText";
 import {
   challengeModeLabel,
+  challengeStartsLabel,
   challengeTimeRemaining,
   formatMetricValue,
   formatMetricValueCompact,
@@ -81,7 +83,9 @@ function initialsFor(
 
 function heroMetaLine(detail: PublicChallengeDetail): string {
   const bits = [participantCountLabel(detail.participant_count)];
-  const time = challengeTimeRemaining(detail.end_at);
+  // A scheduled challenge advertises its start day; a live one its deadline.
+  const starts = challengeStartsLabel(detail);
+  const time = starts ?? challengeTimeRemaining(detail.end_at);
   if (time) {
     bits.push(time);
   }
@@ -303,13 +307,38 @@ export function PublicChallengeDetailModal({
               {detail?.title ?? "Challenge"}
             </Text>
           </View>
-          {detail?.joined ? (
-            <Pressable accessibilityLabel="Challenge options" hitSlop={10} onPress={confirmLeave}>
-              <Ionicons color={theme.colors.textPrimary} name="ellipsis-horizontal" size={22} />
-            </Pressable>
-          ) : (
-            <View style={styles.headerSpacer} />
-          )}
+          <View style={styles.headerActions}>
+            {detail ? (
+              <Pressable
+                accessibilityLabel="Invite friends to this challenge"
+                hitSlop={10}
+                onPress={() => {
+                  // Cohort recruitment: the doc's two-sided-commitment lever —
+                  // an invite from a friend beats any in-app discovery surface.
+                  const starts = challengeStartsLabel(detail);
+                  void Share.share({
+                    message: [
+                      `Join me in "${detail.title}" on Fitfo${starts ? ` — ${starts.toLowerCase()}` : ""}.`,
+                      publicChallengeGoalLine(detail),
+                      "fitfo.app",
+                    ].join("\n"),
+                  }).catch(() => undefined);
+                }}
+              >
+                <Ionicons
+                  color={theme.colors.textPrimary}
+                  name="share-outline"
+                  size={20}
+                />
+              </Pressable>
+            ) : null}
+            {detail?.joined ? (
+              <Pressable accessibilityLabel="Challenge options" hitSlop={10} onPress={confirmLeave}>
+                <Ionicons color={theme.colors.textPrimary} name="ellipsis-horizontal" size={22} />
+              </Pressable>
+            ) : null}
+            {!detail ? <View style={styles.headerSpacer} /> : null}
+          </View>
         </View>
 
         {isLoading && !detail ? (
@@ -501,6 +530,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     headerTitleRow: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
     headerTitle: { color: theme.colors.textPrimary, fontFamily: F.bold, fontSize: 17 },
     headerSpacer: { width: 22 },
+    headerActions: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+    },
     centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 40 },
     heroScroll: { flexGrow: 0 },
     hero: { alignItems: "center", gap: 6, paddingHorizontal: 20, paddingBottom: 14 },

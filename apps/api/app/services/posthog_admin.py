@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -13,6 +14,9 @@ import httpx
 
 _MAX_EVENTS = 5_000
 _PAGE_SIZE = 100
+# Keep admin summaries inside serverless/proxy timeouts (PostHog pagination can be slow).
+_MAX_FETCH_SECONDS = 25.0
+_REQUEST_TIMEOUT_SECONDS = 10.0
 
 
 class PostHogAdminNotConfiguredError(RuntimeError):
@@ -136,8 +140,13 @@ def _fetch_autocapture_events(days: int) -> tuple[list[dict[str, Any]], bool]:
     events: list[dict[str, Any]] = []
     next_url: str | None = endpoint
 
-    with httpx.Client(timeout=15.0) as client:
+    started = time.monotonic()
+    truncated = False
+    with httpx.Client(timeout=_REQUEST_TIMEOUT_SECONDS) as client:
         while next_url and len(events) < _MAX_EVENTS:
+            if time.monotonic() - started > _MAX_FETCH_SECONDS:
+                truncated = True
+                break
             response = client.get(next_url, headers=headers, params=params)
             response.raise_for_status()
             payload = response.json()
@@ -156,7 +165,7 @@ def _fetch_autocapture_events(days: int) -> tuple[list[dict[str, Any]], bool]:
             next_url = candidate
             params = None
 
-    truncated = len(events) >= _MAX_EVENTS and next_url is not None
+    truncated = truncated or (len(events) >= _MAX_EVENTS and next_url is not None)
     return events[:_MAX_EVENTS], truncated
 
 

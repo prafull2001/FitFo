@@ -10,6 +10,7 @@ import {
   applyAppleWatchCommand,
   buildAppleWatchSnapshot,
 } from "../lib/appleWatch/protocol";
+import { monotonicNowMs } from "../lib/monotonicClock";
 
 interface UseAppleWatchWorkoutSyncInput {
   session: ActiveSessionPreview | null;
@@ -105,7 +106,13 @@ export function useAppleWatchWorkoutSync({
       if (typeof oldest === "string") processedMessageIdsRef.current.delete(oldest);
     }
 
-    const result = applyAppleWatchCommand(current, command);
+    // Re-base watch rest deadlines onto the phone's in-session clock at
+    // receipt — the watch's wall clock is a third time domain the timers
+    // must not mix. wallNowMs lets stale queued replays expire naturally.
+    const result = applyAppleWatchCommand(current, command, {
+      nowMs: monotonicNowMs(),
+      wallNowMs: Date.now(),
+    });
     if (!result.applied) return true;
     revisionRef.current = Math.max(revisionRef.current + 1, command.revision + 1);
     sessionRef.current = result.session;

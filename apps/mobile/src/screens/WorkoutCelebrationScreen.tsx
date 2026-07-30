@@ -2,6 +2,7 @@ import {
   type RefObject,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -26,6 +27,10 @@ import {
   type ShareCustomizerSelection,
   shareSelectedWorkoutCard,
 } from "../components/workout/ShareCustomizerModal";
+import WorkoutShareCard from "../components/workout/WorkoutShareCard";
+import { buildDailyShareText } from "../lib/dailyShareCard";
+import { shareDailyCard } from "../lib/workoutShareActions";
+import { getDefaultVisibleFields } from "../lib/workoutShareTemplates";
 import { useEntitlements } from "../context/EntitlementsContext";
 import {
   isInstagramStoriesShareAvailable,
@@ -133,7 +138,9 @@ export function WorkoutCelebrationScreen({
   const insets = useSafeAreaInsets();
   const styles = createStyles(theme, insets);
   const [isSharing, setIsSharing] = useState(false);
+  const [isQuickSharing, setIsQuickSharing] = useState(false);
   const [isShareCustomizerVisible, setIsShareCustomizerVisible] = useState(false);
+  const quickCardRef = useRef<View | null>(null);
   const [isScoreBreakdownVisible, setIsScoreBreakdownVisible] = useState(false);
   const [isPersonalizedRecoveryVisible, setIsPersonalizedRecoveryVisible] = useState(false);
   const instagramShareAvailable = isInstagramStoriesShareAvailable();
@@ -258,6 +265,41 @@ export function WorkoutCelebrationScreen({
       reason: "share_failed",
     });
 
+    Alert.alert("Could not share", result.message);
+  };
+
+  // One-tap daily share (the Wordle-grid moment): pre-rendered card, straight
+  // to the system share sheet — zero writing, zero template picking.
+  const handleQuickShare = async () => {
+    if (isQuickSharing || isSharing) {
+      return;
+    }
+    setIsQuickSharing(true);
+    posthog.capture("workout_share_started", {
+      workout_id: workout.id,
+      has_top_lift: Boolean(stats.topLift),
+      has_pr: stats.hasPersonalRecord,
+      template_id: "daily-card",
+      destination: "system_share",
+      is_pro: isPro,
+    });
+
+    const message = buildDailyShareText(stats, { streakDays });
+    const result = await shareDailyCard(quickCardRef, message);
+    setIsQuickSharing(false);
+
+    if (result.ok) {
+      posthog.capture("workout_share_completed", {
+        workout_id: workout.id,
+        destination: "system_share",
+        template_id: "daily-card",
+      });
+      return;
+    }
+    posthog.capture("workout_share_failed", {
+      workout_id: workout.id,
+      reason: "system_share_failed",
+    });
     Alert.alert("Could not share", result.message);
   };
 
@@ -451,42 +493,52 @@ export function WorkoutCelebrationScreen({
 
       <View style={styles.shareSheet}>
         <Text style={styles.shareHint}>
-          swipe through share cards after your workout. tag{" "}
+          one tap sends today&apos;s card to any chat. tag{" "}
           <Text style={styles.shareHintAccent}>@fitfo.app</Text>
           {" "}if you feel like it.
         </Text>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Share workout"
-          disabled={isSharing || !instagramShareAvailable}
-          onPress={() => {
-            setIsShareCustomizerVisible(true);
-          }}
+          accessibilityLabel="Share today's card"
+          disabled={isQuickSharing}
+          onPress={() => void handleQuickShare()}
           style={({ pressed }) => [
             styles.shareButton,
             pressed ? styles.shareButtonPressed : null,
-            isSharing || !instagramShareAvailable
-              ? styles.shareButtonDisabled
-              : null,
+            isQuickSharing ? styles.shareButtonDisabled : null,
           ]}
         >
-          {isSharing ? (
+          {isQuickSharing ? (
             <ActivityIndicator color="#fff" size="small" />
           ) : (
             <>
               <Ionicons color="#fff" name="share-outline" size={20} />
-              <Text style={styles.shareButtonText}>
-                {instagramShareAvailable ? "Share workout" : "Share (dev build only)"}
-              </Text>
+              <Text style={styles.shareButtonText}>Share today&apos;s card</Text>
             </>
           )}
         </Pressable>
 
-        {!instagramShareAvailable ? (
-          <Text style={styles.shareUnavailableHint}>
-            Instagram Stories sharing requires a native Fitfo build, not Expo Go.
-          </Text>
+        {instagramShareAvailable ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Customize for Instagram Stories"
+            disabled={isSharing}
+            onPress={() => {
+              setIsShareCustomizerVisible(true);
+            }}
+            style={({ pressed }) => [
+              styles.customizeButton,
+              pressed ? styles.shareButtonPressed : null,
+            ]}
+          >
+            <Ionicons
+              color={theme.colors.textSecondary}
+              name="color-wand-outline"
+              size={17}
+            />
+            <Text style={styles.customizeButtonText}>Customize for Stories</Text>
+          </Pressable>
         ) : null}
 
         <Pressable
@@ -497,6 +549,19 @@ export function WorkoutCelebrationScreen({
         >
           <Text style={styles.doneButtonText}>Done</Text>
         </Pressable>
+      </View>
+
+      {/* Offscreen render feeding the one-tap capture (same pattern as
+          ShareCustomizerModal's offscreenCapture). */}
+      <View pointerEvents="none" style={styles.offscreenQuickCard}>
+        <WorkoutShareCard
+          ref={quickCardRef}
+          exercises={workout.exercises}
+          stats={stats}
+          templateId="classic-stats"
+          username={username}
+          visibleFields={getDefaultVisibleFields("classic-stats")}
+        />
       </View>
 
       <ShareCustomizerModal
@@ -796,6 +861,30 @@ const createStyles = (theme: ReturnType<typeof getTheme>, insets: { top: number;
       color: theme.colors.textMuted,
       textAlign: "center",
       maxWidth: 300,
+    },
+    customizeButton: {
+      width: "100%",
+      maxWidth: 360,
+      minHeight: 42,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surface,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 7,
+    },
+    customizeButtonText: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+      letterSpacing: 0.2,
+    },
+    offscreenQuickCard: {
+      position: "absolute",
+      left: -5000,
+      top: 0,
     },
     doneButton: {
       width: "100%",

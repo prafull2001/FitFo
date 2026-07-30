@@ -1,5 +1,7 @@
 import { NativeModules, Platform } from "react-native";
 
+import { monotonicToWallMs } from "./monotonicClock";
+
 /**
  * Public payload accepted by `LiveWorkoutActivity.start` / `.update`.
  *
@@ -66,7 +68,12 @@ function toEpochMs(value: Date | number | null | undefined): number | null {
 }
 
 function normalizePayload(payload: LiveWorkoutActivityPayload): Record<string, unknown> {
-  const restEndAtMs = toEpochMs(payload.restEndAt);
+  // ActivityKit renders the countdown against the system (wall) clock, but
+  // restEndAt arrives in the app's monotonic domain — convert at this
+  // boundary or the Lock Screen and in-app rings disagree by the skew.
+  const rawRestEndAtMs = toEpochMs(payload.restEndAt);
+  const restEndAtMs =
+    rawRestEndAtMs != null ? monotonicToWallMs(rawRestEndAtMs) : null;
   return {
     workoutName: (payload.workoutName ?? "").toString() || "Workout",
     exerciseName: (payload.exerciseName ?? "").toString() || "Get ready",

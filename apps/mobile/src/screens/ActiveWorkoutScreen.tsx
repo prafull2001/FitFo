@@ -25,7 +25,7 @@ import { useScreenTopInset } from "../lib/appInsets";
 import CoachSheet from "../components/CoachSheet";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
 import { useWallClockTick } from "../hooks/useWallClockTick";
-import { monotonicNowMs } from "../lib/monotonicClock";
+import { monotonicNowMs, monotonicToWallMs } from "../lib/monotonicClock";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { canAddWorkoutExercise } from "../lib/freemium";
 import type { CoachChatMessage } from "../types";
@@ -416,8 +416,11 @@ export function ActiveWorkoutScreen({
     () => session.workoutPausedAccumulatorMs ?? 0,
   );
 
+  // 500ms tick: a 1000ms interval beats against the second boundary of
+  // startedAt (JS timers fire late), making the seconds digit stutter — hold
+  // two ticks, skip one. Half-second sampling keeps every displayed second.
   const workoutNowMs = useWallClockTick({
-    intervalMs: 1000,
+    intervalMs: 500,
     enabled: pausedAtWallMs == null,
     pinnedMs: pausedAtWallMs ?? undefined,
   });
@@ -666,27 +669,36 @@ export function ActiveWorkoutScreen({
     if (!nextCursor) return;
     setRestState((current) => {
       if (current?.endAtMs === endAtMs) return current;
-      const effectiveNow = resolveRestTimerNowMs(monotonicNowMs(), pauseOptions);
-      const targetSeconds =
-        current?.targetSeconds ??
-        Math.max(1, computeRestRemainingSeconds(endAtMs, effectiveNow));
-      const startedAt = deriveRestStartedAtMs(endAtMs, targetSeconds);
       const cursorForRest = current?.nextCursor ?? nextCursor;
-      const exerciseNameAtRest =
-        exercisesRef.current[cursorForRest.exerciseIndex]?.name ?? "";
       // Keep the overlay mounted across Watch ±15 adjustments — remounting
       // (new key/id) is what made the countdown appear to glitch in and out.
-      if (!current) {
-        restPeriodIdRef.current += 1;
+      if (current) {
+        // Same rest, moved deadline (watch ±15/skip): keep startedAt and grow
+        // the target — identical semantics to handleAdjustRest, so the ring
+        // fill never jumps depending on which device tapped the button.
+        return {
+          ...current,
+          endAtMs,
+          targetSeconds: computeRestTotalSeconds(current.startedAt, endAtMs),
+          nextCursor: cursorForRest,
+        };
       }
+      const effectiveNow = resolveRestTimerNowMs(monotonicNowMs(), pauseOptions);
+      const targetSeconds = Math.max(
+        1,
+        computeRestRemainingSeconds(endAtMs, effectiveNow),
+      );
+      const startedAt = deriveRestStartedAtMs(endAtMs, targetSeconds);
+      const exerciseNameAtRest =
+        exercisesRef.current[cursorForRest.exerciseIndex]?.name ?? "";
+      restPeriodIdRef.current += 1;
       return {
         targetSeconds,
         startedAt,
         endAtMs,
-        id: current?.id ?? restPeriodIdRef.current,
+        id: restPeriodIdRef.current,
         nextCursor: cursorForRest,
-        nextExerciseNameAtRestStart:
-          current?.nextExerciseNameAtRestStart ?? exerciseNameAtRest,
+        nextExerciseNameAtRestStart: exerciseNameAtRest,
       };
     });
   }, [pausedAtWallMs, session.restEndAtMs]);
@@ -898,6 +910,11 @@ export function ActiveWorkoutScreen({
   }, [exercises, restState]);
 
   // ── Live Activity ───────────────────────────────────────────────────────────
+  // Coarse 10s quantized tick: the memo previously froze `now` at its last
+  // dep change (an impure monotonicNowMs() call with no tick in the deps), so
+  // the phase could stay "rest" indefinitely. Quantizing keeps the memo pure
+  // and bounds staleness at 10s without re-pushing the Activity every 500ms.
+  const liveActivityNowMs = Math.floor(workoutNowMs / 10_000) * 10_000;
   const liveActivityProgress = useMemo(
     () =>
       deriveLiveWorkoutProgress(
@@ -905,9 +922,9 @@ export function ActiveWorkoutScreen({
         restState?.endAtMs ?? null,
         isPaused,
         pausedAtWallMs,
-        monotonicNowMs(),
+        liveActivityNowMs,
       ),
-    [exercises, isPaused, pausedAtWallMs, restState?.endAtMs],
+    [exercises, isPaused, liveActivityNowMs, pausedAtWallMs, restState?.endAtMs],
   );
 
   useEffect(() => {
@@ -1386,7 +1403,9 @@ export function ActiveWorkoutScreen({
     }
 
     void scheduleRestCompleteCue({
-      fireAtMs: restState.endAtMs,
+      // endAtMs is monotonic-domain; the OS fires notifications on the wall
+      // clock, so convert at this boundary or the ping drifts off the ring.
+      fireAtMs: monotonicToWallMs(restState.endAtMs),
       nextExerciseName: restExerciseName,
     });
 
@@ -1397,7 +1416,11 @@ export function ActiveWorkoutScreen({
     isPaused,
     pausedAtWallMs,
     restExerciseName,
-    restState,
+    // Only the fields the notification depends on — the whole restState object
+    // changes identity on every unrelated tweak and would churn the OS
+    // schedule (cancel + getAll sweep + re-schedule) each time.
+    restState?.id,
+    restState?.endAtMs,
   ]);
 
   // ── Editing exercise ────────────────────────────────────────────────────────

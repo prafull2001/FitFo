@@ -176,9 +176,11 @@ export function LogsScreen({
       return;
     }
 
+    // 500ms sampling: a 1000ms interval beats against the second boundary
+    // and makes the displayed seconds digit stutter (hold two, skip one).
     const intervalId = setInterval(() => {
       setNowTick(Date.now());
-    }, 1000);
+    }, 500);
 
     return () => clearInterval(intervalId);
   }, [

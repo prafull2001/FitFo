@@ -7,6 +7,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   View,
 } from "react-native";
@@ -65,8 +66,10 @@ import {
   trackFeedCommentPosted,
   trackFeedOpened,
   trackFeedPostCreated,
+  trackFeedPostShared,
   trackFeedReactionGiven,
 } from "../lib/communityGrowthAnalytics";
+import { buildCommunityPostShareText } from "../lib/communityShare";
 import { F } from "../lib/fonts";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { WorkoutSummaryScreen } from "./WorkoutSummaryScreen";
@@ -1512,6 +1515,16 @@ function PostCard({
           mine={post.my_reactions}
           onOpenComments={() => onOpenComments(post)}
           onReact={(kind) => onReact(post, kind)}
+          onShare={() => {
+            trackFeedPostShared({
+              postId: post.id,
+              kind: post.kind,
+              isOwnPost: post.author.profile_id === viewerUserId,
+            });
+            void Share.share({
+              message: buildCommunityPostShareText(post),
+            }).catch(() => undefined);
+          }}
           themeMode={themeMode}
           total={post.reaction_count}
         />

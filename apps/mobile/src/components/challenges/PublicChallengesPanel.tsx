@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../LocalizedText";
 import {
   challengeModeLabel,
+  challengeStartsLabel,
   challengeTimeRemaining,
   formatMetricValueCompact,
   participantCountLabel,
@@ -41,7 +42,9 @@ function progressCaption(challenge: PublicChallengeSummary): string {
 
 function metaLine(challenge: PublicChallengeSummary): string {
   const bits = [participantCountLabel(challenge.participant_count)];
-  const time = challengeTimeRemaining(challenge.end_at);
+  // A scheduled challenge advertises its start day; a live one its deadline.
+  const starts = challengeStartsLabel(challenge);
+  const time = starts ?? challengeTimeRemaining(challenge.end_at);
   if (time) {
     bits.push(time);
   }
@@ -100,6 +103,7 @@ export function PublicChallengesPanel({
           <Text style={styles.sectionTitle}>Your challenges</Text>
           {joined.map((c) => {
             const fraction = publicChallengeProgress(c);
+            const startsLabel = challengeStartsLabel(c);
             return (
               <Pressable
                 key={c.id}
@@ -124,6 +128,13 @@ export function PublicChallengesPanel({
                           <Text style={styles.officialBadgeText}>FitFo</Text>
                         </View>
                       ) : null}
+                      {startsLabel ? (
+                        <View style={styles.upcomingBadge}>
+                          <Text style={styles.upcomingBadgeText} translate={false}>
+                            {startsLabel}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                     <Text style={styles.cardGoal} translate={false}>
                       {publicChallengeGoalLine(c)}
@@ -137,7 +148,7 @@ export function PublicChallengesPanel({
                   />
                 </View>
                 <Text style={styles.progressCaption} translate={false}>
-                  {progressCaption(c)}
+                  {startsLabel ? "You're locked in" : progressCaption(c)}
                 </Text>
                 <Text style={styles.cardMeta} translate={false}>
                   {metaLine(c)}
@@ -151,55 +162,65 @@ export function PublicChallengesPanel({
       {discover.length > 0 ? (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Discover</Text>
-          {discover.map((c) => (
-            <Pressable
-              key={c.id}
-              onPress={() => onOpenChallenge(c.id)}
-              style={({ pressed }) => [styles.card, pressed ? styles.pressed : null]}
-            >
-              <View style={styles.cardTop}>
-                <View style={styles.iconTile}>
-                  <Ionicons
-                    color={theme.colors.primary}
-                    name={publicChallengeIcon(c.metric_type)}
-                    size={18}
-                  />
-                </View>
-                <View style={styles.cardHeaderCopy}>
-                  <View style={styles.titleRow}>
-                    <Text numberOfLines={1} style={styles.cardTitle} translate={false}>
-                      {c.title}
-                    </Text>
-                    {c.is_official ? (
-                      <View style={styles.officialBadge}>
-                        <Text style={styles.officialBadgeText}>FitFo</Text>
-                      </View>
-                    ) : null}
+          {discover.map((c) => {
+            const startsLabel = challengeStartsLabel(c);
+            return (
+              <Pressable
+                key={c.id}
+                onPress={() => onOpenChallenge(c.id)}
+                style={({ pressed }) => [styles.card, pressed ? styles.pressed : null]}
+              >
+                <View style={styles.cardTop}>
+                  <View style={styles.iconTile}>
+                    <Ionicons
+                      color={theme.colors.primary}
+                      name={publicChallengeIcon(c.metric_type)}
+                      size={18}
+                    />
                   </View>
-                  <Text style={styles.cardGoal} translate={false}>
-                    {publicChallengeGoalLine(c)}
-                  </Text>
+                  <View style={styles.cardHeaderCopy}>
+                    <View style={styles.titleRow}>
+                      <Text numberOfLines={1} style={styles.cardTitle} translate={false}>
+                        {c.title}
+                      </Text>
+                      {c.is_official ? (
+                        <View style={styles.officialBadge}>
+                          <Text style={styles.officialBadgeText}>FitFo</Text>
+                        </View>
+                      ) : null}
+                      {startsLabel ? (
+                        <View style={styles.upcomingBadge}>
+                          <Text style={styles.upcomingBadgeText} translate={false}>
+                            {startsLabel}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={styles.cardGoal} translate={false}>
+                      {publicChallengeGoalLine(c)}
+                    </Text>
+                  </View>
+                  {/* Nested Pressable — RN routes the touch to this one, not the
+                      card's onOpenChallenge, so Join never opens the detail modal. */}
+                  <Pressable
+                    disabled={isMutating}
+                    onPress={() => onJoin(c.id)}
+                    style={[styles.joinButton, isMutating ? styles.joinButtonDisabled : null]}
+                  >
+                    <Text style={styles.joinButtonText}>Join</Text>
+                  </Pressable>
                 </View>
-                {/* Nested Pressable — RN routes the touch to this one, not the
-                    card's onOpenChallenge, so Join never opens the detail modal. */}
-                <Pressable
-                  disabled={isMutating}
-                  onPress={() => onJoin(c.id)}
-                  style={[styles.joinButton, isMutating ? styles.joinButtonDisabled : null]}
-                >
-                  <Text style={styles.joinButtonText}>Join</Text>
-                </Pressable>
-              </View>
-              {c.description ? (
-                <Text numberOfLines={2} style={styles.cardDescription} translate={false}>
-                  {c.description}
+                {c.description ? (
+                  <Text numberOfLines={2} style={styles.cardDescription} translate={false}>
+                    {c.description}
+                  </Text>
+                ) : null}
+                <Text style={styles.cardMeta} translate={false}>
+                  {metaLine(c)}
                 </Text>
-              ) : null}
-              <Text style={styles.cardMeta} translate={false}>
-                {metaLine(c)}
-              </Text>
-            </Pressable>
-          ))}
+              </Pressable>
+            );
+          })}
         </View>
       ) : null}
 
@@ -266,6 +287,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     officialBadgeText: {
       color: theme.colors.primary,
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
+    },
+    upcomingBadge: {
+      backgroundColor: theme.colors.successSoft,
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+    },
+    upcomingBadgeText: {
+      color: theme.colors.success,
       fontFamily: F.bold,
       fontSize: 10,
       letterSpacing: 0.4,

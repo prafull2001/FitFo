@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { parseFastApiDetail } from "@/lib/parseFastApiDetail";
+
 /**
  * One fetch hook for every board section.
  *
@@ -45,14 +47,7 @@ export function useBoardSection<T>(
         });
         if (!res.ok) {
           const detail = await res.text().catch(() => "");
-          let message = `Request failed (${res.status})`;
-          try {
-            const parsed = JSON.parse(detail) as { detail?: string };
-            if (parsed?.detail) message = parsed.detail;
-          } catch {
-            if (detail && detail.length < 200) message = detail;
-          }
-          throw new Error(message);
+          throw new Error(parseFastApiDetail(detail, `Request failed (${res.status})`));
         }
         const payload = (await res.json()) as T;
         if (!controller.signal.aborted) setData(payload);
@@ -60,7 +55,7 @@ export function useBoardSection<T>(
         if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : `Could not load ${slug}.`);
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        setLoading(false);
       }
     })();
 

@@ -54,6 +54,9 @@ router = APIRouter(prefix="/challenges", tags=["challenges"])
 
 _MAX_PROOF_BYTES = supabase_db.CHALLENGE_MEDIA_MAX_BYTES
 
+# Furthest a scheduled challenge start can sit in the future.
+MAX_SCHEDULED_START_DAYS_AHEAD = 30
+
 _SOCIAL_MIGRATION_FILE = "210_viral_social_feed.sql"
 
 
@@ -287,7 +290,30 @@ def create_challenge(
             else [e.strip() for e in body.target_exercises if e and e.strip()][:20]
         )
 
-        now_iso = challenge_engine._utc_now().isoformat()
+        now = challenge_engine._utc_now()
+        now_iso = now.isoformat()
+        # Scheduled starts: a future start_at makes this a visible upcoming
+        # challenge (status pending; the engine activates it when the window
+        # opens). Anything unparseable, past, or absurdly far out starts now.
+        start_iso = now_iso
+        initial_status = "active"
+        start_dt = challenge_engine._parse_dt(body.start_at)
+        if start_dt is not None and start_dt > now:
+            if (start_dt - now).days > MAX_SCHEDULED_START_DAYS_AHEAD:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Challenges can be scheduled at most "
+                        f"{MAX_SCHEDULED_START_DAYS_AHEAD} days ahead."
+                    ),
+                )
+            end_dt = challenge_engine._parse_dt(body.end_at)
+            if end_dt is not None and end_dt <= start_dt:
+                raise HTTPException(
+                    status_code=400, detail="The challenge must end after it starts."
+                )
+            start_iso = start_dt.isoformat()
+            initial_status = "pending"
         payload = {
             "host_id": profile_id,
             "title": body.title.strip(),
@@ -295,9 +321,9 @@ def create_challenge(
             "metric_type": body.metric_type,
             "target_exercises": exercises,
             "target_value": body.target_value,
-            "start_at": now_iso,
+            "start_at": start_iso,
             "end_at": body.end_at,
-            "status": "active",
+            "status": initial_status,
             "verification_rules": {
                 "is_required": bool(body.verification_required),
                 "mod_type": "peer",

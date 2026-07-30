@@ -20,6 +20,8 @@ export interface ReactionBarProps {
   /** Toggle one reaction. The parent owns the optimistic update. */
   onReact: (kind: ReactionKind) => void;
   onOpenComments: () => void;
+  /** Optional: share this post outside the app (system share sheet). */
+  onShare?: () => void;
   themeMode?: ThemeMode;
 }
 
@@ -39,6 +41,7 @@ export function ReactionBar({
   commentCount,
   onReact,
   onOpenComments,
+  onShare,
   themeMode = "dark",
 }: ReactionBarProps) {
   const theme = getTheme(themeMode);
@@ -115,6 +118,25 @@ export function ReactionBar({
             </Text>
           ) : null}
         </Pressable>
+
+        {onShare ? (
+          <Pressable
+            accessibilityLabel="Share this post outside FitFo"
+            accessibilityRole="button"
+            hitSlop={6}
+            onPress={onShare}
+            style={({ pressed }) => [
+              styles.commentBtn,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Ionicons
+              color={theme.colors.textMuted}
+              name="share-outline"
+              size={15}
+            />
+          </Pressable>
+        ) : null}
       </View>
 
       {total > 0 ? (

@@ -22,6 +22,10 @@ import type {
   CohortLead,
   CohortOverview,
 } from "@/lib/coachingApi";
+import {
+  SANDBOX_PLATFORM_FEE_PCT,
+  type SandboxEconomics,
+} from "@/lib/coachApplicationDraft";
 
 /* ------------------------------------------------------------------ */
 /* Clock helpers                                                       */
@@ -407,6 +411,31 @@ export const SANDBOX_OVERVIEW: CohortOverview = {
   notifications_unread: 2,
 };
 
+/**
+ * The overview with every revenue figure re-derived from the applicant's own
+ * numbers (price, monthly estimate) so TodayPanel / GrowthPanel show THEIR
+ * projected business, not Jordan Blake's.
+ */
+export function buildSandboxOverview(economics: SandboxEconomics): CohortOverview {
+  const base = SANDBOX_OVERVIEW;
+  return {
+    ...base,
+    stats: {
+      ...base.stats,
+      coaching_price_cents: economics.monthlyPriceCents,
+      projected_sales_cents: economics.projectedMrrCents,
+      launch: {
+        ...(base.stats?.launch ?? {}),
+        total: economics.launch.total,
+        paid: economics.launch.paid,
+        joined: economics.launch.joined,
+        collected_mrr_cents: economics.collectedMrrCents,
+        projected_mrr_cents: economics.projectedMrrCents,
+      },
+    },
+  } as CohortOverview;
+}
+
 /* ------------------------------------------------------------------ */
 /* Plans (workout-plan builder + delivery)                             */
 /* ------------------------------------------------------------------ */
@@ -735,42 +764,67 @@ export interface SandboxRevenueText {
   amountCents: number;
 }
 
+const REVENUE_TEXT_BUYERS = [
+  "Sarah M.",
+  "Devon R.",
+  "Maya C.",
+  "Priya K.",
+  "Tori A.",
+] as const;
+
+function dollars(cents: number): string {
+  return `$${Math.round(cents / 100).toLocaleString("en-US")}`;
+}
+
 /**
- * Modeled on the launch-day SMS notifications coaches get for real sales.
- * The simulator replays these one per "sale" so applicants feel the moment.
+ * Modeled on the launch-day SMS notifications coaches get for real sales —
+ * priced off the applicant's own offer so the moment feels like THEIR launch.
+ * The simulator replays these one per "sale".
  */
-export const REVENUE_TEXTS: SandboxRevenueText[] = [
-  {
-    id: "rt-1",
-    text: "💰 New sale — Sarah M. just joined Premium coaching ($199/mo). Collected this month: $3,247.",
-    amountCents: 19900,
-  },
-  {
-    id: "rt-2",
-    text: "💰 New sale — Devon R. started the 12-week transformation ($349). Collected this month: $3,596.",
-    amountCents: 34900,
-  },
-  {
-    id: "rt-3",
-    text: "🔁 Renewal — Maya C. renewed Premium coaching ($199/mo). MRR is now $4,180.",
-    amountCents: 19900,
-  },
-  {
-    id: "rt-4",
-    text: "💰 New sale — Priya K. joined the community tier ($49/mo). Collected this month: $3,844.",
-    amountCents: 4900,
-  },
-  {
-    id: "rt-5",
-    text: "💰 New sale — Tori A. just converted from the waitlist ($199/mo). That's 3 sales today.",
-    amountCents: 19900,
-  },
-  {
-    id: "rt-6",
-    text: "📈 Milestone — you crossed $4,500 MRR. FitFo payout lands Friday.",
-    amountCents: 0,
-  },
-];
+export function buildRevenueTexts(economics: SandboxEconomics): SandboxRevenueText[] {
+  const price1 = economics.seed.tier1PriceDollars;
+  const price2 = economics.seed.singleTierOffer
+    ? price1
+    : economics.seed.tier2PriceDollars;
+  const saleCents = price1 * 100;
+  const sale2Cents = price2 * 100;
+  // "Collected this month" climbs sale by sale toward the collected MRR.
+  const base = Math.max(0, economics.collectedMrrCents - saleCents * 4);
+  const running = (n: number) => dollars(base + saleCents * n);
+
+  return [
+    {
+      id: "rt-1",
+      text: `💰 New sale — ${REVENUE_TEXT_BUYERS[0]} just joined your coaching ($${price1}/mo). Collected this month: ${running(1)}.`,
+      amountCents: saleCents,
+    },
+    {
+      id: "rt-2",
+      text: `💰 New sale — ${REVENUE_TEXT_BUYERS[1]} took the ${economics.seed.singleTierOffer ? "monthly plan" : "premium tier"} ($${price2}/mo). Collected this month: ${running(2)}.`,
+      amountCents: sale2Cents,
+    },
+    {
+      id: "rt-3",
+      text: `🔁 Renewal — ${REVENUE_TEXT_BUYERS[2]} renewed ($${price1}/mo). MRR is now ${dollars(economics.collectedMrrCents - saleCents)}.`,
+      amountCents: saleCents,
+    },
+    {
+      id: "rt-4",
+      text: `💰 New sale — ${REVENUE_TEXT_BUYERS[3]} joined ($${price1}/mo). Collected this month: ${running(3)}.`,
+      amountCents: saleCents,
+    },
+    {
+      id: "rt-5",
+      text: `💰 New sale — ${REVENUE_TEXT_BUYERS[4]} just converted from the waitlist ($${price1}/mo). That's 3 sales today.`,
+      amountCents: saleCents,
+    },
+    {
+      id: "rt-6",
+      text: `📈 Milestone — you crossed ${dollars(economics.collectedMrrCents)} MRR. Your ${dollars(economics.nextPayoutCents)} FitFo payout lands Friday.`,
+      amountCents: 0,
+    },
+  ];
+}
 
 /* ------------------------------------------------------------------ */
 /* Payouts + revenue history + simulator                               */
@@ -781,14 +835,22 @@ export interface RevenuePoint {
   revenueCents: number;
 }
 
-export const REVENUE_HISTORY: RevenuePoint[] = [
-  { month: "Feb", revenueCents: 118_000 },
-  { month: "Mar", revenueCents: 164_500 },
-  { month: "Apr", revenueCents: 205_000 },
-  { month: "May", revenueCents: 268_400 },
-  { month: "Jun", revenueCents: 342_100 },
-  { month: "Jul", revenueCents: 412_800 },
-];
+const MONTH_LABELS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const;
+
+/** Six months ending now, ramping to the applicant's collected MRR. */
+export function buildRevenueHistory(economics: SandboxEconomics): RevenuePoint[] {
+  const nowMonth = new Date(NOW).getMonth();
+  return economics.revenueHistoryCents.map((revenueCents, index) => {
+    const monthsBack = economics.revenueHistoryCents.length - 1 - index;
+    return {
+      month: MONTH_LABELS[(nowMonth - monthsBack + 24) % 12],
+      revenueCents,
+    };
+  });
+}
 
 export interface SandboxPayout {
   id: string;
@@ -798,31 +860,23 @@ export interface SandboxPayout {
   status: string;
 }
 
-export const SANDBOX_PAYOUTS: SandboxPayout[] = [
-  { id: "sb-payout-1", dateLabel: "Jul 26", amountCents: 96_400, method: "Direct deposit ••4821", status: "Paid" },
-  { id: "sb-payout-2", dateLabel: "Jul 19", amountCents: 91_150, method: "Direct deposit ••4821", status: "Paid" },
-  { id: "sb-payout-3", dateLabel: "Jul 12", amountCents: 88_900, method: "Direct deposit ••4821", status: "Paid" },
-  { id: "sb-payout-4", dateLabel: "Jul 5", amountCents: 84_300, method: "Direct deposit ••4821", status: "Paid" },
-];
+/** Four most recent weekly deposits (take-home basis — after the 30% fee). */
+export function buildSandboxPayouts(economics: SandboxEconomics): SandboxPayout[] {
+  return economics.payoutHistoryCents.map((amountCents, index) => {
+    const when = new Date(NOW - (index * 7 + 4) * MS_DAY);
+    return {
+      id: `sb-payout-${index + 1}`,
+      dateLabel: `${MONTH_LABELS[when.getMonth()]} ${when.getDate()}`,
+      amountCents,
+      method: "Direct deposit ••4821",
+      status: "Paid",
+    };
+  });
+}
 
-export const OVERVIEW_STATS = {
-  mrrCents: 412_800,
-  mrrDeltaPct: 21,
-  activeClients: 8,
-  newClientsThisMonth: 3,
-  retentionPct: 92,
-  nextPayoutCents: 98_200,
-  nextPayoutDateLabel: "Friday",
-} as const;
-
-export const ILLUSTRATIVE_PLATFORM_FEE_PCT = 30;
-
-export const REVENUE_SIMULATOR_DEFAULTS = {
-  tier1Clients: 70,
-  tier2Clients: 0,
-  tier1PriceDollars: 99,
-  tier2PriceDollars: 199,
-} as const;
+// Re-exported so every sandbox surface quotes the same fee as the real
+// product (platform_fee_bps = 3000 → coaches keep 70%).
+export const ILLUSTRATIVE_PLATFORM_FEE_PCT = SANDBOX_PLATFORM_FEE_PCT;
 
 export const REVENUE_SIMULATOR_LIMITS = {
   tierClients: { min: 0, max: 200, step: 1 },

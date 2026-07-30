@@ -35,6 +35,9 @@ export function CoachApplicationWizard() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  // Draft lives in localStorage — render a loading shell until it's read so
+  // SSR markup and the first client render can't disagree.
+  const [hydrated, setHydrated] = useState(false);
   const [draft, setDraft] = useState<CoachApplicationDraft>({});
   const [, setFormValid] = useState(false);
   const [agreeTerms, setAgreeTerms] = useState(false);

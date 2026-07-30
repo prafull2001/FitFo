@@ -166,6 +166,42 @@ def coaching_board(days: int = _DAYS) -> Dict[str, Any]:
     return _render("coaching", days)
 
 
+@router.get("/coaching/coach/{coach_id}")
+def coaching_coach_drilldown(coach_id: str, days: int = _DAYS) -> Dict[str, Any]:
+    """Single-coach drilldown: live subscriptions, offers, MRR, escrow.
+
+    Same always-200 contract as the section endpoints, but parameterised by
+    coach — the coaching section fetches this when a coach is selected.
+    """
+    all_time = is_board_all_time(days)
+    window = normalize_board_days(days)
+    envelope: Dict[str, Any] = {
+        "section": "coaching-coach",
+        "coach_id": coach_id,
+        "days": BOARD_ALL_TIME_DAYS if all_time else window,
+        "all_time": all_time,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        from app.services.board_coach_drilldown import get_coach_drilldown
+
+        payload = get_coach_drilldown(coach_id, days=days)
+    except Exception as exc:  # noqa: BLE001 — same backstop as _render
+        _LOG.exception("coach drilldown crashed")
+        return {
+            **envelope,
+            "available": False,
+            "unavailable_reason": f"{type(exc).__name__}: {exc}",
+        }
+    if not isinstance(payload, dict):
+        return {
+            **envelope,
+            "available": False,
+            "unavailable_reason": "Drilldown returned a malformed payload.",
+        }
+    return {**payload, **envelope, "available": payload.get("available", True)}
+
+
 @router.get("/community")
 def community_board(days: int = _DAYS) -> Dict[str, Any]:
     """Social graph, feed velocity, challenges, DMs, moderation load."""

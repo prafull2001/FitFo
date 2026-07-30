@@ -103,6 +103,10 @@ class ChallengeCreateRequest(BaseModel):
     metric_type: ChallengeMetricType
     target_exercises: List[str] = Field(default_factory=list, max_length=20)
     target_value: Optional[float] = Field(default=None, gt=0, le=1_000_000)
+    # Optional scheduled start (ISO datetime). Omitted/past = starts now; a
+    # future value creates the challenge as `pending` with a visible start day
+    # (the engine promotes it to active once the window opens).
+    start_at: Optional[str] = None
     end_at: Optional[str] = None
     verification_required: bool = False
     consequence_text: Optional[str] = Field(default=None, max_length=280)

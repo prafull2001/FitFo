@@ -93,6 +93,9 @@ class FireStreakRiskPushesTests(unittest.TestCase):
         self.already_sent: set = set()
         self.completed_today: set = set()
         self.raise_for_users: set = set()
+        # Behavioral timing inputs: None = unknown habit (fixed-window fallback).
+        self.habitual_hours: Dict[str, int] = {}
+        self.freeze_balances: Dict[str, int] = {}
 
         self.push_sends: List[Dict[str, Any]] = []
         self.log_inserts: List[Dict[str, Any]] = []
@@ -139,6 +142,16 @@ class FireStreakRiskPushesTests(unittest.TestCase):
                 streak_risk.expo_push,
                 "send_push",
                 side_effect=self._fake_send_push,
+            ),
+            patch.object(
+                streak_risk.habitual_training_time,
+                "fetch_habitual_local_hour",
+                side_effect=lambda uid, **kwargs: self.habitual_hours.get(uid),
+            ),
+            patch.object(
+                streak_risk.streak_freeze,
+                "get_balance",
+                side_effect=lambda uid: self.freeze_balances.get(uid, 0),
             ),
         ]
         for p in self._patches:
@@ -266,6 +279,61 @@ class FireStreakRiskPushesTests(unittest.TestCase):
 
         self.assertEqual(sent, 0)
         self.assertEqual(len(self.push_sends), 0)
+
+    def test_morning_trainer_gets_pinged_in_the_morning(self) -> None:
+        """Habitual 6am lifter who hasn't trained by 9am hears about it then,
+        not at 18:00 — the personal window opened at max(6+2, 9) = 9."""
+        self.user_ids = ["user-1"]
+        self.tokens = {"user-1": "tok-1"}
+        self.streaks = {"user-1": 5}
+        self.habitual_hours = {"user-1": 6}
+
+        sent = streak_risk.fire_streak_risk_pushes(now=OUT_OF_WINDOW_MOMENT)
+
+        self.assertEqual(sent, 1)
+        # Morning copy: no midnight urgency at 9am.
+        self.assertIn("usual training time", self.push_sends[0]["body"])
+
+    def test_unknown_habit_still_waits_for_the_evening_window(self) -> None:
+        self.user_ids = ["user-1"]
+        self.tokens = {"user-1": "tok-1"}
+        self.streaks = {"user-1": 5}
+
+        self.assertEqual(streak_risk.fire_streak_risk_pushes(now=OUT_OF_WINDOW_MOMENT), 0)
+        self.assertEqual(streak_risk.fire_streak_risk_pushes(now=IN_WINDOW_MOMENT), 1)
+
+    def test_late_trainer_is_not_pinged_before_their_usual_time(self) -> None:
+        """Habitual 20:00 lifter: 19:00 would be noise (they normally train
+        later); the clamped personal start (20:00) still leaves a last call."""
+        self.user_ids = ["user-1"]
+        self.tokens = {"user-1": "tok-1"}
+        self.streaks = {"user-1": 5}
+        self.habitual_hours = {"user-1": 20}
+
+        at_seven_pm = datetime(2026, 7, 8, 19, 0, tzinfo=timezone.utc)
+        self.assertEqual(streak_risk.fire_streak_risk_pushes(now=at_seven_pm), 0)
+
+        at_eight_pm = datetime(2026, 7, 8, 20, 0, tzinfo=timezone.utc)
+        self.assertEqual(streak_risk.fire_streak_risk_pushes(now=at_eight_pm), 1)
+
+    def test_freeze_balance_mentioned_for_long_streaks(self) -> None:
+        self.user_ids = ["user-1"]
+        self.tokens = {"user-1": "tok-1"}
+        self.streaks = {"user-1": 14}
+        self.freeze_balances = {"user-1": 2}
+
+        streak_risk.fire_streak_risk_pushes(now=IN_WINDOW_MOMENT)
+
+        self.assertIn("streak freeze", self.push_sends[0]["body"].lower())
+
+    def test_no_freeze_mention_without_balance(self) -> None:
+        self.user_ids = ["user-1"]
+        self.tokens = {"user-1": "tok-1"}
+        self.streaks = {"user-1": 14}
+
+        streak_risk.fire_streak_risk_pushes(now=IN_WINDOW_MOMENT)
+
+        self.assertNotIn("freeze", self.push_sends[0]["body"].lower())
 
     def test_returns_correct_count_across_multiple_users(self) -> None:
         self.user_ids = ["user-1", "user-2", "user-3"]

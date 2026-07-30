@@ -134,6 +134,32 @@ describe("Apple Watch workout protocol", () => {
     ).toBe(45_000);
   });
 
+  it("re-bases watch timestamps onto the phone clock when nowMs is provided", () => {
+    // Watch clock says 2_000 (sentAtMs); phone clock says 100_000 — a 98s
+    // skew. Rest deadlines must land on the PHONE clock.
+    const logged = applyAppleWatchCommand(
+      session(),
+      command("set_logged", {
+        exerciseId: "bench",
+        setId: "bench-1",
+        loggedWeight: "185",
+        loggedReps: "8",
+        weightUnit: "lb",
+      }),
+      { nowMs: 100_000 },
+    );
+    expect(logged.session.restEndAtMs).toBe(100_000 + 90_000);
+
+    // rest_adjusted carries remaining duration (watch end − watch send)
+    // across, so skew never stretches or shrinks the rest.
+    const adjusted = applyAppleWatchCommand(
+      session(),
+      command("rest_adjusted", { restEndAtMs: 45_000 }),
+      { nowMs: 100_000 },
+    );
+    expect(adjusted.session.restEndAtMs).toBe(100_000 + (45_000 - 2_000));
+  });
+
   it("treats an omitted restEndAtMs as skip-rest (NSNull cannot cross WatchConnectivity)", () => {
     const skip = command("rest_adjusted", {});
     expect(isAppleWatchWorkoutCommand(skip)).toBe(true);

@@ -340,6 +340,7 @@ import {
 import { shouldPresentProIntroTrial } from "./src/lib/proTrial";
 import { LiveWorkoutActivity } from "./src/lib/liveWorkoutActivity";
 import { getWorkoutHubFreezeReferenceMs } from "./src/lib/workoutTimer";
+import { monotonicToWallMs } from "./src/lib/monotonicClock";
 import {
   buildWorkoutEnergySummary,
   type WorkoutEnergySummary,
@@ -2966,7 +2967,11 @@ export default function App() {
       // mid-rest. If this session is genuinely still resting, ActiveWorkoutScreen
       // re-schedules it on mount, so only cancel when nothing is actively resting.
       const restEndAtMs = restored?.restEndAtMs ?? null;
-      const stillResting = restEndAtMs != null && restEndAtMs > Date.now();
+      // restEndAtMs lives in the monotonic domain — convert before comparing
+      // against the wall clock (identity in a fresh process, where the
+      // monotonic clock re-anchored to wall time at load).
+      const stillResting =
+        restEndAtMs != null && monotonicToWallMs(restEndAtMs) > Date.now();
       if (!stillResting) {
         void cancelRestCompleteCue();
       }
@@ -7944,10 +7949,15 @@ export default function App() {
       // athlete connected it in Settings; runs alongside the backend save so
       // a failure on either side never blocks the other.
       const healthFinishedAtMs = finishedAtMs;
+      // workoutPausedAtWallMs is a monotonic-domain stamp; convert before
+      // differencing against the wall-clock finish time.
       const healthPausedMs =
         (session.workoutPausedAccumulatorMs ?? 0) +
         (session.workoutPausedAtWallMs != null
-          ? Math.max(0, healthFinishedAtMs - session.workoutPausedAtWallMs)
+          ? Math.max(
+              0,
+              healthFinishedAtMs - monotonicToWallMs(session.workoutPausedAtWallMs),
+            )
           : 0);
       const activeDurationSeconds = Math.max(
         0,
@@ -10102,7 +10112,9 @@ export default function App() {
         activeSession.workoutPausedAtWallMs != null &&
         Number.isFinite(activeSession.workoutPausedAtWallMs)
       ) {
-        pausedMs += Date.now() - activeSession.workoutPausedAtWallMs;
+        // Monotonic-domain stamp — convert before differencing against wall.
+        pausedMs +=
+          Date.now() - monotonicToWallMs(activeSession.workoutPausedAtWallMs);
       }
       const endMs = activeSession.hubTimerFrozenWallMs ?? Date.now();
       const durationSeconds = Math.max(
