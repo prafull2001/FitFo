@@ -398,7 +398,7 @@
       <button class="close" id="closeApply" aria-label="Close">✕</button>
       <div class="m-head">
         <span class="label">The application</span>
-        <span class="m-progress" id="mProgress">1 of 5</span>
+        <span class="m-progress" id="mProgress">1 of 9</span>
       </div>
 
       <form class="apply" id="applyForm" novalidate>
@@ -426,33 +426,80 @@
             <label class="choice"><input type="radio" name="goal" value="First triathlon" /><span>First triathlon</span></label>
             <label class="choice"><input type="radio" name="goal" value="Ironman / 70.3" /><span>Ironman / 70.3</span></label>
             <label class="choice"><input type="radio" name="goal" value="Faster race times" /><span>Faster race times</span></label>
+            <label class="choice"><input type="radio" name="goal" value="Fixing my swim" /><span>Fixing my swim</span></label>
             <label class="choice"><input type="radio" name="goal" value="Stronger, leaner, fitter" /><span>Stronger, leaner, fitter</span></label>
           </div>
         </div>
 
         <div class="qstep">
-          <h3 class="m-q">Why is this important to you?</h3>
+          <h3 class="m-q">Is there a race or deadline on the calendar?</h3>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="deadline" value="Yes, inside 4 months" /><span>Yes, inside 4 months</span></label>
+            <label class="choice"><input type="radio" name="deadline" value="Yes, 4 to 9 months out" /><span>Yes, 4 to 9 months out</span></label>
+            <label class="choice"><input type="radio" name="deadline" value="Picking one now" /><span>Picking one now</span></label>
+            <label class="choice"><input type="radio" name="deadline" value="No deadline yet" /><span>No deadline yet</span></label>
+          </div>
+        </div>
+
+        <div class="qstep">
+          <h3 class="m-q">How many hours a week did you actually train last month?</h3>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="hours" value="0 to 3" /><span>0 to 3</span></label>
+            <label class="choice"><input type="radio" name="hours" value="4 to 6" /><span>4 to 6</span></label>
+            <label class="choice"><input type="radio" name="hours" value="7 to 10" /><span>7 to 10</span></label>
+            <label class="choice"><input type="radio" name="hours" value="10+" /><span>10+</span></label>
+          </div>
+        </div>
+
+        <div class="qstep">
+          <h3 class="m-q">Have you worked with a coach before?</h3>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="coached" value="Yes, 1-on-1 coaching" /><span>Yes, 1-on-1 coaching</span></label>
+            <label class="choice"><input type="radio" name="coached" value="Yes, an app or program" /><span>Yes, an app or program</span></label>
+            <label class="choice"><input type="radio" name="coached" value="No, this is my first time" /><span>No, this is my first time</span></label>
+          </div>
+        </div>
+
+        <div class="qstep">
+          <h3 class="m-q">What is the #1 thing holding you back?</h3>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="struggle" value="Staying consistent" /><span>Staying consistent</span></label>
+            <label class="choice"><input type="radio" name="struggle" value="Structuring my training" /><span>Structuring my training</span></label>
+            <label class="choice"><input type="radio" name="struggle" value="The swim" /><span>The swim</span></label>
+            <label class="choice"><input type="radio" name="struggle" value="Injuries" /><span>Injuries</span></label>
+            <label class="choice"><input type="radio" name="struggle" value="Finding the time" /><span>Finding the time</span></label>
+          </div>
+        </div>
+
+        <div class="qstep">
+          <h3 class="m-q">What kind of support actually gets you results?</h3>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="support" value="A coach in my corner weekly" /><span>A coach in my corner weekly</span></label>
+            <label class="choice"><input type="radio" name="support" value="Check-ins every week or two" /><span>Check-ins every week or two</span></label>
+            <label class="choice"><input type="radio" name="support" value="A monthly deep dive" /><span>A monthly deep dive</span></label>
+            <label class="choice"><input type="radio" name="support" value="Just give me the plan" /><span>Just give me the plan</span></label>
+          </div>
+        </div>
+
+        <div class="qstep">
+          <h3 class="m-q">Last details.</h3>
           <div class="field">
+            <label for="f-why">Why does this matter to you right now?</label>
             <textarea id="f-why" name="why" placeholder="Tell me in your own words." required></textarea>
           </div>
-        </div>
-
-        <div class="qstep">
-          <h3 class="m-q">Which do you struggle the most with?</h3>
-          <div class="choices">
-            <label class="choice"><input type="radio" name="struggle" value="Consistency" /><span>Consistency</span></label>
-            <label class="choice"><input type="radio" name="struggle" value="Programming" /><span>Programming</span></label>
-            <label class="choice"><input type="radio" name="struggle" value="Nutrition" /><span>Nutrition</span></label>
-            <label class="choice"><input type="radio" name="struggle" value="Endurance" /><span>Endurance</span></label>
+          <div class="field">
+            <label for="f-work">What do you do for work?</label>
+            <input id="f-work" name="work" type="text" placeholder="Your work" required />
           </div>
         </div>
 
         <div class="qstep">
-          <h3 class="m-q">Coaching is a paid 1-on-1 program. Are you ready to invest in getting there?</h3>
+          <h3 class="m-q">Private coaching is a serious investment in yourself. If we're a fit, where are you at?</h3>
           <div class="choices">
-            <label class="choice"><input type="radio" name="commitment" value="Yes" /><span>Yes</span></label>
-            <label class="choice"><input type="radio" name="commitment" value="No" /><span>No</span></label>
-            <label class="choice"><input type="radio" name="commitment" value="50/50" /><span>50/50</span></label>
+            <label class="choice"><input type="radio" name="invest" value="Ready to invest now" /><span>Ready to invest now</span></label>
+            <label class="choice"><input type="radio" name="invest" value="Ready, if there is a payment plan" /><span>Ready, if there is a payment plan</span></label>
+            <label class="choice"><input type="radio" name="invest" value="I would need to move some things around" /><span>I would need to move some things around</span></label>
+            <label class="choice"><input type="radio" name="invest" value="Just exploring for now" /><span>Just exploring for now</span></label>
           </div>
         </div>
 
@@ -573,7 +620,33 @@
     overlay.addEventListener("click", function(e){ if (e.target === overlay) closeApply(); });
     document.addEventListener("keydown", function(e){ if (e.key === "Escape") closeApply(); });
     backBtn.addEventListener("click", function(){ if (current > 0) showStep(current - 1); });
-    nextBtn.addEventListener("click", function(){ if (stepValid(current)) showStep(current + 1); });
+
+    // The moment step 1 (name/email/phone) validates, quietly send a partial
+    // lead. If they never finish the application, this is the re-engagement
+    // list. Fire-and-forget: never block the quiz on it, send at most once.
+    var leadSent = false;
+    function captureLead(){
+      if (leadSent) return;
+      leadSent = true;
+      fetch("https://formsubmit.co/ajax/" + APPLICATION_INBOX, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({
+          name: document.getElementById("f-name").value,
+          phone: document.getElementById("f-phone").value,
+          email: document.getElementById("f-email").value,
+          "Status": "Started the application, has not finished. If no full application follows, re-engage this lead.",
+          _subject: "Lead (incomplete application): " + document.getElementById("f-name").value,
+          _template: "table",
+          _captcha: "false"
+        })
+      }).catch(function(){});
+    }
+    nextBtn.addEventListener("click", function(){
+      if (!stepValid(current)) return;
+      if (current === 0) captureLead();
+      showStep(current + 1);
+    });
     // Choice pills auto-advance, quiz style
     Array.prototype.forEach.call(document.querySelectorAll('.choice input'), function(r){
       r.addEventListener("change", function(){
@@ -591,14 +664,22 @@
       btn.disabled = true;
       btn.textContent = "Sending...";
 
+      function picked(name){
+        return (document.querySelector('input[name="' + name + '"]:checked') || {}).value || "";
+      }
       var answers = {
         name: document.getElementById("f-name").value,
         phone: document.getElementById("f-phone").value,
         email: document.getElementById("f-email").value,
-        goal: (document.querySelector('input[name="goal"]:checked') || {}).value || "",
+        goal: picked("goal"),
+        deadline: picked("deadline"),
+        hours: picked("hours"),
+        coached: picked("coached"),
+        struggle: picked("struggle"),
+        support: picked("support"),
         why: document.getElementById("f-why").value,
-        struggle: (document.querySelector('input[name="struggle"]:checked') || {}).value || "",
-        commitment: (document.querySelector('input[name="commitment"]:checked') || {}).value || ""
+        work: document.getElementById("f-work").value,
+        invest: picked("invest")
       };
 
       function succeed() {
@@ -621,9 +702,14 @@
           phone: answers.phone,
           email: answers.email,
           "Training for": answers.goal,
-          "Why is this important to them?": answers.why,
-          "Struggles most with": answers.struggle,
-          "Ready to invest?": answers.commitment,
+          "Race / deadline": answers.deadline,
+          "Hours trained per week last month": answers.hours,
+          "Coached before": answers.coached,
+          "Biggest thing holding them back": answers.struggle,
+          "Support style they want": answers.support,
+          "Why this matters to them": answers.why,
+          "Work": answers.work,
+          "Investment readiness": answers.invest,
           _subject: "New coaching application: " + answers.name,
           _template: "table",
           _captcha: "false",
