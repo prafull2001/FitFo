@@ -343,7 +343,7 @@ export default function WorkoutOverviewSheet({
   return (
     <FitFoModal visible transparent animationType="fade" onRequestClose={onClose}>
       {/* Modal renders into a separate native view tree on iOS, so we re-root
-          the gesture-handler tree here — without this, the DraggableFlatList
+          the gesture-handler tree here, without this, the DraggableFlatList
           drag gesture never reaches the recognizer. */}
       <GestureHandlerRootView style={styles.modalRoot}>
         <View style={styles.backdrop}>

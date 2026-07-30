@@ -722,7 +722,7 @@ function InstagramStep({
       onSkip={onSkip}
       primaryDisabled={!canContinue}
       primaryLabel={preview?.status === "valid" ? "Use this Instagram" : "Continue"}
-      subtitle="Optional. We'll check that the account exists — this does not verify ownership."
+      subtitle="Optional. We'll check that the account exists, this does not verify ownership."
       themeMode={themeMode}
       title="Add your Instagram?"
       total={total}

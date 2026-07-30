@@ -802,7 +802,7 @@ export function HubPlanScreen({
             </View>
             <Text style={s.lockedBody}>
               Finish your weekly check-in to unlock Week {weekNumber}. It opens on
-              Mondays — your coach builds the week around how last week actually went.
+              Mondays, your coach builds the week around how last week actually went.
             </Text>
             {lockedWeeks.length > 1 ? (
               <Text style={s.lockedMeta}>

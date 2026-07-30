@@ -412,7 +412,7 @@ export function FindAccountPanel({
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>No match yet</Text>
                 <Text style={styles.emptyBody}>
-                  Try a different detail — people often remember a phone or
+                  Try a different detail, people often remember a phone or
                   @handle even when the email is gone.
                 </Text>
                 <Pressable

@@ -16,7 +16,7 @@ const CONNECT_BETA_EMAILS = new Set([
 ]);
 
 export const COACHING_PAYMENTS_BETA_MESSAGE =
-  "Do not tap — coaching payments are in beta testing right now. Only Jacob, Nuno, Ethan, and Arjun can test checkout; everyone else please wait.";
+  "Do not tap, coaching payments are in beta testing right now. Only Jacob, Nuno, Ethan, and Arjun can test checkout; everyone else please wait.";
 
 export function isJacobOrNunoUser(profile: {
   email?: string | null;

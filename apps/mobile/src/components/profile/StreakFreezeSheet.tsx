@@ -166,7 +166,7 @@ export function StreakFreezeSheet({
             <View style={styles.repairedCard}>
               <Ionicons color={FREEZE_COLOR} name="snow" size={18} />
               <Text style={styles.repairedText}>
-                {formatLocalDay(repairedDay)} is covered — streak saved.
+                {formatLocalDay(repairedDay)} is covered, streak saved.
               </Text>
             </View>
           ) : null}
@@ -201,7 +201,7 @@ export function StreakFreezeSheet({
               ))}
               {!canRepair && balance <= 0 ? (
                 <Text style={styles.noBalanceHint}>
-                  No freezes banked yet — hit your next 7-day milestone to earn
+                  No freezes banked yet, hit your next 7-day milestone to earn
                   one.
                 </Text>
               ) : null}
@@ -216,7 +216,7 @@ export function StreakFreezeSheet({
                 size={18}
               />
               <Text style={styles.allCoveredText}>
-                No missed days this week — every day is covered.
+                No missed days this week, every day is covered.
               </Text>
             </View>
           ) : null}

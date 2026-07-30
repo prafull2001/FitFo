@@ -72,7 +72,7 @@ export function PublicLiveSessionCard({
           {description}
         </Text>
       ) : (
-        <Text style={s.body}>Free for everyone — jump in while the coach is live.</Text>
+        <Text style={s.body}>Free for everyone, jump in while the coach is live.</Text>
       )}
 
       <View style={s.footer}>

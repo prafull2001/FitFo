@@ -101,7 +101,7 @@ export function LaunchChecklistCard({
       .catch(() => {
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
         setCalendar((prev) => withTaskDone(prev, task.id, !makeDone));
-        setError("Couldn't update — try again.");
+        setError("Couldn't update, try again.");
       })
       .finally(() => setBusyId(null));
   };
@@ -126,7 +126,7 @@ export function LaunchChecklistCard({
       </View>
       <Text translate={false} style={styles.remainingText}>
         {calendar.all_done
-          ? "All steps done — you're fully launched."
+          ? "All steps done, you're fully launched."
           : remaining === 1
             ? "1 step left to fully launch"
             : `${remaining} steps left to fully launch`}

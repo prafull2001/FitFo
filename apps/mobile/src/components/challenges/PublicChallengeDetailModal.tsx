@@ -318,7 +318,7 @@ export function PublicChallengeDetailModal({
                   const starts = challengeStartsLabel(detail);
                   void Share.share({
                     message: [
-                      `Join me in "${detail.title}" on Fitfo${starts ? ` — ${starts.toLowerCase()}` : ""}.`,
+                      `Join me in "${detail.title}" on Fitfo${starts ? `, ${starts.toLowerCase()}` : ""}.`,
                       publicChallengeGoalLine(detail),
                       "fitfo.app",
                     ].join("\n"),

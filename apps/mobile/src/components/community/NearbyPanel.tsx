@@ -156,7 +156,7 @@ export function NearbyPanel({
             <Text style={styles.emptyTitle}>Find your people</Text>
             <Text style={styles.emptyBody}>
               Add a general location and see who's training near you. FitFo
-              only ever stores your city — never your exact spot.
+              only ever stores your city, never your exact spot.
             </Text>
             <Pressable
               accessibilityRole="button"

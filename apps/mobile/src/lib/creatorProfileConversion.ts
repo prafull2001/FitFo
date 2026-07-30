@@ -142,7 +142,7 @@ const JACOB_CONVERSION: Partial<CreatorConversionProfile> = {
 const JACOB_NUNO_DUO_CONVERSION: Partial<CreatorConversionProfile> = {
   heroPromise: "",
   aboutText:
-    "Jacob & Nuno coach together in one community — structured hypertrophy and strength training, smart volume, and the details that actually move the needle.",
+    "Jacob & Nuno coach together in one community, structured hypertrophy and strength training, smart volume, and the details that actually move the needle.",
   bestFor: [
     "Intermediate lifters",
     "People with gym access",

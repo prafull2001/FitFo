@@ -88,10 +88,10 @@ async function promptShareCardPhotoChoice(
     return new Promise((resolve) => {
       const options = [
         "Cancel",
-        "Take photo — card background",
-        "Library — card background",
-        "Take photo — on card",
-        "Library — on card",
+        "Take photo, card background",
+        "Library, card background",
+        "Take photo, on card",
+        "Library, on card",
         ...(hasPhoto ? ["Remove photo"] : []),
         "Use solid color",
       ];
@@ -141,19 +141,19 @@ async function promptShareCardPhotoChoice(
       [
         { text: "Cancel", style: "cancel", onPress: () => resolve(null) },
         {
-          text: "Take photo — background",
+          text: "Take photo, background",
           onPress: () => resolve({ target: "background", source: "camera" }),
         },
         {
-          text: "Library — background",
+          text: "Library, background",
           onPress: () => resolve({ target: "background", source: "library" }),
         },
         {
-          text: "Take photo — on card",
+          text: "Take photo, on card",
           onPress: () => resolve({ target: "overlay", source: "camera" }),
         },
         {
-          text: "Library — on card",
+          text: "Library, on card",
           onPress: () => resolve({ target: "overlay", source: "library" }),
         },
         ...(hasPhoto

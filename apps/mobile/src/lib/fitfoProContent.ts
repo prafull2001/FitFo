@@ -252,7 +252,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
       "Free Fitfo caps workouts at 15 exercises. Pro removes the limit so you can build full sessions.",
     highlightTitle: "Unlimited exercises",
     highlightBody:
-      "Stack every movement you need — supersets, accessories, and finishers — without trimming your workout.",
+      "Stack every movement you need, supersets, accessories, and finishers, without trimming your workout.",
     spotlightIds: ["structure", "library"],
   },
   custom_exercise: {
@@ -261,7 +261,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
       "Free Fitfo includes 4 custom exercises. Pro removes the cap so you can save every gym-specific movement.",
     highlightTitle: "Your exercises, your way",
     highlightBody:
-      "Name any movement, tag the muscles it hits, and reuse it across workouts — built for lifters whose gym doesn't match our catalog.",
+      "Name any movement, tag the muscles it hits, and reuse it across workouts, built for lifters whose gym doesn't match our catalog.",
     spotlightIds: ["structure", "library"],
   },
   machine_scan: {
@@ -270,7 +270,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
       "Snap a photo of the equipment you're on and Fitfo picks the exercise for you.",
     highlightTitle: "Point. Shoot. Log.",
     highlightBody:
-      "Pro reads the machine or setup in your photo and matches it to the right exercise — no scrolling through the catalog mid-set.",
+      "Pro reads the machine or setup in your photo and matches it to the right exercise, no scrolling through the catalog mid-set.",
     spotlightIds: ["structure", "coach"],
   },
   calendar_sync: {
@@ -303,7 +303,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
   plate_calculator: {
     title: "Load the bar faster",
     subtitle:
-      "Pro shows plate math per side from your target total — or builds the total from what's on the bar.",
+      "Pro shows plate math per side from your target total, or builds the total from what's on the bar.",
     highlightTitle: "Plate calculator",
     highlightBody:
       "Enter a working weight and get clean loading options. Swap between lb and kg with your settings.",
@@ -330,7 +330,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
   friend_challenges: {
     title: "Unlimited challenges with Pro",
     subtitle:
-      "Free includes 3 challenges you create and 5 you join. Pro unlocks unlimited — every feature (video proof, dashboards, chat) is included either way.",
+      "Free includes 3 challenges you create and 5 you join. Pro unlocks unlimited, every feature (video proof, dashboards, chat) is included either way.",
     highlightTitle: "Compete and train with friends",
     highlightBody:
       "Race to goals, team up on shared lift or volume targets, and verify attempts with group-voted video proof.",
@@ -357,7 +357,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
   nutrition: {
     title: "Track nutrition with Pro",
     subtitle:
-      "Log meals and macros with the same Fuel flow coached athletes use — targets, food search, and daily progress.",
+      "Log meals and macros with the same Fuel flow coached athletes use, targets, food search, and daily progress.",
     highlightTitle: "Nutrition tracking",
     highlightBody:
       "Hit protein and calorie goals, reuse saved meals, and see your day fill in as you eat.",

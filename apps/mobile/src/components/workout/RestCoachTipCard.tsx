@@ -63,7 +63,7 @@ export function RestCoachTipCard({ tip, onJoin }: RestCoachTipCardProps) {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${tip.cta_label} — ${communityLabel}`}
+        accessibilityLabel={`${tip.cta_label}, ${communityLabel}`}
         onPress={handleJoin}
         style={({ pressed }) => [styles.joinBtn, pressed ? styles.joinBtnPressed : null]}
       >

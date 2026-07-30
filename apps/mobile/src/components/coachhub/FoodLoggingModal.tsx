@@ -887,7 +887,7 @@ function ScanScreen({
           value={hint}
         />
         <Text style={styles.scanHint}>
-          We'll estimate calories and macros from the photo — your note helps us get it right.
+          We'll estimate calories and macros from the photo, your note helps us get it right.
         </Text>
         {error ? <Notice error={error} styles={styles} themeMode={themeMode} /> : null}
       </View>

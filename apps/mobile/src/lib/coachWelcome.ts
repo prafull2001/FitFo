@@ -3,7 +3,7 @@ const NEW_CLIENT_WINDOW_MS = 14 * 86400000;
 export const PERSONAL_WELCOME_HEADLINE = "New clients get personalized welcome drafts";
 
 export const PERSONAL_WELCOME_NOTE =
-  "When someone joins, they get a personal welcome in chat — no copy/paste needed.";
+  "When someone joins, they get a personal welcome in chat, no copy/paste needed.";
 
 export function clientFirstName(client: {
   preferred_name?: string | null;

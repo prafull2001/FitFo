@@ -174,7 +174,7 @@ export function RestCreatorScrollFeed({
       <View style={styles.pingRow}>
         <Ionicons color={C.textMuted} name="notifications-outline" size={13} />
         <Text style={styles.pingText}>
-          Go watch — we&apos;ll ping you the second rest is up.
+          Go watch, we&apos;ll ping you the second rest is up.
         </Text>
       </View>
     </View>

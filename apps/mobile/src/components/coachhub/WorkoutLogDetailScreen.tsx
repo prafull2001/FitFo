@@ -157,7 +157,7 @@ export function WorkoutLogDetailScreen({
     } catch (err) {
       updateDraft(log.id, {
         saving: false,
-        error: err instanceof Error ? err.message : "Couldn't save — try again.",
+        error: err instanceof Error ? err.message : "Couldn't save, try again.",
       });
     }
   };

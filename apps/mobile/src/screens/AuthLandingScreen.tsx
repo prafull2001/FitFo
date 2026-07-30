@@ -284,7 +284,7 @@ function daysPerWeekSub(days: number): string {
   if (days <= 3) return "A few focused sessions a week.";
   if (days === 4) return "A balanced weekly split.";
   if (days === 5) return "Serious, steady volume.";
-  if (days === 6) return "Six days on — one full rest day.";
+  if (days === 6) return "Six days on, one full rest day.";
   return "Every day. Maximum commitment.";
 }
 

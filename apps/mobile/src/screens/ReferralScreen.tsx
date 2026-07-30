@@ -61,7 +61,7 @@ export function ReferralScreen({
   useEffect(() => () => clearTimeout(copiedTimeout.current), []);
 
   const shareMessage = summary
-    ? `Train with me on Fitfo — use my code ${summary.code} and we both get a free month of Pro. ${summary.link}`
+    ? `Train with me on Fitfo, use my code ${summary.code} and we both get a free month of Pro. ${summary.link}`
     : "";
 
   const onShare = useCallback(async () => {
