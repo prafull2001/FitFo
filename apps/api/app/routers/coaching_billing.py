@@ -26,6 +26,11 @@ _LOG = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/coaching", tags=["coaching-billing"])
 
+# Handles that sell coaching as card-down free trial (charge after N days).
+# Keep in sync with the Jesse apply modal copy on /jesse.
+_CARD_DOWN_TRIAL_HANDLES = frozenset({"jesse"})
+_CARD_DOWN_TRIAL_DAYS = 3
+
 
 class CheckoutRequest(BaseModel):
     offer_id: str = Field(..., min_length=1)
@@ -697,8 +702,8 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
         )[:500]
 
     # Quiz funnel (name + phone + audience quiz): charge the full monthly
-    # subscription today. Legacy $1 deposit / launch-date reserve is retired —
-    # buyers keep the quiz + contact steps, then pay for coaching immediately.
+    # subscription today — except handles in `_CARD_DOWN_TRIAL_HANDLES` (Jesse),
+    # which collect a card and start a short Stripe free trial first.
     # Intro-week promos ($X first invoice) still use mode=subscription so Stripe
     # always saves a reusable payment_method on the customer. $0 intros use a
     # Stripe free trial (trial_period_days) — card down today, charge after N days.
@@ -711,6 +716,10 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
         and int(discount["intro_price_cents"]) == 0
     ):
         trial_period_days = int(discount.get("intro_days") or 7)
+    elif route_handle in _CARD_DOWN_TRIAL_HANDLES:
+        # Jesse apply / storefront: $0 today, card required, first charge after trial.
+        trial_period_days = _CARD_DOWN_TRIAL_DAYS
+        metadata["card_down_trial_days"] = str(_CARD_DOWN_TRIAL_DAYS)
     if len(cleaned_phone) >= 7:
         metadata["source"] = "storefront"
         if coach.get("launch_at"):

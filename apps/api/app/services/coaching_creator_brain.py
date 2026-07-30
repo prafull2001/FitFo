@@ -98,25 +98,41 @@ Return the FULL updated brain as JSON with exactly the same eight keys and shape
 points: max 8 per section. evidence: max 3 per section.
 """
 
-_SECTION_PROMPT = """You are extracting ONE section of a fitness creator's "Creator Brain" from TikTok captions and transcripts.
+_SECTION_PROMPT = """You are extracting ONE section of a fitness creator's "Creator Brain" from TikTok evidence.
 
 Section: {section_key} — {section_title}
 
-Extract ONLY what the source material supports for this section. Never invent rules.
+You are given EVIDENCE: numbered excerpts from this creator's own videos (captions /
+transcripts), each with an index and video id.
+
+Extract ONLY what the evidence supports. Never invent rules.
+Every rule MUST cite at least one evidence index so agents can open the source video.
+
 Return JSON with exactly one top-level key "{section_key}" whose value is:
-{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
-points: max 8, each a specific rule or preference. evidence: max 3 short verbatim quotes. summary: 1-2 sentences.
-If there is little support, return empty points and say so in the summary.
+{{
+  "summary": string,
+  "points": [{{"text": string, "evidence_indexes": [int], "quote": string}}],
+  "confidence": "high"|"medium"|"low"
+}}
+points: max 8. evidence_indexes: 0-based indexes into EVIDENCE. quote: short verbatim line.
+summary: 1-2 sentences. If little support, return empty points and say so in the summary.
 """
 
-_MERGE_SECTION_PROMPT = """You are updating ONE section of a fitness creator's existing "Creator Brain" with NEW TikTok content.
+_MERGE_SECTION_PROMPT = """You are updating ONE section of a fitness creator's existing "Creator Brain" with NEW TikTok evidence.
 
 Section: {section_key} — {section_title}
 
-You receive existing_brain_section (current section) plus new_video_captions and new_video_transcripts.
+You receive existing_brain_section plus EVIDENCE (new numbered excerpts with indexes).
 ADD new points supported by the new material; do not duplicate. Keep the creator's voice.
-Return JSON with exactly one top-level key "{section_key}" in the same shape as the initial brain section.
-points: max 8. evidence: max 3.
+Every NEW point MUST cite evidence_indexes from EVIDENCE.
+
+Return JSON with exactly one top-level key "{section_key}":
+{{
+  "summary": string,
+  "points": [{{"text": string, "evidence_indexes": [int], "quote": string}}],
+  "confidence": "high"|"medium"|"low"
+}}
+Include the full updated point list for this section (existing + new). points: max 8.
 """
 
 
@@ -330,9 +346,12 @@ def _merge_manual_into_sections(
 
         if manual_points:
             seen = {p.strip().lower() for p in section["points"]}
-            section["points"] = section["points"] + [
-                p for p in manual_points if p.strip().lower() not in seen
-            ]
+            extra = [p for p in manual_points if p.strip().lower() not in seen]
+            section["points"] = list(section["points"]) + extra
+            rules = list(section.get("rules") or [])
+            # Keep rules aligned with points; coach-authored rules have no video.
+            rules.extend({"text": p, "sources": []} for p in extra)
+            section["rules"] = rules
         # The coach's own words win as the section summary when they wrote one.
         if manual_summary:
             section["summary"] = manual_summary
@@ -933,21 +952,40 @@ def _point_limit_prompt_text(point_limit: Optional[int]) -> str:
     return f"up to {point_limit}"
 
 
-def _normalize_one_section(key: str, title: str, value: Any) -> Dict[str, Any]:
+def _normalize_one_section(
+    key: str,
+    title: str,
+    value: Any,
+    *,
+    catalog: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     value = value if isinstance(value, Mapping) else {}
-    points = [
-        str(p).strip()[:300]
-        for p in (value.get("points") if isinstance(value.get("points"), list) else [])
-        if str(p).strip()
-    ]
+    rules: List[Dict[str, Any]] = []
+    # Prefer an already-resolved `rules` array (re-normalize / merge paths).
+    raw_rules = value.get("rules") if isinstance(value.get("rules"), list) else None
+    raw_points = value.get("points") if isinstance(value.get("points"), list) else []
+    source_list = raw_rules if raw_rules is not None else raw_points
+    for raw in source_list:
+        rule = _normalize_rule_entry(raw, catalog=catalog)
+        if rule:
+            rules.append(rule)
     point_limit = _distilled_point_limit()
     if point_limit is not None:
-        points = points[:point_limit]
+        rules = rules[:point_limit]
+    points = [str(rule["text"]) for rule in rules]
+
     evidence = [
         str(q).strip()[:200]
         for q in (value.get("evidence") if isinstance(value.get("evidence"), list) else [])
         if str(q).strip()
-    ][: _distilled_evidence_limit()]
+    ]
+    # Prefer per-rule quotes when the model cited them.
+    for rule in rules:
+        quote = str(rule.get("quote") or "").strip()
+        if quote and quote not in evidence:
+            evidence.append(quote[:200])
+    evidence = evidence[: _distilled_evidence_limit()]
+
     confidence = str(value.get("confidence") or "low").strip().lower()
     if confidence not in ("high", "medium", "low"):
         confidence = "low"
@@ -955,6 +993,7 @@ def _normalize_one_section(key: str, title: str, value: Any) -> Dict[str, Any]:
         "title": title,
         "summary": str(value.get("summary") or "").strip()[:500],
         "points": points,
+        "rules": rules,
         "evidence": evidence,
         "confidence": confidence,
     }
@@ -1002,6 +1041,7 @@ async def _distill_sections_incremental(
     )
     _persist_corpus_stats(coach_id, corpus, extra=base_stats)
 
+    evidence_catalog = _catalog_from_corpus(corpus, handle=handle)
     for index, (key, title) in enumerate(SECTION_ORDER):
         if index < start_index:
             continue
@@ -1010,8 +1050,7 @@ async def _distill_sections_incremental(
                 "creator_tiktok_handle": handle,
                 "section_key": key,
                 "section_title": title,
-                "video_captions": corpus["captions"],
-                "video_transcripts": corpus["transcripts"],
+                "evidence": evidence_catalog,
             }
             prompt = _SECTION_PROMPT.format(
                 section_key=key,
@@ -1024,8 +1063,7 @@ async def _distill_sections_incremental(
                 "section_key": key,
                 "section_title": title,
                 "existing_brain_section": (existing_sections or {}).get(key),
-                "new_video_captions": corpus["captions"],
-                "new_video_transcripts": corpus["transcripts"],
+                "evidence": evidence_catalog,
             }
             prompt = _MERGE_SECTION_PROMPT.format(
                 section_key=key,
@@ -1038,10 +1076,12 @@ async def _distill_sections_incremental(
             payload,
             label=label,
             temperature=0.25 if initial else 0.2,
-            max_tokens=1200,
+            max_tokens=1600,
         )
         section_raw = raw.get(key) if isinstance(raw, Mapping) else {}
-        new_section = _normalize_one_section(key, title, section_raw)
+        new_section = _normalize_one_section(
+            key, title, section_raw, catalog=evidence_catalog
+        )
         if initial or new_section["points"] or new_section["summary"]:
             sections[key] = new_section
         _upsert(
@@ -1066,9 +1106,9 @@ _RETRIEVAL_SECTION_PROMPT = """You are extracting ONE section of a fitness creat
 Section: {section_key} — {section_title}
 
 You are given EVIDENCE: excerpts retrieved from this creator's own videos
-(captions and transcripts), each with a source id. These excerpts were selected
-by semantic search as the most relevant material for THIS section, drawn from
-across their whole catalogue.
+(captions and transcripts), each with an index, source id, and url. These
+excerpts were selected by semantic search as the most relevant material for
+THIS section, drawn from across their whole catalogue.
 
 Rules:
 - Use ONLY the evidence provided. Never invent a rule, preference, or opinion.
@@ -1076,14 +1116,20 @@ Rules:
 - Each point must be specific and self-contained — a rule an agent could act on,
   not a vague theme. "Trains chest twice a week" beats "believes in frequency".
 - Do not repeat the same rule in different words.
+- Every point MUST cite at least one evidence_indexes entry so the claim can be
+  traced back to a real video. Prefer the strongest supporting excerpt.
 - If the evidence genuinely does not cover this section, return empty points and
   say so in the summary. A missing rule is much better than a wrong one.
 
 Return JSON with exactly one top-level key "{section_key}" whose value is:
-{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
+{{
+  "summary": string,
+  "points": [{{"text": string, "evidence_indexes": [int], "quote": string}}],
+  "confidence": "high"|"medium"|"low"
+}}
 
 points: {point_limit_text}, ordered most-important first.
-evidence: up to {evidence_limit} SHORT verbatim quotes lifted from the evidence.
+evidence_indexes: 0-based indexes into the EVIDENCE array. quote: short verbatim.
 summary: 2-3 sentences in the creator's register.
 confidence: "high" only when many independent excerpts agree.
 """
@@ -1092,7 +1138,7 @@ _TONE_SECTION_PROMPT = """You are building the VOICE MODEL for a fitness creator
 "Creator Brain" that lets an agent write as them without sounding like a
 generic assistant.
 
-You are given EVIDENCE: excerpts from their own videos.
+You are given EVIDENCE: numbered excerpts from their own videos (index + url).
 
 Capture how they actually talk, not what they talk about:
 - Vocabulary and slang they reach for repeatedly
@@ -1106,29 +1152,199 @@ Capture how they actually talk, not what they talk about:
 
 Each point must be an instruction an agent can follow when writing in their
 voice — "Opens with a blunt claim, then backs it with a number" is useful;
-"Is motivational" is not.
+"Is motivational" is not. Every point MUST cite evidence_indexes.
 
 Return JSON with exactly one top-level key "communication_tone" whose value is:
-{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
+{{
+  "summary": string,
+  "points": [{{"text": string, "evidence_indexes": [int], "quote": string}}],
+  "confidence": "high"|"medium"|"low"
+}}
 
 points: {point_limit_text} — each one a concrete voice instruction.
-evidence: up to {evidence_limit} verbatim phrases that are unmistakably theirs —
-these are the highest-value part of this section, so favour the most
-characteristic lines over the most informative ones.
+evidence_indexes: 0-based indexes into EVIDENCE. quote: a characteristic line.
 summary: 2-3 sentences describing the voice.
 """
 
 
+def _tiktok_video_url(handle: Optional[str], video_id: Optional[str]) -> str:
+    vid = str(video_id or "").strip()
+    if not vid:
+        return ""
+    h = str(handle or "").lstrip("@").strip()
+    if h:
+        return f"https://www.tiktok.com/@{h}/video/{vid}"
+    return f"https://www.tiktok.com/video/{vid}"
+
+
 def _evidence_payload(chunks: List[Any]) -> List[Dict[str, Any]]:
     """Shape retrieved chunks for the prompt, keeping source ids for tracing."""
-    return [
-        {
-            "source": chunk.external_video_id or chunk.source_id,
-            "relevance": round(float(chunk.similarity), 3),
-            "text": chunk.text,
-        }
-        for chunk in chunks
+    out: List[Dict[str, Any]] = []
+    for index, chunk in enumerate(chunks):
+        video_id = str(getattr(chunk, "external_video_id", None) or "").strip() or None
+        url = str(getattr(chunk, "source_url", None) or "").strip() or None
+        out.append(
+            {
+                "index": index,
+                "source": video_id or getattr(chunk, "source_id", None),
+                "video_id": video_id,
+                "url": url,
+                "relevance": round(float(getattr(chunk, "similarity", 0) or 0), 3),
+                "text": getattr(chunk, "text", None) or "",
+            }
+        )
+    return out
+
+
+def _catalog_from_chunks(
+    chunks: List[Any], *, handle: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    catalog: List[Dict[str, Any]] = []
+    for index, chunk in enumerate(chunks):
+        video_id = str(getattr(chunk, "external_video_id", None) or "").strip()
+        url = str(getattr(chunk, "source_url", None) or "").strip()
+        if not url and video_id:
+            url = _tiktok_video_url(handle, video_id)
+        catalog.append(
+            {
+                "index": index,
+                "video_id": video_id,
+                "url": url,
+                "text": str(getattr(chunk, "text", None) or ""),
+            }
+        )
+    return catalog
+
+
+def _catalog_from_corpus(
+    corpus: Mapping[str, Any], *, handle: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    """Numbered evidence list for batch distill (captions + transcripts)."""
+    catalog: List[Dict[str, Any]] = []
+    vids = [
+        str(v).strip()
+        for v in (corpus.get("new_video_ids") or [])
+        if str(v).strip()
     ]
+    captions = [
+        str(c).strip()
+        for c in (corpus.get("captions") or [])
+        if str(c).strip()
+    ]
+    for i, caption in enumerate(captions):
+        video_id = vids[i] if i < len(vids) else ""
+        catalog.append(
+            {
+                "index": len(catalog),
+                "video_id": video_id,
+                "url": _tiktok_video_url(handle, video_id),
+                "text": caption,
+                "kind": "caption",
+            }
+        )
+    for transcript in corpus.get("transcripts") or []:
+        text = str(transcript or "").strip()
+        if not text:
+            continue
+        # Transcripts aren't guaranteed 1:1 with caption ids; still include them
+        # so the model can cite the clip text. Prefer remaining unmatched vids.
+        video_id = ""
+        if len(catalog) < len(vids):
+            used = {str(item.get("video_id") or "") for item in catalog}
+            for vid in vids:
+                if vid and vid not in used:
+                    video_id = vid
+                    break
+        catalog.append(
+            {
+                "index": len(catalog),
+                "video_id": video_id,
+                "url": _tiktok_video_url(handle, video_id),
+                "text": text[:1200],
+                "kind": "transcript",
+            }
+        )
+    return catalog
+
+
+def _resolve_rule_sources(
+    indexes: Any,
+    catalog: Optional[List[Dict[str, Any]]],
+    *,
+    quote: str = "",
+) -> List[Dict[str, Any]]:
+    if not catalog:
+        return []
+    resolved: List[Dict[str, Any]] = []
+    seen: Set[str] = set()
+    raw_indexes = indexes if isinstance(indexes, list) else []
+    for raw in raw_indexes:
+        try:
+            idx = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if idx < 0 or idx >= len(catalog):
+            continue
+        item = catalog[idx]
+        video_id = str(item.get("video_id") or "").strip()
+        url = str(item.get("url") or "").strip()
+        if not url and video_id:
+            url = _tiktok_video_url(None, video_id)
+        key = url or video_id
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        entry: Dict[str, Any] = {
+            "video_id": video_id,
+            "url": url,
+        }
+        if quote:
+            entry["quote"] = quote[:200]
+        resolved.append(entry)
+    return resolved
+
+
+def _normalize_rule_entry(
+    raw: Any,
+    *,
+    catalog: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[Dict[str, Any]]:
+    """One distilled rule — text plus linked creator videos."""
+    quote = ""
+    sources: List[Dict[str, Any]] = []
+    if isinstance(raw, Mapping):
+        text = str(raw.get("text") or raw.get("point") or "").strip()
+        quote = str(raw.get("quote") or "").strip()[:200]
+        existing = raw.get("sources")
+        if isinstance(existing, list) and existing:
+            for src in existing:
+                if not isinstance(src, Mapping):
+                    continue
+                video_id = str(src.get("video_id") or "").strip()
+                url = str(src.get("url") or "").strip()
+                if not url and video_id:
+                    url = _tiktok_video_url(None, video_id)
+                if not (video_id or url):
+                    continue
+                entry = {"video_id": video_id, "url": url}
+                src_quote = str(src.get("quote") or quote or "").strip()[:200]
+                if src_quote:
+                    entry["quote"] = src_quote
+                sources.append(entry)
+        else:
+            sources = _resolve_rule_sources(
+                raw.get("evidence_indexes") or raw.get("source_indexes"),
+                catalog,
+                quote=quote,
+            )
+    else:
+        text = str(raw or "").strip()
+    if not text:
+        return None
+    rule: Dict[str, Any] = {"text": text[:300], "sources": sources[:5]}
+    if quote:
+        rule["quote"] = quote
+    return rule
 
 
 async def generate_from_corpus(
@@ -1155,7 +1371,6 @@ async def generate_from_corpus(
         raise CreatorBrainError("no_coach_for_creator")
 
     point_limit_text = _point_limit_prompt_text(_distilled_point_limit())
-    evidence_limit = _distilled_evidence_limit()
 
     row = _row(resolved_coach_id) or {}
     sections: Dict[str, Any] = {}
@@ -1194,17 +1409,15 @@ async def generate_from_corpus(
         sections_with_evidence += 1
         is_tone = key == "communication_tone"
         prompt = (
-            _TONE_SECTION_PROMPT.format(
-                point_limit_text=point_limit_text, evidence_limit=evidence_limit
-            )
+            _TONE_SECTION_PROMPT.format(point_limit_text=point_limit_text)
             if is_tone
             else _RETRIEVAL_SECTION_PROMPT.format(
                 section_key=key,
                 section_title=title,
                 point_limit_text=point_limit_text,
-                evidence_limit=evidence_limit,
             )
         )
+        catalog = _catalog_from_chunks(chunks, handle=handle)
         payload = {
             "creator_tiktok_handle": handle or "",
             "section_key": key,
@@ -1220,7 +1433,9 @@ async def generate_from_corpus(
             max_tokens=2400,
         )
         section_raw = raw.get(key) if isinstance(raw, Mapping) else {}
-        new_section = _normalize_one_section(key, title, section_raw)
+        new_section = _normalize_one_section(
+            key, title, section_raw, catalog=catalog
+        )
         if new_section["points"] or new_section["summary"]:
             sections[key] = new_section
 

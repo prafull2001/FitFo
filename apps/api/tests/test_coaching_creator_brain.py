@@ -91,6 +91,43 @@ class NormalizeSectionsTests(unittest.TestCase):
         self.assertEqual(never["points"], [])
         self.assertEqual(never["confidence"], "low")
 
+    def test_structured_points_resolve_linked_videos(self):
+        catalog = [
+            {
+                "index": 0,
+                "video_id": "111",
+                "url": "https://www.tiktok.com/@coach/video/111",
+                "text": "hit it twice a week minimum",
+            },
+            {
+                "index": 1,
+                "video_id": "222",
+                "url": "https://www.tiktok.com/@coach/video/222",
+                "text": "other clip",
+            },
+        ]
+        section = brain._normalize_one_section(
+            "programming_philosophy",
+            "Programming philosophy",
+            {
+                "summary": "Frequency first.",
+                "points": [
+                    {
+                        "text": "Train each muscle 2-3x/week",
+                        "evidence_indexes": [0],
+                        "quote": "hit it twice a week minimum",
+                    }
+                ],
+                "confidence": "high",
+            },
+            catalog=catalog,
+        )
+        self.assertEqual(section["points"], ["Train each muscle 2-3x/week"])
+        self.assertEqual(len(section["rules"]), 1)
+        self.assertEqual(section["rules"][0]["sources"][0]["video_id"], "111")
+        self.assertIn("/video/111", section["rules"][0]["sources"][0]["url"])
+        self.assertIn("hit it twice a week minimum", section["evidence"])
+
     def test_caps_and_invalid_confidence(self):
         # Points are uncapped by default; evidence still has a soft limit.
         evidence_limit = brain._distilled_evidence_limit()
