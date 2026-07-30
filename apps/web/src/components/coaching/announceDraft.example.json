@@ -1,0 +1,44 @@
+{
+  "published": false,
+  "generated_at": "2026-07-30T21:15:00.000Z",
+  "model": "gpt-4.1-mini",
+  "source_video": {
+    "url": "https://www.tiktok.com/@jacoboestreichercoaching/video/REPLACE_WITH_LAST_SCRAPED_ID",
+    "video_id": "REPLACE_WITH_LAST_SCRAPED_ID",
+    "handle": "jacoboestreichercoaching",
+    "caption": "(filled when you hit Draft announcements from last video)",
+    "transcript_excerpt": "(filled from Whisper on that video)",
+    "play_count": 0
+  },
+  "creator_page": {
+    "component": "CreatorPageAnnouncement",
+    "responseBody": {
+      "kind": "announcement",
+      "channel": "general",
+      "title": "STOP SKIPPING LEGS. THIS IS WHY YOU LOOK MID.",
+      "body": "Bro really said \"I skip legs every day cause I’m a pussy how can i become sigma male.\"\n\nHere’s the only answer that isn’t cope:\n\nDO LEGS.\nUNTIL FAILURE.\nTHEN DO THEM AGAIN.\n\nYour upper day order, your split, your “optimization” — none of it matters if you ghost the hardest sessions. The video just dropped the exact cue. Steal it. Run it tomorrow. Post the proof.\n\nSoft boys scroll. Sigma males squat.",
+      "cta": "Watch the drop → then reply with your leg day or stay quiet",
+      "hooks": [
+        "You’re one skipped session away from looking unfinished",
+        "This ain’t programming advice. It’s a personality check.",
+        "Save this before you invent another excuse"
+      ],
+      "media_urls": [
+        "https://www.tiktok.com/@jacoboestreichercoaching/video/REPLACE_WITH_LAST_SCRAPED_ID"
+      ],
+      "hashtags": ["#LegsOrLeave", "#FitFo", "#NoSkipDays", "#SigmaTraining"]
+    }
+  },
+  "chat_announcement": {
+    "component": "ChatAnnouncement",
+    "responseBody": {
+      "room_type": "announcement",
+      "content": "🚨 ROOM ANNOUNCEMENT — stop asking how to become a sigma male while skipping legs.\n\nNew video just cooked the excuses. Watch it. Steal the cue. Legs until failure. Drop a 🔥 when you’ve watched — if your reply is longer than the video, you already lost.\n\nhttps://www.tiktok.com/@jacoboestreichercoaching/video/REPLACE_WITH_LAST_SCRAPED_ID",
+      "hooks": [
+        "Watch first. Opinions second.",
+        "Who’s running legs tomorrow? Say it."
+      ],
+      "media_hint": "https://www.tiktok.com/@jacoboestreichercoaching/video/REPLACE_WITH_LAST_SCRAPED_ID"
+    }
+  }
+}

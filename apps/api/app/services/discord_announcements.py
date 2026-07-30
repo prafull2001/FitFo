@@ -96,6 +96,14 @@ def _money(cents: Optional[float]) -> str:
     return f"${dollars:,.2f}"
 
 
+def _money_round(cents: Optional[float]) -> str:
+    """Whole dollars. For averages, where trailing cents are false precision
+    and make a column of numbers harder to scan than it needs to be."""
+    if cents is None:
+        return "—"
+    return f"${cents / 100:,.0f}"
+
+
 def _num(value: Optional[float]) -> str:
     """Integer-ish count; None (not-measured) is "—"."""
     if value is None:
@@ -110,14 +118,20 @@ def _signed(value: Optional[float]) -> str:
 
 
 def _delta(value: Optional[float], baseline: Optional[float]) -> str:
-    """"+23%" / "-41%" / "flat" / "—". Percent change vs a baseline.
+    """"+23%" / "-41%" / "flat" / "new" / "—". Percent change vs a baseline.
 
     "flat" for <5% movement, so a rounding wobble doesn't read as a trend.
-    Returns "—" whenever the comparison is not knowable (either side missing,
-    or a zero baseline that would make the percentage meaningless).
+
+    A zero baseline is a MEASURED zero, not a missing one, so it must not
+    render as "—" (which this module reserves for "we did not measure"):
+    0 -> 0 is "flat" and 0 -> anything is "new". Only a genuinely unknowable
+    comparison — either side missing, or a negative baseline where a
+    percentage is nonsense — gets the dash.
     """
-    if value is None or baseline is None or baseline <= 0:
+    if value is None or baseline is None or baseline < 0:
         return "—"
+    if baseline == 0:
+        return "flat" if value == 0 else "new"
     pct = (value - baseline) / baseline * 100
     if abs(pct) < 5:
         return "flat"
@@ -153,25 +167,12 @@ def _prior_avg(
     return (sum(vals) / len(vals)) if vals else None
 
 
-def _baseline_days(baseline_rows: List[Dict[str, Any]], key: str, window: int = 7) -> int:
-    """How many of the last `window` days actually carry a measured value."""
-    return sum(1 for r in baseline_rows[-window:] if r.get(key) is not None)
-
-
 def _row_for(rows: List[Dict[str, Any]], day: date) -> Optional[Dict[str, Any]]:
     iso = day.isoformat()
     for r in rows:
         if str(r.get("date")) == iso:
             return r
     return None
-
-
-def _day_total_cents(row: Dict[str, Any]) -> Optional[int]:
-    """Stripe + RevenueCat for one day, or None if RC wasn't measured."""
-    rc = row.get("revenuecat_gross_cents")
-    if rc is None:
-        return None
-    return (row.get("stripe_gross_cents") or 0) + rc
 
 
 def _table(rows: Sequence[Sequence[str]], *, header: Optional[Sequence[str]] = None) -> str:
@@ -261,48 +262,47 @@ def _revenue_field(
     exclude_last: int,
     rc_override: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Revenue table: each stream against its own prior-7-day average.
+    """Revenue table. All three baselines span the SAME days, so the column sums.
 
-    Stripe and RevenueCat get separate baselines so an unmeasured RC day
-    can't quietly drag the Stripe comparison with it. The Total row is only
-    compared when BOTH sides are real on both ends of the comparison.
+    A day with no RevenueCat reading has a real Stripe figure but no real
+    total. Averaging each row over its own measured days therefore produced
+    three different denominators and a baseline column where App + Coaching
+    did not equal Total — which reads as a bug every time someone checks the
+    arithmetic. Instead every row is averaged over the comparable days only
+    (those inside the prior 7 where RevenueCat was actually measured), and
+    the header states how many days that was. Fewer days, but they add up
+    and the count is on screen rather than in a footnote.
     """
     stripe = row.get("stripe_gross_cents")
     stripe_n = row.get("stripe_sales_count")
     rc = rc_override if rc_override is not None else row.get("revenuecat_gross_cents")
-
-    stripe_avg = _prior_avg(rows, "stripe_gross_cents", exclude_last=exclude_last)
-    rc_avg = _prior_avg(rows, "revenuecat_gross_cents", exclude_last=exclude_last)
-
     total = (stripe or 0) + rc if rc is not None else None
-    baseline_rows = rows[:-exclude_last] if exclude_last else list(rows)
-    totals = [
-        t for t in (_day_total_cents(r) for r in baseline_rows[-7:]) if t is not None
-    ]
-    total_avg = (sum(totals) / len(totals)) if totals else None
 
-    sales_note = f" ({stripe_n})" if stripe_n else ""
+    baseline_rows = rows[:-exclude_last] if exclude_last else list(rows)
+    comparable = [
+        r for r in baseline_rows[-7:] if r.get("revenuecat_gross_cents") is not None
+    ]
+    n = len(comparable)
+    if n:
+        rc_avg: Optional[float] = sum(r["revenuecat_gross_cents"] for r in comparable) / n
+        stripe_avg: Optional[float] = sum(
+            (r.get("stripe_gross_cents") or 0) for r in comparable
+        ) / n
+        total_avg: Optional[float] = (rc_avg or 0) + (stripe_avg or 0)
+    else:
+        rc_avg = stripe_avg = total_avg = None
+
+    sales = f"{stripe_n:,} sale{'' if stripe_n == 1 else 's'}" if stripe_n else ""
     body = _table(
         [
-            ["App subs (RevenueCat)", _money(rc), _money(rc_avg), _delta(rc, rc_avg)],
-            [f"Coaching (Stripe){sales_note}", _money(stripe), _money(stripe_avg), _delta(stripe, stripe_avg)],
-            ["Total", _money(total), _money(total_avg), _delta(total, total_avg)],
+            ["App subs (RevenueCat)", _money(rc), _money_round(rc_avg), _delta(rc, rc_avg)],
+            ["Coaching (Stripe)", _money(stripe), _money_round(stripe_avg), _delta(stripe, stripe_avg)],
+            ["Total", _money(total), _money_round(total_avg), _delta(total, total_avg)],
         ],
-        header=["", label, "prior 7d", "Δ"],
+        header=["", label, f"prior {n}d" if n else "prior", "Δ"],
     )
-
-    # The three baselines can span different numbers of days: a day with no
-    # RevenueCat reading still has a real Stripe figure, but no real TOTAL.
-    # When that happens the column genuinely does not add up, so say why
-    # instead of leaving someone to re-derive it.
-    stripe_days = _baseline_days(baseline_rows, "stripe_gross_cents")
-    rc_days = _baseline_days(baseline_rows, "revenuecat_gross_cents")
-    if len(totals) != stripe_days or len(totals) != rc_days:
-        body += (
-            f"\n_Baselines span different day counts (RevenueCat {rc_days}d, "
-            f"Stripe {stripe_days}d, Total {len(totals)}d) — days without a "
-            "RevenueCat reading are excluded, so the column does not sum._"
-        )
+    if sales:
+        body += f"\n{sales} through Stripe {label}."
     return _field("Revenue", body)
 
 

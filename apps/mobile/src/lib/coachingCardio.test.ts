@@ -7,6 +7,7 @@ import {
   completedCardioMinutesForWeek,
   formatTimerClock,
   isCardioSessionLogged,
+  isCardioSessionLoggedOnDate,
 } from "./coachingCardio";
 
 describe("coachingCardio helpers", () => {
@@ -31,6 +32,20 @@ describe("coachingCardio helpers", () => {
         1,
       ),
     ).toBe(true);
+  });
+
+  it("only completes today's cardio with a log from today", () => {
+    const logs = [
+      {
+        id: "l1",
+        date: "2026-07-29",
+        modality: "Bike",
+        source_cardio_id: "c1",
+        program_week: 1,
+      },
+    ];
+    expect(isCardioSessionLoggedOnDate("c1", logs, 1, "2026-07-29")).toBe(true);
+    expect(isCardioSessionLoggedOnDate("c1", logs, 1, "2026-07-30")).toBe(false);
   });
 
   it("formats timer clock", () => {

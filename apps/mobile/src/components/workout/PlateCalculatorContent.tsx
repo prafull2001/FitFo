@@ -16,6 +16,7 @@ import {
 } from "../../lib/plateCalculator";
 import { getSavedBarWeight, saveBarWeight } from "../../lib/plateCalculatorPrefs";
 import { darkColors } from "../../theme";
+import { BarbellPlateVisual } from "./BarbellPlateVisual";
 
 const C = darkColors;
 
@@ -90,6 +91,13 @@ export function PlateCalculatorContent({
     (sum, selection) => sum + selection.plate * selection.count,
     0,
   );
+  const selectedPlates = useMemo(
+    () =>
+      plateSelections.flatMap((selection) =>
+        Array.from({ length: selection.count }, () => selection.plate),
+      ),
+    [plateSelections],
+  );
 
   const handleBarWeightChange = (value: string) => {
     setBarWeightText(value);
@@ -153,16 +161,28 @@ export function PlateCalculatorContent({
           </View>
 
           {loadOptions?.options.length ? (
-            <View style={styles.optionsList}>
-              {loadOptions.options.map((option) => (
-                <View key={option.id} style={styles.optionCard}>
-                  <Text style={styles.optionLabel}>{option.label}</Text>
-                  <Text style={styles.optionPerSide}>
-                    {formatPlatesPerSide(option.platesPerSide)}
-                  </Text>
-                </View>
-              ))}
-            </View>
+            <>
+              <Text style={styles.loadInstruction}>
+                Load these plates on each side of the bar.
+              </Text>
+              <View style={styles.barbellVisualCard}>
+                <BarbellPlateVisual
+                  height={72}
+                  platesPerSide={loadOptions.options[0].platesPerSide}
+                  unit={unit}
+                />
+              </View>
+              <View style={styles.optionsList}>
+                {loadOptions.options.map((option) => (
+                  <View key={option.id} style={styles.optionCard}>
+                    <Text style={styles.optionLabel}>{option.label}</Text>
+                    <Text style={styles.optionPerSide}>
+                      {formatPlatesPerSide(option.platesPerSide)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </>
           ) : (
             <Text style={styles.helperText}>
               {loadOptions?.message ??
@@ -199,6 +219,13 @@ export function PlateCalculatorContent({
           </View>
 
           <View style={styles.totalCard}>
+            <View style={styles.barbellVisualCard}>
+              <BarbellPlateVisual
+                height={72}
+                platesPerSide={selectedPlates}
+                unit={unit}
+              />
+            </View>
             <Text style={styles.totalEyebrow}>Per side</Text>
             <Text style={styles.totalValue}>
               {perSideFromSelections > 0
@@ -310,6 +337,13 @@ const styles = StyleSheet.create({
   optionsList: {
     gap: 8,
   },
+  loadInstruction: {
+    fontFamily: F.semiBold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: C.textSecondary,
+    textAlign: "center",
+  },
   optionCard: {
     borderRadius: 14,
     borderWidth: 1,
@@ -318,6 +352,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 3,
+  },
+  barbellVisualCard: {
+    width: "100%",
+    alignSelf: "center",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    backgroundColor: C.background,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 6,
   },
   optionLabel: {
     fontFamily: F.bold,

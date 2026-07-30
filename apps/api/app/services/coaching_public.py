@@ -2571,6 +2571,18 @@ TWOON1_FREE_TRIAL_DAYS = 3
 # TWOON1_HALF_OFF_CODES env var (comma-separated).
 _DEFAULT_HALF_OFF_CODES = {"HALFOFF"}
 
+# The 31-day lead-nurture drip (app/services/coaching_drip_offers.py) advertises
+# "N% off your first month" on the JN funnel. Those codes must NOT touch
+# amount_cents (that would discount every renewal, not just the first) — they
+# resolve to a duration="once" Stripe coupon instead. Percentages here must
+# match coaching_drip_offers._offer's ladder rungs (SAVE10=10%, SAVE25/TRY25
+# =25%) or a code the drip hands out would silently discount the wrong amount.
+_JN_DRIP_FIRST_MONTH_TIERS: Dict[str, int] = {
+    "SAVE10": 10,
+    "SAVE25": 25,
+    "TRY25": 25,
+}
+
 
 def _half_off_codes() -> set[str]:
     extra = (os.environ.get("TWOON1_HALF_OFF_CODES") or "").strip()
@@ -2580,11 +2592,86 @@ def _half_off_codes() -> set[str]:
     return codes
 
 
-def resolve_2on1_discount_pct(code: Optional[str]) -> int:
-    """Percent off for a 2:1 presale code (50 for a recognized half-off code)."""
+def _env_first_month_codes() -> Dict[str, int]:
+    """Manual first-month codes for one-off campaigns outside the drip.
+
+    ``TWOON1_FIRST_MONTH_CODES="CODE:PCT,CODE:PCT"`` — e.g.
+    ``"BLACKFRIDAY:30,PODCAST:20"``. Malformed entries are skipped rather than
+    raising, so a typo in the env var degrades to "code not recognized" instead
+    of taking checkout down.
+    """
+    raw = (os.environ.get("TWOON1_FIRST_MONTH_CODES") or "").strip()
+    codes: Dict[str, int] = {}
+    if not raw:
+        return codes
+    for part in raw.split(","):
+        part = part.strip()
+        if not part or ":" not in part:
+            continue
+        code, _, pct_raw = part.partition(":")
+        code = code.strip().upper()
+        try:
+            pct = int(pct_raw.strip())
+        except ValueError:
+            continue
+        if code and 1 <= pct <= 90:
+            codes[code] = pct
+    return codes
+
+
+def resolve_2on1_discount(code: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Classify a 2:1 presale code, or ``None`` when it is not recognized.
+
+    Returns ``{"pct": int, "duration_months": int | None, "code": str}``:
+      - ``duration_months=None`` — a permanent half-off code (``HALFOFF`` and
+        friends). The caller halves ``amount_cents`` so the discount is baked
+        into the recurring subscription price forever, exactly as before.
+      - ``duration_months=1`` — a first-month code (from the drip, or a manual
+        ``TWOON1_FIRST_MONTH_CODES`` override). The caller must leave
+        ``amount_cents`` at the full tier price and instead apply a
+        ``duration="once"`` Stripe coupon, so only the first invoice is
+        discounted and every renewal bills at full price.
+    """
     normalized = (code or "").strip().upper()
-    if normalized and normalized in _half_off_codes():
-        return 50
+    if not normalized:
+        return None
+
+    if normalized in _half_off_codes():
+        return {"pct": 50, "duration_months": None, "code": normalized}
+
+    # Drip codes are never stored — they're recomputed and compared so checkout
+    # never has to trust a client-supplied percentage, and so a leaked coupon
+    # code table is not a thing that exists to leak. Constant-time compare
+    # since these are effectively bearer secrets (see coaching_drip_offers'
+    # module docstring on why they're HMAC-derived rather than readable
+    # stems). Imported lazily to avoid a circular import with
+    # coaching_drip_offers (which itself reaches back into coaching_promo /
+    # stripe_billing at call time, not import time — same pattern here).
+    from app.services import coaching_drip_offers
+
+    for tier, pct in _JN_DRIP_FIRST_MONTH_TIERS.items():
+        candidate = coaching_drip_offers.code_for(scope="jn2on1", tier=tier)
+        if hmac.compare_digest(candidate, normalized):
+            return {"pct": pct, "duration_months": 1, "code": normalized}
+
+    env_codes = _env_first_month_codes()
+    if normalized in env_codes:
+        return {"pct": env_codes[normalized], "duration_months": 1, "code": normalized}
+
+    return None
+
+
+def resolve_2on1_discount_pct(code: Optional[str]) -> int:
+    """Percent off for a 2:1 presale code (50 for a recognized half-off code).
+
+    Unchanged behavior for every existing caller: this only ever reports the
+    *permanent* discount (today's charge AND every renewal). First-month codes
+    resolve through :func:`resolve_2on1_discount` instead, since they need a
+    once-only Stripe coupon rather than a change to ``amount_cents``.
+    """
+    resolved = resolve_2on1_discount(code)
+    if resolved and resolved["duration_months"] is None:
+        return resolved["pct"]
     return 0
 
 
@@ -2622,13 +2709,43 @@ def start_2on1_presale_checkout(
 
     tier_key, tier_cfg = resolve_2on1_tier(tier)
 
-    # A recognized half-off code halves the amount the Checkout Session charges,
-    # and that discounted amount becomes the recurring subscription price — so
-    # every renewal is half off too, not just the first charge.
-    discount_pct = resolve_2on1_discount_pct(discount_code)
+    resolved_discount = resolve_2on1_discount(discount_code)
     amount_cents = int(tier_cfg["amount_cents"])
-    if discount_pct > 0:
-        amount_cents = max(0, round(amount_cents * (100 - discount_pct) / 100))
+    discount_pct = 0
+    discount_duration_months: Optional[int] = None
+    discount_coupon_id: Optional[str] = None
+
+    if resolved_discount:
+        discount_pct = resolved_discount["pct"]
+        discount_duration_months = resolved_discount["duration_months"]
+
+        if discount_duration_months is None:
+            # Permanent half-off code (HALFOFF and friends): halve the amount
+            # the Checkout Session charges. That discounted amount becomes the
+            # recurring subscription price — so every renewal is half off too,
+            # not just the first charge. Unchanged from the original behavior.
+            amount_cents = max(0, round(amount_cents * (100 - discount_pct) / 100))
+        elif payment_provider.is_commas():
+            # Commas' hosted checkout (below) has no coupon primitive in this
+            # integration — see the NOTE in the Commas branch. A first-month
+            # code would otherwise silently discount nothing on that provider,
+            # so fall back to the same amount-reduction the half-off codes use.
+            # This makes a Commas checkout look like a permanent discount
+            # rather than "first month only", which is the best this provider
+            # can currently do; revisit once Commas gets a coupon equivalent.
+            amount_cents = max(0, round(amount_cents * (100 - discount_pct) / 100))
+        else:
+            # First-month code (drip-generated or a manual
+            # TWOON1_FIRST_MONTH_CODES override): amount_cents stays at the
+            # full tier price — the recurring subscription price must not
+            # move — and a duration="once" Stripe coupon discounts only the
+            # first invoice. Combined with the TWOON1_FREE_TRIAL_DAYS trial
+            # below, Stripe applies the coupon to the invoice that fires when
+            # the trial ends, so month two renews at full price.
+            discount_coupon_id = stripe_billing.ensure_coach_discount_coupon(
+                percent_off=discount_pct,
+                duration_months=discount_duration_months,
+            )
 
     cleaned_email = (email or "").strip().lower()
     if not cleaned_email or "@" not in cleaned_email:
@@ -2665,8 +2782,12 @@ def start_2on1_presale_checkout(
         "buyer_email": cleaned_email,
     }
     if discount_pct > 0:
-        metadata["discount_code"] = (discount_code or "").strip().upper()
+        metadata["discount_code"] = (
+            resolved_discount["code"] if resolved_discount else (discount_code or "").strip().upper()
+        )
         metadata["discount_pct"] = str(discount_pct)
+        if discount_duration_months is not None:
+            metadata["discount_duration_months"] = str(discount_duration_months)
     quiz = _normalize_presale_audience_quiz(audience_quiz)
     if quiz:
         # Stripe metadata values must be strings (≤500 chars).
@@ -2763,8 +2884,15 @@ def start_2on1_presale_checkout(
         return_url=return_url,
         metadata=metadata,
         embedded=True,
-            # Free trial: $0 today, card saved, full price bills after the trial ends.
+        # Free trial: $0 today, card saved, full price bills after the trial ends.
         trial_period_days=TWOON1_FREE_TRIAL_DAYS,
+        # First-month coupon (once discount_duration_months==1 above). Stripe
+        # applies a coupon on a trialing subscription to the first REAL invoice
+        # — i.e. the one that fires when the trial ends — which is exactly the
+        # "N days free, then X% off month one" promise the drip makes. None
+        # for a permanent half-off code (already baked into amount_cents) or
+        # when there is no code at all.
+        discount_coupon_id=discount_coupon_id,
     )
     return {
         "provider": "stripe",

@@ -4227,6 +4227,35 @@ async def run_creator_brain_data_pass(
     }
 
 
+@router.post("/creator-brain/data/announce-draft")
+async def generate_creator_brain_announce_draft(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """LLM: last scraped TikTok → 2 clickbait responseBodies (not posted)."""
+    if not coaching_creator_brain.is_enabled_for(coach):
+        raise HTTPException(status_code=403, detail="creator_brain_not_available")
+    from app.services import creator_brain_announce, creator_brain_data
+
+    coach_id = str(coach["id"])
+    handle = _creator_brain_scrape_handle(coach)
+    if not handle:
+        raise HTTPException(
+            status_code=400,
+            detail="Connect a TikTok handle before generating announcement drafts.",
+        )
+    try:
+        draft = await creator_brain_announce.generate_announce_drafts(
+            coach_id=coach_id,
+            handle=handle,
+        )
+    except creator_brain_data.CreatorBrainDataError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("announce draft failed for coach %s", coach_id)
+        raise HTTPException(status_code=503, detail=str(exc)[:240]) from exc
+    return {"ok": True, "published": False, "draft": draft}
+
+
 @router.post("/clients/{client_id}/messages/suggest")
 async def suggest_client_reply(
     client_id: str,

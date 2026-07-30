@@ -177,8 +177,12 @@ def _duration_seconds(item: dict[str, Any]) -> Optional[float]:
 
 def _map_video_fields(item: dict[str, Any]) -> dict[str, Any]:
     """Raw Apify item → content_items metadata columns."""
+    url = apify_tiktok_profile.pick_video_url(item)
+    canonical = jobs_db.normalize_video_url(url or "") or None
     return {
-        "url": apify_tiktok_profile.pick_video_url(item),
+        "url": url,
+        "canonical_url": canonical,
+        "media_hash": jobs_db.media_hash_from_scrape_item(item),
         "caption": apify_tiktok_profile.pick_caption(item),
         "posted_at": _extract_posted_at(item),
         "author_handle": apify_tiktok_profile.pick_owner_handle(item),
@@ -282,6 +286,13 @@ async def scrape_videos(
             created += 1
         else:
             skipped += 1
+            _log.info(
+                "creator_brain job_id=%s creator_id=%s stage=dedupe status=skipped "
+                "reason=duplicate external_video_id=%s",
+                job_id,
+                creator_id,
+                external_id,
+            )
 
         if stop_after_this:
             _log.info(
@@ -299,6 +310,14 @@ async def scrape_videos(
         videos_skipped=skipped,
         progress_percent=20,
     )
+    jobs_db.merge_job_stats(
+        job_id,
+        {
+            "duplicates": skipped,
+            "new_videos": created,
+            "discovered": discovered,
+        },
+    )
     _log_stage(
         job_id=job_id,
         creator_id=creator_id,
@@ -307,14 +326,20 @@ async def scrape_videos(
         duration=time.monotonic() - started,
     )
     _log.info(
-        "creator_brain job_id=%s creator_id=%s stage=scrape discovered=%s new=%s known=%s",
+        "creator_brain job_id=%s creator_id=%s stage=scrape discovered=%s new=%s "
+        "duplicates=%s",
         job_id,
         creator_id,
         discovered,
         created,
         skipped,
     )
-    return {"discovered": discovered, "created": created, "skipped": skipped}
+    return {
+        "discovered": discovered,
+        "created": created,
+        "skipped": skipped,
+        "duplicates": skipped,
+    }
 
 
 # ── stage 2: transcribe ──────────────────────────────────────────────────

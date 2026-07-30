@@ -26,6 +26,7 @@ import { UsernameEditModal } from "../components/profile/UsernameEditModal";
 import { WorkoutImportModal } from "../components/WorkoutImportModal";
 
 import {
+  ApiError,
   cancelCoachingSubscription,
   listCoachingSubscriptions,
   type CoachingSubscriptionState,
@@ -285,6 +286,12 @@ export function SettingsScreen({
   const [coachingCancelNotice, setCoachingCancelNotice] = useState<string | null>(
     null,
   );
+  const [coachingCancelError, setCoachingCancelError] = useState<string | null>(
+    null,
+  );
+  const [coachingCancelFieldErrors, setCoachingCancelFieldErrors] = useState<
+    Record<string, string> | null
+  >(null);
   const [recoveryTipsNotificationsEnabled, setRecoveryTipsNotificationsEnabledState] =
     useState(true);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
@@ -622,6 +629,8 @@ export function SettingsScreen({
               icon="people-outline"
               onPress={() => {
                 setCoachingCancelNotice(null);
+                setCoachingCancelError(null);
+                setCoachingCancelFieldErrors(null);
                 setIsCancelCoachingOpen(true);
               }}
               themeMode={themeMode}
@@ -779,18 +788,23 @@ export function SettingsScreen({
       />
 
       <CancelCoachingSubscriptionModal
+        fieldErrors={coachingCancelFieldErrors}
         isSubmitting={isCancellingCoaching}
         onClose={() => {
           if (!isCancellingCoaching) {
             setIsCancelCoachingOpen(false);
+            setCoachingCancelError(null);
+            setCoachingCancelFieldErrors(null);
           }
         }}
-        onSubmit={({ entitlementId, reason }) => {
+        onSubmit={({ entitlementId, survey }) => {
           if (!accessToken) return;
           setIsCancellingCoaching(true);
+          setCoachingCancelError(null);
+          setCoachingCancelFieldErrors(null);
           void cancelCoachingSubscription(accessToken, {
             entitlementId,
-            reason,
+            survey,
           })
             .then(() => {
               setIsCancelCoachingOpen(false);
@@ -804,11 +818,21 @@ export function SettingsScreen({
               setCoachingCancelNotice(
                 "Couldn't cancel, try again or email support@fitfo.app",
               );
+            .catch((err: unknown) => {
+              if (err instanceof ApiError) {
+                setCoachingCancelError(err.message);
+                setCoachingCancelFieldErrors(err.fieldErrors ?? null);
+              } else {
+                setCoachingCancelError(
+                  "Couldn't cancel. Try again or email support@fitfo.app",
+                );
+              }
             })
             .finally(() => {
               setIsCancellingCoaching(false);
             });
         }}
+        submitError={coachingCancelError}
         subscriptions={coachingSubs}
         themeMode={themeMode}
         visible={isCancelCoachingOpen}

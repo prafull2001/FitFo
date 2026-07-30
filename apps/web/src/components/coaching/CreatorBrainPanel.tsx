@@ -12,6 +12,7 @@ import {
   ExternalLink,
   HeartPulse,
   Loader2,
+  Megaphone,
   MessageCircle,
   Mic,
   PencilLine,
@@ -27,18 +28,22 @@ import {
 import {
   CoachingApiError,
   buildCreatorBrain,
+  generateCreatorBrainAnnounceDraft,
   getCreatorBrain,
   getCreatorBrainData,
   runCreatorBrainDataPass,
   saveCreatorBrainSection,
   toggleCreatorBrainDataCron,
   type CreatorBrain,
+  type CreatorBrainAnnounceDraft,
   type CreatorBrainDataStatus,
   type CreatorBrainSection,
   type CreatorBrainSectionPreview,
   type CreatorBrainState,
 } from "@/lib/coachingApi";
+import { ChatAnnouncementPreview } from "./ChatAnnouncementPreview";
 import { CoachVoiceSetupCard } from "./CoachVoiceSetupCard";
+import { CreatorPageAnnouncementPreview } from "./CreatorPageAnnouncementPreview";
 import { ExerciseCombobox } from "./ExerciseCombobox";
 
 const POLL_MS = 1500;
@@ -1574,13 +1579,18 @@ function DataPhase() {
   const [busy, setBusy] = useState(false);
   const [debugging, setDebugging] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
+  const [announceDraft, setAnnounceDraft] = useState<CreatorBrainAnnounceDraft | null>(
+    null,
+  );
 
   const refresh = useCallback(async () => {
     try {
       const next = await getCreatorBrainData();
       setData(next);
+      if (next.announce_drafts) setAnnounceDraft(next.announce_drafts);
       setError(null);
       return next;
     } catch (e) {
@@ -1782,16 +1792,100 @@ function DataPhase() {
             onClick={() => void runPass()}
             className="inline-flex items-center gap-2 rounded-xl bg-primary px-3.5 py-2 text-[12px] font-semibold text-black transition hover:bg-primary-bright disabled:opacity-40"
           >
-            {busy && !debugging && !previewing ? (
+            {busy && !debugging && !previewing && !drafting ? (
               <Loader2 className="animate-spin" size={14} />
             ) : (
               <Sparkles size={14} />
             )}
             Run pass now
           </button>
+          <button
+            type="button"
+            disabled={busy || !(data?.recent_urls?.length || data?.cursor?.last_url)}
+            onClick={() => {
+              void (async () => {
+                setBusy(true);
+                setDrafting(true);
+                setError(null);
+                try {
+                  const res = await generateCreatorBrainAnnounceDraft();
+                  setAnnounceDraft(res.draft);
+                  await refresh();
+                } catch (e) {
+                  setError(
+                    e instanceof CoachingApiError
+                      ? e.message
+                      : "Couldn't generate announcement drafts.",
+                  );
+                } finally {
+                  setBusy(false);
+                  setDrafting(false);
+                }
+              })();
+            }}
+            className="inline-flex items-center gap-2 rounded-xl border border-orange-500/40 bg-orange-500/10 px-3.5 py-2 text-[12px] font-semibold text-orange-200 transition hover:bg-orange-500/15 disabled:opacity-40"
+          >
+            {drafting ? <Loader2 className="animate-spin" size={14} /> : <Megaphone size={14} />}
+            {drafting ? "Cooking clickbait…" : "Draft announcements from last video"}
+          </button>
         </div>
         {error ? <p className="mt-3 text-[13px] text-red-300">{error}</p> : null}
       </div>
+
+      {announceDraft ? (
+        <div className="space-y-4 rounded-2xl border border-orange-500/25 bg-surface px-5 py-5 sm:px-6">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-orange-300">
+                Announcement drafts
+              </p>
+              <h3 className="mt-1 text-[16px] font-bold text-text-primary">
+                2 responseBodies · not posted
+              </h3>
+              <p className="mt-1 text-[12px] text-text-muted">
+                From last scraped video
+                {announceDraft.source_video?.video_id
+                  ? ` · ${announceDraft.source_video.video_id}`
+                  : ""}
+                {announceDraft.generated_at
+                  ? ` · ${new Date(announceDraft.generated_at).toLocaleString()}`
+                  : ""}
+              </p>
+            </div>
+            <span className="rounded-full border border-border-soft px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-text-muted">
+              published: false
+            </span>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                Component: CreatorPageAnnouncement
+              </p>
+              <CreatorPageAnnouncementPreview
+                responseBody={announceDraft.creator_page?.responseBody}
+              />
+            </div>
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                Component: ChatAnnouncement
+              </p>
+              <ChatAnnouncementPreview
+                responseBody={announceDraft.chat_announcement?.responseBody}
+              />
+            </div>
+          </div>
+
+          <details className="rounded-xl border border-border-soft bg-black/20 px-3 py-2">
+            <summary className="cursor-pointer text-[12px] font-semibold text-text-secondary">
+              Raw JSON (copy into Feed / Announcements when ready)
+            </summary>
+            <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-text-muted">
+              {JSON.stringify(announceDraft, null, 2)}
+            </pre>
+          </details>
+        </div>
+      ) : null}
 
       {preview ? (
         <div className="rounded-2xl border border-border-soft bg-surface px-5 py-4">

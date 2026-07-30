@@ -37,7 +37,11 @@ import { getStatusInfo } from "../lib/status";
 import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
 import type { GeneratedQuickStartWorkout } from "../lib/quickStart/workoutGenerator";
 import { getTheme, type ThemeMode } from "../theme";
-import type { CompletedWorkoutRecord, JobResponse, SavedRoutinePreview } from "../types";
+import type {
+  CompletedWorkoutRecord,
+  JobResponse,
+  SavedRoutinePreview,
+} from "../types";
 
 interface AddWorkoutModalProps {
   visible: boolean;
@@ -63,8 +67,12 @@ interface AddWorkoutModalProps {
   autoNotifyImports?: boolean;
   onClose: () => void;
   onSubmit: (url: string) => void;
-  /** Opens the saved-library schedule flow. Kept at the top of the create sheet. */
+  /** Opens the schedule-a-workout picker (any day). */
   onScheduleWorkout?: () => void;
+  /** Next upcoming scheduled workout for the Scheduled filter pill. */
+  scheduledRoutine?: SavedRoutinePreview | null;
+  /** Start the next upcoming scheduled workout from the create sheet. */
+  onStartScheduled?: (routine: SavedRoutinePreview) => void;
   onCreateManual: () => void;
   /** Opens the cardio / conditioning log sheet (runs, bike, etc.). */
   onLogCardio?: () => void;
@@ -196,6 +204,8 @@ export function AddWorkoutModal({
   onClose,
   onSubmit,
   onScheduleWorkout,
+  scheduledRoutine = null,
+  onStartScheduled,
   onCreateManual,
   onLogCardio,
   onBuildForLater,
@@ -670,6 +680,9 @@ export function AddWorkoutModal({
                           ? onSaveGeneratedForLater
                           : onStartGeneratedToday
                       }
+                      scheduledRoutine={scheduledRoutine}
+                      onStartScheduled={onStartScheduled}
+                      onOpenSchedule={onScheduleWorkout}
                       ctaLabel={saveToLibrary ? "Save to library" : undefined}
                       resetKey={visible}
                       themeMode={themeMode}
@@ -701,6 +714,41 @@ export function AddWorkoutModal({
                                 </Text>
                                 <Text style={styles.importBentoSub}>
                                   Plan it now, schedule any day
+                                </Text>
+                              </View>
+                              <Ionicons
+                                color={theme.colors.textMuted}
+                                name="chevron-forward"
+                                size={16}
+                              />
+                            </Pressable>
+                            <View style={styles.importBentoDivider} />
+                          </>
+                        ) : null}
+
+                        {onScheduleWorkout && !saveToLibrary ? (
+                          <>
+                            <Pressable
+                              accessibilityLabel="Schedule a workout"
+                              accessibilityRole="button"
+                              onPress={onScheduleWorkout}
+                              style={({ pressed }) => [
+                                styles.importBentoRowCell,
+                                pressed ? styles.importBentoPressed : null,
+                              ]}
+                            >
+                              <Ionicons
+                                color={theme.colors.textMuted}
+                                name="time-outline"
+                                size={20}
+                                style={styles.importBentoRowIcon}
+                              />
+                              <View style={styles.importBentoRowCopy}>
+                                <Text style={styles.importBentoTitle}>
+                                  Schedule
+                                </Text>
+                                <Text style={styles.importBentoSub}>
+                                  Templates, saved, or past sessions
                                 </Text>
                               </View>
                               <Ionicons
@@ -781,11 +829,11 @@ export function AddWorkoutModal({
                           </Pressable>
                         </View>
 
-                        {showVoiceOption && onVoiceWorkoutDraft ? (
+                        {accessToken && onVoiceWorkoutDraft ? (
                           <>
                             <View style={styles.importBentoDivider} />
                             <DocumentWorkoutImportButton
-                              accessToken={accessToken as string}
+                              accessToken={accessToken}
                               onWorkoutDraftCreated={onVoiceWorkoutDraft}
                               source="create_modal"
                               style={styles.importBentoFillRow}

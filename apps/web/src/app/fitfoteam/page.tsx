@@ -50,8 +50,8 @@ const TEAM = [
   },
   {
     name: "Onkare Gore",
-    role: "Head of Media",
-    bio: "Leads media production and content.",
+    role: "CMO & Head of Media",
+    bio: "Leads marketing, media production, and content.",
   },
 ];
 

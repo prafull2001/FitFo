@@ -103,11 +103,19 @@ database. `claim_import_job` pre-checks for a running job, and if it loses a
 race it catches the 23505 and returns the winner. The caller gets
 `created: false` and the existing job.
 
-**2. One row per video.** `content_items` has
-`unique (creator_id, platform, external_id)`. Creator-scoped on purpose: two
-creators may legitimately reference the same TikTok video id, and a global key
-would silently merge them. `upsert_video` catches the unique violation and
-re-reads rather than failing.
+**2. One row per video.** Identity is checked in order, each enforced in
+Postgres (creator-scoped):
+
+1. `unique (creator_id, platform, external_id)` — platform video id
+2. `unique (creator_id, platform, canonical_url)` where URL present — normalized
+   page URL (query/fragment stripped, `m.`/`www.` collapsed)
+3. `unique (creator_id, platform, media_hash)` where hash present — optional
+   scrape media fingerprint (cover path + duration)
+
+`upsert_video` looks up in that order, normalizes URLs before write, catches
+any unique violation, and re-reads rather than failing. Duplicate skips are
+logged per video and counted on the job as `videos_skipped` /
+`stats.duplicates`.
 
 **3. One pass per stage.** `transcript_status` and `corpus_status` are separate
 columns. `videos_needing_stage` only ever returns rows in `pending` or `failed`,

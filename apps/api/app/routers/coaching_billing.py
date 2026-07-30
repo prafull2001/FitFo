@@ -710,12 +710,30 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     trial_end: Optional[int] = None
     deposit_cents = 0
     trial_period_days: Optional[int] = None
+    # True only for the trial+percent combo row (coaching_promo.create_discount_link /
+    # resolve_discount_for_checkout): a free trial that still needs its coupon
+    # applied once the trial ends, unlike the $0-intro case below where the
+    # trial IS the whole discount and there is nothing left to apply on top.
+    trial_with_coupon = False
     if (
         discount
         and discount.get("intro_price_cents") is not None
         and int(discount["intro_price_cents"]) == 0
     ):
         trial_period_days = int(discount.get("intro_days") or 7)
+    elif (
+        discount
+        and discount.get("intro_price_cents") is None
+        and discount.get("intro_days") is not None
+        and discount.get("discount_pct") is not None
+    ):
+        # Trial + first-month-percent combo (drip TRY25 tier and any
+        # coach-storefront row shaped the same way): trial_period_days reaches
+        # Checkout here, and the discount_coupon_id below is no longer
+        # suppressed for this case so the coupon still lands on the first
+        # real invoice after the trial ends.
+        trial_period_days = int(discount["intro_days"])
+        trial_with_coupon = True
     elif route_handle in _CARD_DOWN_TRIAL_HANDLES:
         # Jesse apply / storefront: $0 today, card required, first charge after trial.
         trial_period_days = _CARD_DOWN_TRIAL_DAYS
@@ -766,13 +784,16 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
             trial_period_days=trial_period_days,
             deposit_cents=deposit_cents if trial_end is not None else None,
             # Live sale: apply coupon on Checkout. Free trials and presale
-            # reserves skip the coupon (trial already $0 / coupon applied later).
+            # reserves skip the coupon (trial already $0 / coupon applied
+            # later) — EXCEPT the trial+percent combo (trial_with_coupon),
+            # which needs both: the trial covers day 0, and the coupon must
+            # still land on the first real invoice once the trial ends.
             discount_coupon_id=(
                 str(discount["stripe_coupon_id"])
                 if (
                     discount
                     and trial_end is None
-                    and trial_period_days is None
+                    and (trial_period_days is None or trial_with_coupon)
                     and discount.get("stripe_coupon_id")
                 )
                 else None

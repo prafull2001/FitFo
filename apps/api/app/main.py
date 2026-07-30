@@ -18,9 +18,12 @@ from app.routers import (
     admin_challenges,
     admin_codes,
     admin_campaigns,
+    admin_lead_drip,
+    lead_drip_public,
     admin_costs,
     admin_corpus,
     admin_discord,
+    discord_interactions,
     admin_library,
     admin_notifications,
     admin_pipeline,
@@ -209,6 +212,7 @@ app.include_router(status_public.router)
 app.include_router(completed_workouts.router)
 app.include_router(workout_posts.router)
 app.include_router(coaching_public.router)
+app.include_router(lead_drip_public.router)
 app.include_router(coaching_billing.router)
 app.include_router(coaching_connect.router)
 app.include_router(coaching_referral.router)
@@ -243,6 +247,7 @@ app.include_router(user_custom_exercises.router)
 app.include_router(scheduled_workouts.router)
 app.include_router(admin_corpus.router)
 app.include_router(admin_discord.router)
+app.include_router(discord_interactions.router)
 app.include_router(admin_pipeline.router)
 app.include_router(admin_library.router)
 app.include_router(admin_user_recovery.router)
@@ -262,6 +267,7 @@ app.include_router(admin_costs.router)
 app.include_router(admin_notifications.router)
 app.include_router(admin_sms.router)
 app.include_router(admin_campaigns.router)
+app.include_router(admin_lead_drip.router)
 app.include_router(admin_vc_outreach.router)
 app.include_router(chat.router)
 app.include_router(webhooks.router)

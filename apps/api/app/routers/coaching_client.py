@@ -208,7 +208,10 @@ class CancelSubscriptionRequest(BaseModel):
     # active coaching subscription. With exactly one, both can be omitted.
     entitlement_id: Optional[str] = None
     coach_id: Optional[str] = None
+    # Legacy free-text; ignored unless survey is absent (survey is required).
     reason: Optional[str] = Field(default=None, max_length=1000)
+    # Required comprehensive exit survey (choices + long free-text answers).
+    survey: Optional[Dict[str, Any]] = None
 
 
 class ReactivateSubscriptionRequest(BaseModel):
@@ -1641,17 +1644,31 @@ def list_my_subscriptions(
 
 
 @router.post("/subscription/cancel")
-def cancel_my_subscription(
+async def cancel_my_subscription(
     body: CancelSubscriptionRequest,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
-    """Cancel the caller's coaching subscription at the end of the paid period."""
+    """Cancel the caller's coaching subscription at the end of the paid period.
+
+    Requires a completed exit survey with long free-text answers. Answers are
+    length-checked and AI-reviewed for substance before Stripe is updated.
+    Self-service only: the JWT profile can cancel only its own entitlement.
+    """
+    from app.services import coaching_cancel_survey
+
+    try:
+        normalized = await coaching_cancel_survey.validate_cancel_survey(body.survey)
+    except coaching_cancel_survey.CancelSurveyError as exc:
+        raise HTTPException(status_code=422, detail=exc.http_detail()) from exc
+
+    reason = coaching_cancel_survey.compose_cancellation_reason(normalized)
     try:
         return coaching_subscription.cancel_subscription(
             profile_id,
             entitlement_id=body.entitlement_id,
             coach_id=body.coach_id,
-            reason=body.reason,
+            reason=reason,
+            survey=normalized,
         )
     except AmbiguousSubscriptionError:
         raise HTTPException(status_code=409, detail="multiple_subscriptions")

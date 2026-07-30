@@ -85,7 +85,13 @@ class DeltaTests(unittest.TestCase):
     def test_unknowable_comparisons_render_as_dash(self):
         self.assertEqual(da._delta(None, 10), "—")
         self.assertEqual(da._delta(10, None), "—")
-        self.assertEqual(da._delta(10, 0), "—")  # zero baseline, not "+inf%"
+        self.assertEqual(da._delta(10, -5), "—")  # negative baseline: nonsense %
+
+    def test_measured_zero_baseline_is_not_a_dash(self):
+        # A zero baseline was MEASURED. "—" is reserved for "not measured",
+        # so 0 -> 5 must read as "new", never as an unknown.
+        self.assertEqual(da._delta(5, 0), "new")
+        self.assertEqual(da._delta(0, 0), "flat")
 
     def test_small_moves_read_as_flat(self):
         self.assertEqual(da._delta(102, 100), "flat")
@@ -119,6 +125,46 @@ class NotMeasuredTests(unittest.TestCase):
         trial_line = [l for l in field["value"].splitlines() if "Trial starts" in l][0]
         self.assertIn("—", trial_line)
         self.assertNotIn("0", trial_line)
+
+
+class RevenueColumnTests(unittest.TestCase):
+    def test_baseline_column_sums_even_when_revenuecat_has_gaps(self):
+        # Day 2 has a real Stripe figure but no RevenueCat reading. Averaging
+        # each row over its own measured days would give App + Coaching !=
+        # Total; the comparable-days rule keeps the column addable.
+        rows = [
+            _row("2026-07-24", stripe_gross_cents=1000, revenuecat_gross_cents=2000),
+            _row("2026-07-25", stripe_gross_cents=5000, revenuecat_gross_cents=None),
+            _row("2026-07-26", stripe_gross_cents=3000, revenuecat_gross_cents=4000),
+            _row("2026-07-27", stripe_gross_cents=0, revenuecat_gross_cents=0),
+        ]
+        value = da._revenue_field(rows, rows[-1], label="today", exclude_last=1)["value"]
+
+        def cell(prefix):
+            line = [l for l in value.splitlines() if l.startswith(prefix)][0]
+            return line.split()[-2]  # the "prior Nd" column
+
+        app = float(cell("App subs").lstrip("$").replace(",", ""))
+        coaching = float(cell("Coaching").lstrip("$").replace(",", ""))
+        total = float(cell("Total").lstrip("$").replace(",", ""))
+        self.assertEqual(app + coaching, total)
+
+    def test_header_states_the_comparable_day_count(self):
+        rows = [
+            _row("2026-07-24", revenuecat_gross_cents=2000),
+            _row("2026-07-25", revenuecat_gross_cents=None),
+            _row("2026-07-26", revenuecat_gross_cents=4000),
+            _row("2026-07-27"),
+        ]
+        value = da._revenue_field(rows, rows[-1], label="today", exclude_last=1)["value"]
+        # 3 prior days, only 2 with a RevenueCat reading.
+        self.assertIn("prior 2d", value)
+
+    def test_stripe_sale_count_is_not_jammed_into_the_row_label(self):
+        rows = [_row("2026-07-29", stripe_gross_cents=45000, stripe_sales_count=3)]
+        value = da._revenue_field(rows, rows[0], label="yesterday", exclude_last=0)["value"]
+        self.assertIn("Coaching (Stripe)", value)
+        self.assertIn("3 sales through Stripe", value)
 
 
 class LabelHonestyTests(unittest.TestCase):

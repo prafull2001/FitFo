@@ -152,7 +152,11 @@ async def run_single_video(
             creator_id=creator_id,
             platform=platform,
             external_id=external_id,
-            fields={"url": url, "scraped_at": _now_iso()},
+            fields={
+                "url": url,
+                "canonical_url": jobs_db.normalize_video_url(url) or None,
+                "scraped_at": _now_iso(),
+            },
         )
     except Exception as exc:  # noqa: BLE001
         stages.append(StageResult("video_record", False, f"upsert_failed: {exc}", timer.ms()))
