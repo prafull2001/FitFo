@@ -1597,23 +1597,9 @@ export function ProgramsPanel({
   const totals = useMemo(() => countTotals(draft), [draft]);
 
   const flowHasNutrition = Boolean(reviewingJobId || selectedClientId);
-  const showFlowClientContext =
-    step !== "build" &&
-    (step === "start" || step === "review") &&
-    (clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext));
 
   return (
     <div className="w-full space-y-4">
-      {showFlowClientContext ? (
-        <ClientContextPanel
-          deep={clientDeep}
-          review={reviewClientContext}
-          loading={clientDeepLoading}
-          showPhotos
-          className="rounded-2xl border border-border-soft bg-surface p-4 sm:p-5"
-        />
-      ) : null}
-
       {homeNotice && step === "start" && !showScratch ? (
         <div className="flex items-center justify-between gap-3 rounded-[14px] border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary">
           <span>{homeNotice}</span>
