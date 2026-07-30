@@ -1,5 +1,6 @@
 "use client";
 
+import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { isTestCoach, type CoachSummary } from "@/components/admin/coachAdminShared";
@@ -56,6 +57,15 @@ interface FunnelSummary {
 
 const DAY_OPTIONS = [7, 30, 90] as const;
 const JN_SOURCE = "jacob-and-nuno";
+const STAGE_ORDER = [
+  "basics",
+  "why",
+  "struggle",
+  "quiz",
+  "contact",
+  "plan",
+  "checkout",
+] as const;
 
 type FunnelTab = {
   id: string;
@@ -63,6 +73,24 @@ type FunnelTab = {
   source: string;
   landingPath: string;
 };
+
+function chipClass(active: boolean): string {
+  return [
+    "rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer select-none",
+    active
+      ? "bg-primary-soft text-primary-soft-text border border-primary-bright/40"
+      : "bg-surface-muted text-text-secondary border border-border hover:border-border-soft hover:text-text-primary",
+  ].join(" ");
+}
+
+function matchesPersonSearch(
+  query: string,
+  fields: Array<string | null | undefined>,
+): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return fields.some((field) => (field || "").toLowerCase().includes(q));
+}
 
 function formatDate(value: string | null): string {
   if (!value) return "—";
@@ -148,6 +176,9 @@ export function TwoOnOneFunnelSummary({
   const [data, setData] = useState<FunnelSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [dropoffStage, setDropoffStage] = useState<string>("all");
+  const [dropoffSearch, setDropoffSearch] = useState("");
+  const [trialSearch, setTrialSearch] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -239,8 +270,43 @@ export function TwoOnOneFunnelSummary({
     return () => controller.abort();
   }, [days, refreshKey, activeSource]);
 
+  useEffect(() => {
+    setDropoffStage("all");
+    setDropoffSearch("");
+    setTrialSearch("");
+  }, [activeSource, days]);
+
   const dropoffs = data?.dropoffs?.rows ?? [];
   const droppedCount = data?.dropoffs?.totals.dropped ?? dropoffs.length;
+  const byStage = data?.dropoffs?.by_stage ?? {};
+
+  const stageFilters = useMemo(() => {
+    const known = STAGE_ORDER.filter((stage) => (byStage[stage] ?? 0) > 0);
+    const extras = Object.keys(byStage)
+      .filter((stage) => !STAGE_ORDER.includes(stage as (typeof STAGE_ORDER)[number]))
+      .filter((stage) => (byStage[stage] ?? 0) > 0)
+      .sort();
+    return [...known, ...extras];
+  }, [byStage]);
+
+  const filteredDropoffs = useMemo(() => {
+    return dropoffs.filter((row) => {
+      if (dropoffStage !== "all" && row.apply_stage !== dropoffStage) return false;
+      return matchesPersonSearch(dropoffSearch, [
+        row.name,
+        row.email,
+        row.phone,
+        quizSummary(row.audience_quiz),
+      ]);
+    });
+  }, [dropoffs, dropoffStage, dropoffSearch]);
+
+  const filteredTrials = useMemo(() => {
+    const rows = data?.recent_trials ?? [];
+    return rows.filter((row) =>
+      matchesPersonSearch(trialSearch, [row.name, row.email, row.distinct_id]),
+    );
+  }, [data?.recent_trials, trialSearch]);
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-surface">
@@ -461,25 +527,66 @@ export function TwoOnOneFunnelSummary({
             </div>
 
             <div className="mt-8">
-              <h3 className="text-sm font-semibold text-text-primary">
-                Dropped off before payment
-              </h3>
-              <p className="mt-1 text-xs text-text-muted">
-                Soft-captured applicants with name, contact, quiz answers, and the
-                last step they reached. {droppedCount} in the last {days} days.
-              </p>
-              {Object.keys(data?.dropoffs?.by_stage ?? {}).length > 0 ? (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {Object.entries(data?.dropoffs?.by_stage ?? {}).map(([stage, count]) => (
-                    <span
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-text-primary">
+                    Dropped off before payment
+                  </h3>
+                  <p className="mt-1 text-xs text-text-muted">
+                    Soft-captured applicants with name, contact, quiz answers, and
+                    the last step they reached.
+                  </p>
+                </div>
+                <p className="text-xs text-text-muted">
+                  {filteredDropoffs.length === droppedCount
+                    ? `${droppedCount} in the last ${days} days`
+                    : `Showing ${filteredDropoffs.length} of ${droppedCount}`}
+                </p>
+              </div>
+
+              <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div
+                  className="flex flex-wrap gap-1.5"
+                  role="tablist"
+                  aria-label="Drop-off stage filter"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={dropoffStage === "all"}
+                    onClick={() => setDropoffStage("all")}
+                    className={chipClass(dropoffStage === "all")}
+                  >
+                    All
+                    <span className="ml-1.5 tabular-nums opacity-70">{droppedCount}</span>
+                  </button>
+                  {stageFilters.map((stage) => (
+                    <button
                       key={stage}
-                      className="rounded-full border border-border-soft bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-text-secondary"
+                      type="button"
+                      role="tab"
+                      aria-selected={dropoffStage === stage}
+                      onClick={() => setDropoffStage(stage)}
+                      className={chipClass(dropoffStage === stage)}
                     >
-                      {stageLabel(stage)} · {count}
-                    </span>
+                      {stageLabel(stage)}
+                      <span className="ml-1.5 tabular-nums opacity-70">
+                        {byStage[stage] ?? 0}
+                      </span>
+                    </button>
                   ))}
                 </div>
-              ) : null}
+                <label className="flex w-full items-center gap-2 rounded-lg border border-border-soft bg-surface-muted px-2.5 py-1.5 sm:max-w-xs">
+                  <Search size={14} className="shrink-0 text-text-muted" aria-hidden />
+                  <input
+                    value={dropoffSearch}
+                    onChange={(e) => setDropoffSearch(e.target.value)}
+                    placeholder="Search name, email, phone…"
+                    className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+                  />
+                </label>
+              </div>
+
               <div className="mt-3 overflow-hidden rounded-xl border border-border-soft">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-surface-muted/60 text-xs uppercase tracking-wide text-text-muted">
@@ -501,8 +608,17 @@ export function TwoOnOneFunnelSummary({
                           No unpaid applicants in this window yet.
                         </td>
                       </tr>
+                    ) : filteredDropoffs.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-3 py-6 text-center text-text-muted"
+                        >
+                          No drop-offs match this filter.
+                        </td>
+                      </tr>
                     ) : (
-                      dropoffs.map((row, index) => (
+                      filteredDropoffs.map((row, index) => (
                         <tr
                           key={`${row.id ?? "drop"}-${index}`}
                           className="border-t border-border-soft align-top"
@@ -535,12 +651,34 @@ export function TwoOnOneFunnelSummary({
 
             {(data?.recent_trials?.length ?? 0) > 0 ? (
               <div className="mt-8">
-                <h3 className="text-sm font-semibold text-text-primary">
-                  Who started a free trial
-                </h3>
-                <p className="mt-1 text-xs text-text-muted">
-                  Identified buyers only — each row has both a name and email.
-                </p>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-text-primary">
+                      Who started a free trial
+                    </h3>
+                    <p className="mt-1 text-xs text-text-muted">
+                      Identified buyers only — each row has both a name and email.
+                    </p>
+                  </div>
+                  <p className="text-xs text-text-muted">
+                    {filteredTrials.length === (data?.recent_trials?.length ?? 0)
+                      ? `${data?.recent_trials?.length ?? 0} identified`
+                      : `Showing ${filteredTrials.length} of ${data?.recent_trials?.length ?? 0}`}
+                  </p>
+                </div>
+
+                <div className="mt-3 flex justify-end">
+                  <label className="flex w-full items-center gap-2 rounded-lg border border-border-soft bg-surface-muted px-2.5 py-1.5 sm:max-w-xs">
+                    <Search size={14} className="shrink-0 text-text-muted" aria-hidden />
+                    <input
+                      value={trialSearch}
+                      onChange={(e) => setTrialSearch(e.target.value)}
+                      placeholder="Search name or email…"
+                      className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+                    />
+                  </label>
+                </div>
+
                 <div className="mt-3 overflow-hidden rounded-xl border border-border-soft">
                   <table className="w-full text-left text-sm">
                     <thead className="bg-surface-muted/60 text-xs uppercase tracking-wide text-text-muted">
@@ -551,22 +689,33 @@ export function TwoOnOneFunnelSummary({
                       </tr>
                     </thead>
                     <tbody>
-                      {(data?.recent_trials ?? []).map((row, index) => (
-                        <tr
-                          key={`${row.distinct_id ?? "row"}-${index}`}
-                          className="border-t border-border-soft"
-                        >
-                          <td className="px-3 py-2 text-text-secondary">
-                            {formatDate(row.at)}
-                          </td>
-                          <td className="px-3 py-2 text-text-primary">
-                            {row.name}
-                          </td>
-                          <td className="px-3 py-2 text-text-primary">
-                            {row.email}
+                      {filteredTrials.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={3}
+                            className="px-3 py-6 text-center text-text-muted"
+                          >
+                            No trials match this search.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        filteredTrials.map((row, index) => (
+                          <tr
+                            key={`${row.distinct_id ?? "row"}-${index}`}
+                            className="border-t border-border-soft"
+                          >
+                            <td className="px-3 py-2 text-text-secondary">
+                              {formatDate(row.at)}
+                            </td>
+                            <td className="px-3 py-2 text-text-primary">
+                              {row.name}
+                            </td>
+                            <td className="px-3 py-2 text-text-primary">
+                              {row.email}
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
