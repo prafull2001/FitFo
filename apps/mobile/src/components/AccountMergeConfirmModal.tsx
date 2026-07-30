@@ -85,9 +85,9 @@ export function AccountMergeConfirmModal({
 
   const body =
     step === 1
-      ? `The other FitFo account tied to this ${linkedLabel} will be permanently deleted. Its username, profile photo, fitness preferences, and settings will be discarded — only workout history and logs will be moved into this account.`
+      ? `The other FitFo account tied to this ${linkedLabel} will be permanently deleted. Its username, profile photo, fitness preferences, and settings will be discarded, only workout history and logs will be moved into this account.`
       : step === 2
-        ? "This cannot be undone. The other account will lose access immediately. Any subscription, coaching link, or referral perks on that account may not transfer — this account's settings always win."
+        ? "This cannot be undone. The other account will lose access immediately. Any subscription, coaching link, or referral perks on that account may not transfer, this account's settings always win."
         : `You're about to merge the other account into this one and link its ${linkedLabel} here. Confirm only if you own both accounts.`;
 
   const title =

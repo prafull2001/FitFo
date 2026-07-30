@@ -159,8 +159,8 @@ export function ProgramLogicPanel({
     .map((s) => {
       const bits = [`${String(s.replaced ?? "?")} → ${String(s.with ?? "?")}`];
       if (s.day) bits.push(`(${String(s.day)})`);
-      if (s.reason) bits.push(`— ${String(s.reason)}`);
-      return bits.join(" ");
+      const summary = bits.join(" ");
+      return s.reason ? `${summary}, ${String(s.reason)}` : summary;
     });
 
   const rows: { label: string; value: string }[] = [];
@@ -564,7 +564,7 @@ export function ProgramAiEditBox({
               placeholder={
                 photos.length > 0
                   ? "Optional note for how to apply these photos…"
-                  : "e.g. squat twice a week — one heavy, one light"
+                  : "e.g. squat twice a week, one heavy, one light"
               }
               placeholderTextColor={theme.colors.textMuted}
               style={styles.input}

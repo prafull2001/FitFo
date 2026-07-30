@@ -1270,7 +1270,7 @@ export function FitnessProfileScreen({
         return (
           <View style={styles.editorStack}>
             <Text style={styles.fieldHint}>
-              Pick every split you rotate between — up to {MAX_TRAINING_SPLITS}.
+              Pick every split you rotate between, up to {MAX_TRAINING_SPLITS}.
             </Text>
             <View style={styles.optionList}>
               {trainingSplitOptions.map((option) => (
@@ -1381,7 +1381,7 @@ function getFieldSubtitle(field: FitnessProfileField): string {
     case "experience":
       return "Sets the default intensity for future programs.";
     case "trainingSplit":
-      return "Pick every split you cycle through — e.g. Arnold + Upper/Lower.";
+      return "Pick every split you cycle through, e.g. Arnold + Upper/Lower.";
   }
 }
 

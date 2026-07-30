@@ -139,7 +139,7 @@ export function ManageProCreatorCodeModal({
           setState({
             kind: "success",
             code: result.code,
-            message: `${result.code} applied — Pro trial unlocked.`,
+            message: `${result.code} applied, Pro trial unlocked.`,
           });
           posthog.capture("creator_code_redeemed", {
             creator_code: result.code,

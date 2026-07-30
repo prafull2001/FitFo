@@ -138,7 +138,7 @@ export function ComposePostSheet({
     try {
       const resolved = await resolveCurrentPin();
       if (!resolved) {
-        setPinNotice("Location permission is off — you can still post.");
+        setPinNotice("Location permission is off, you can still post.");
         return;
       }
       setPinLabel(resolved.label);

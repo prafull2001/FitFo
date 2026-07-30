@@ -169,9 +169,9 @@ export function buildReengagementMessage(
     case "might_churn":
       return `Yo ${name}, haven't heard from you in a bit and want to make sure you're alright. You good? Let's get you back on track.`;
     case "gone_quiet":
-      return `Yo ${name}, just checking in — haven't seen much activity lately. You good? Let's get you back on track.`;
+      return `Yo ${name}, just checking in, haven't seen much activity lately. You good? Let's get you back on track.`;
     case "waiting_on_you":
-      return `Hey ${name}, saw your message — getting back to you now. How can I help this week?`;
+      return `Hey ${name}, saw your message, getting back to you now. How can I help this week?`;
     default:
       return `Yo ${name}, you good? Let's get you back on track.`;
   }

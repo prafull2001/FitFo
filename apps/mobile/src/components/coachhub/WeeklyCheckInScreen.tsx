@@ -131,7 +131,7 @@ const STEP_META: Record<StepId, { title: string; subtitle?: string }> = {
   photos: {
     title: "Add progress photos",
     subtitle:
-      "Front, side, and back. You can cover your face — take them fasted, first thing in the morning.",
+      "Front, side, and back. You can cover your face, take them fasted, first thing in the morning.",
   },
   weight: {
     title: "What's your current weight?",
@@ -152,11 +152,11 @@ const STEP_META: Record<StepId, { title: string; subtitle?: string }> = {
   illness: { title: "Were you sick this week?" },
   digestion: {
     title: "Any digestion notes?",
-    subtitle: "Optional — bloating, constipation, or anything useful for your coach.",
+    subtitle: "Optional, bloating, constipation, or anything useful for your coach.",
   },
   menstrual: {
     title: "Any menstrual-cycle effects?",
-    subtitle: "Optional — only share what you want your coach to know.",
+    subtitle: "Optional, only share what you want your coach to know.",
   },
   wins: {
     title: "Biggest wins",
@@ -171,7 +171,7 @@ const STEP_META: Record<StepId, { title: string; subtitle?: string }> = {
   },
   questions: {
     title: "Questions for your coach",
-    subtitle: "Optional notes are fine — ask anything you need.",
+    subtitle: "Optional notes are fine, ask anything you need.",
   },
 };
 
@@ -818,7 +818,7 @@ export function WeeklyCheckInScreen({
           <TextInput
             value={menstrualEffects}
             onChangeText={setMenstrualEffects}
-            placeholder="Optional — cycle timing, symptoms, energy impact…"
+            placeholder="Optional, cycle timing, symptoms, energy impact…"
             placeholderTextColor={theme.colors.textMuted}
             multiline
             style={[s.input, s.notesInput]}

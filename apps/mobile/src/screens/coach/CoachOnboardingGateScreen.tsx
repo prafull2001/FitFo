@@ -70,7 +70,7 @@ export function CoachOnboardingGateScreen({
       </View>
       <Text style={styles.title}>Finish setup on the web</Text>
       <Text style={styles.body}>
-        Hey {greeting} — your coaching page still needs a quick setup (profile, offer,
+        Hey {greeting}, your coaching page still needs a quick setup (profile, offer,
         and publish). That wizard lives on the Coach Hub website for now.
       </Text>
 

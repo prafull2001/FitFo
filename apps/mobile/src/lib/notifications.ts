@@ -1054,7 +1054,7 @@ export async function syncLaunchCalendarReminders(args: {
     const title = nextTitle ? `Launch post: ${nextTitle}` : "Launch calendar reminder";
     const body =
       remaining === 1
-        ? "One launch post left — open your coach dashboard and check it off."
+        ? "One launch post left, open your coach dashboard and check it off."
         : `${remaining} launch posts left before doors open. Open your dashboard.`;
 
     await cancelLaunchCalendarReminders();

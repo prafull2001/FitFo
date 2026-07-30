@@ -17,7 +17,7 @@ import type { CoachingChatKind } from "../../lib/api";
  */
 const CHANNELS: { key: CoachingChatKind; label: string; hint: string }[] = [
   { key: "general", label: "Community", hint: "The main room" },
-  { key: "ask", label: "Form checks", hint: "Ask about a lift — it shapes your week" },
+  { key: "ask", label: "Form checks", hint: "Ask about a lift, it shapes your week" },
 ];
 
 export interface LowTierCommunityScreenProps {

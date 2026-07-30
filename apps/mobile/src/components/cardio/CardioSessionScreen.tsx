@@ -323,7 +323,7 @@ export function CardioSessionScreen({
   const promptLocationAccess = useCallback(() => {
     Alert.alert(
       "Location is off",
-      "Fitfo needs location to track distance and your route. You'll land on Fitfo in Settings — tap Location, then While Using the App.",
+      "Fitfo needs location to track distance and your route. You'll land on Fitfo in Settings, tap Location, then While Using the App.",
       [
         {
           text: "Allow location",
@@ -1096,7 +1096,7 @@ export function CardioSessionScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
-                gpsOn ? "GPS on — tap to track time only" : "GPS off — tap to track your route"
+                gpsOn ? "GPS on, tap to track time only" : "GPS off, tap to track your route"
               }
               onPress={() => {
                 setGpsDeclined(false);
@@ -1241,7 +1241,7 @@ export function CardioSessionScreen({
           {sessionMode === "quick" ? (
             <>
               <Text style={s.footerHint}>
-                Log a session you already finished — minutes, intensity, and optional
+                Log a session you already finished, minutes, intensity, and optional
                 distance or calories.
               </Text>
               <Pressable
@@ -1265,8 +1265,8 @@ export function CardioSessionScreen({
             <>
               <Text style={s.footerHint}>
                 {wantsGps
-                  ? "Live distance, pace, splits, and your route — like a race day."
-                  : "Starts your timer — you can add distance and details when you finish."}
+                  ? "Live distance, pace, splits, and your route, like a race day."
+                  : "Starts your timer, you can add distance and details when you finish."}
               </Text>
               <View style={s.recordControlRow}>
                 <Pressable
@@ -1436,7 +1436,7 @@ export function CardioSessionScreen({
                 </Pressable>
               </View>
               <Text style={s.strokeHint}>
-                Match this to your erg monitor — you can adjust it when you save.
+                Match this to your erg monitor, you can adjust it when you save.
               </Text>
             </View>
           ) : null}
@@ -1471,7 +1471,7 @@ export function CardioSessionScreen({
           ) : null}
           {gpsLive && tracker && !tracker.backgroundCapable ? (
             <Text style={s.gpsSearching}>
-              Keep Fitfo open while tracking — background GPS isn't available on
+              Keep Fitfo open while tracking, background GPS isn't available on
               this device.
             </Text>
           ) : null}
