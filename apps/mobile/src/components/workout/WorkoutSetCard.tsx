@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   InputAccessoryView,
   Keyboard,
@@ -29,14 +29,6 @@ import { hasMeaningfulSuggestedNextSet } from "../../lib/suggestedNextSet";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import type { SuggestedNextSet } from "../../lib/suggestedNextSet";
-import { PlateCalculatorFloatingButton } from "./PlateCalculatorFloatingButton";
-import { BarbellPlateVisual } from "./BarbellPlateVisual";
-import {
-  calculatePlateLoadOptions,
-  formatPlatesPerSide,
-  getDefaultBarWeight,
-  isPlateLoadedExercise,
-} from "../../lib/plateCalculator";
 const C = darkColors;
 const SWIPE_THRESHOLD = 110;
 const CARD_BG = "#1c1815";
@@ -76,9 +68,6 @@ interface WorkoutSetCardProps {
   suggestedNextSet?: SuggestedNextSet | null;
   /** Tap the weight unit label to flip lb ↔ kg for this set only. */
   onToggleWeightUnit?: () => void;
-  /** Opens the plate calculator sheet. */
-  onOpenPlateCalculator?: () => void;
-  isPro?: boolean;
   /**
    * Fallback unit when the set has no explicit `weightUnit` (user settings).
    */
@@ -114,8 +103,6 @@ export default function WorkoutSetCard({
   personalRecordLabel,
   suggestedNextSet,
   onToggleWeightUnit,
-  onOpenPlateCalculator,
-  isPro = false,
   weightUnit = "lb",
   onAddSet,
   onRemoveSet,
@@ -140,40 +127,6 @@ export default function WorkoutSetCard({
     targetReps: set.targetReps,
     targetDurationSec: set.targetDurationSec,
   });
-
-  /**
-   * Plate breakdown for straight-bar lifts once the load reaches the bar weight.
-   * Hoisted so the barbell row and the plate-calculator button can share it: the
-   * button rides along in that row when it exists, and falls back to its own line
-   * when it doesn't (dumbbell/machine lifts still need the calculator).
-   */
-  const plateLoad = useMemo(() => {
-    const unit: "lb" | "kg" = displayWeightUnit === "kg" ? "kg" : "lb";
-    const barWeight = getDefaultBarWeight(unit);
-    const totalWeight =
-      parseFloat(String(set.loggedWeight).replace(/[^0-9.]/g, "")) ||
-      parseFloat(
-        String(suggestedWeightPlaceholder ?? "").replace(/[^0-9.]/g, ""),
-      ) ||
-      0;
-    if (!isPlateLoadedExercise(exercise) || totalWeight < barWeight) {
-      return null;
-    }
-    const perSide =
-      calculatePlateLoadOptions({ totalWeight, barWeight, unit }).options[0]
-        ?.platesPerSide ?? [];
-    return {
-      unit,
-      perSide,
-      perSideText:
-        perSide.length > 0 ? formatPlatesPerSide(perSide) : "Just the bar",
-    };
-  }, [
-    displayWeightUnit,
-    exercise,
-    set.loggedWeight,
-    suggestedWeightPlaceholder,
-  ]);
 
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
@@ -653,49 +606,9 @@ export default function WorkoutSetCard({
                         </View>
                       </View>
                     </View>
-                    {/* Barbell plate visual — shows plates per side for straight-bar
-                        lifts once the load reaches the bar weight (≥45 lb / 20 kg).
-                        The plate-calculator button rides on the right of this row. */}
-                    {plateLoad ? (
-                      <View style={styles.plateVisual}>
-                        <BarbellPlateVisual
-                          platesPerSide={plateLoad.perSide}
-                          unit={plateLoad.unit}
-                          height={34}
-                          width={124}
-                        />
-                        <Text
-                          style={styles.plateCaption}
-                          numberOfLines={2}
-                          translate={false}
-                        >
-                          {plateLoad.perSideText} per side
-                        </Text>
-                        {!isTimed && onOpenPlateCalculator ? (
-                          <PlateCalculatorFloatingButton
-                            compact
-                            embedded
-                            isPro={isPro}
-                            onPress={onOpenPlateCalculator}
-                          />
-                        ) : null}
-                      </View>
-                    ) : null}
                   </View>
                 )}
                 <View style={styles.inputsSpacer} />
-                {/* Fallback slot — only when there's no barbell row to sit in
-                    (dumbbell/machine lifts, or a load under the bar weight). */}
-                {!isTimed && onOpenPlateCalculator && !plateLoad ? (
-                  <View style={styles.plateCalcAnchor}>
-                    <PlateCalculatorFloatingButton
-                      compact
-                      embedded
-                      isPro={isPro}
-                      onPress={onOpenPlateCalculator}
-                    />
-                  </View>
-                ) : null}
                 {formCueLines.length > 0 ? (
                   <FormCueRow
                     lines={formCueLines}
@@ -1284,9 +1197,6 @@ const styles = StyleSheet.create({
     gap: 6,
     marginTop: 4,
   },
-  plateCalcAnchor: {
-    alignSelf: "flex-start",
-  },
   recommendedLabel: {
     fontFamily: F.bold,
     fontSize: 10,
@@ -1720,19 +1630,6 @@ const styles = StyleSheet.create({
   },
   adjPillTextActive: {
     color: C.primary,
-  },
-  plateVisual: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 12,
-    gap: 10,
-  },
-  plateCaption: {
-    flex: 1,
-    fontFamily: F.bold,
-    fontSize: 13,
-    color: C.textPrimary,
-    opacity: 0.6,
   },
   logBtnTextDisabled: {
     color: "#5b524b",

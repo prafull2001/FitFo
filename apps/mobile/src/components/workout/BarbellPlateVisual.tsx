@@ -12,8 +12,15 @@ interface BarbellPlateVisualProps {
 
 const BAR_COLOR = "#9096A0";
 const COLLAR_COLOR = "#6C7178";
-const PLATE_FILL = "rgba(255, 111, 34, 0.92)";
-const PLATE_STROKE = "#FF6F22";
+const DEFAULT_PLATE_COLOR = { fill: "#FF6F22", stroke: "#FF9A55" };
+const PLATE_COLORS: Record<string, { fill: string; stroke: string }> = {
+  "25": { fill: "#DC2626", stroke: "#F87171" },
+  "20": { fill: "#2563EB", stroke: "#60A5FA" },
+  "15": { fill: "#FACC15", stroke: "#FDE047" },
+  "10": { fill: "#16A34A", stroke: "#4ADE80" },
+  "5": { fill: "#F8FAFC", stroke: "#CBD5E1" },
+  "2.5": { fill: "#171717", stroke: "#737373" },
+};
 
 /**
  * A realistic barbell: the bar runs the full width with an exposed knurled
@@ -43,6 +50,7 @@ export function BarbellPlateVisual({
   const renderSide = (dir: 1 | -1) => {
     let cursor = centerX + dir * (gripHalf + collarW);
     return platesPerSide.map((plate, index) => {
+      const plateColor = PLATE_COLORS[String(plate)] ?? DEFAULT_PLATE_COLOR;
       const frac = 0.42 + 0.58 * Math.min(1, plate / maxPlate);
       const plateH = height * frac;
       const x = dir === 1 ? cursor : cursor - plateW;
@@ -54,8 +62,8 @@ export function BarbellPlateVisual({
           width={plateW}
           height={plateH}
           rx={2.5}
-          fill={PLATE_FILL}
-          stroke={PLATE_STROKE}
+          fill={plateColor.fill}
+          stroke={plateColor.stroke}
           strokeWidth={1}
         />
       );

@@ -1763,8 +1763,14 @@ export function ActiveWorkoutScreen({
     if (!cursor) {
       return null;
     }
-    const set = exercises[cursor.exerciseIndex]?.sets[cursor.setIndex];
-    if (!set || set.targetDurationSec != null) {
+    const exercise = exercises[cursor.exerciseIndex];
+    const set = exercise?.sets[cursor.setIndex];
+    if (
+      !exercise ||
+      !isBarbellExercise(exercise.name) ||
+      !set ||
+      set.targetDurationSec != null
+    ) {
       return null;
     }
     const weight = String(set.loggedWeight ?? "").trim();
@@ -1802,6 +1808,7 @@ export function ActiveWorkoutScreen({
         onOpenSource={handleOpenSource}
         onFinish={() => setShowFinish(true)}
         onOpenCoach={() => setCoachOpen(true)}
+        onOpenPlateCalculator={handleOpenPlateCalculator}
       />
 
       <WorkoutGroupPanel
@@ -1917,14 +1924,6 @@ export function ActiveWorkoutScreen({
                         : () => {}
                     }
                     onAskCoach={isTop ? () => setCoachOpen(true) : undefined}
-                    onOpenPlateCalculator={
-                      isTop &&
-                      item.set.targetDurationSec == null &&
-                      isBarbellExercise(item.exercise.name)
-                        ? handleOpenPlateCalculator
-                        : undefined
-                    }
-                    isPro={isPro}
                     lastLiftLabel={
                       resolveLastLiftLabel
                         ? resolveLastLiftLabel(item.exercise.name, item.setIndex + 1)
