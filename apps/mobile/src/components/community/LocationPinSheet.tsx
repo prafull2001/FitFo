@@ -9,7 +9,6 @@ import { FitFoModal } from "../../lib/appInsets";
 import {
   clearMyLocation,
   setMyLocation,
-  type LocationVisibility,
   type MemberLocation,
 } from "../../lib/community";
 import { F } from "../../lib/fonts";
@@ -19,25 +18,11 @@ import { getTheme, type ThemeMode } from "../../theme";
 export interface DraftPin {
   label: string;
   city: string | null;
-  region: string | null
+  region: string | null;
   country: string | null;
   lat: number | null;
   lng: number | null;
 }
-
-const VISIBILITY_OPTIONS: {
-  key: LocationVisibility;
-  label: string;
-  hint: string;
-}[] = [
-  {
-    key: "community",
-    label: "Everyone",
-    hint: "Discoverable by any FitFo member in Nearby.",
-  },
-  { key: "friends", label: "Friends only", hint: "Only people you've added." },
-  { key: "off", label: "Hidden", hint: "Saved, but nobody can see it." },
-];
 
 /**
  * Reverse-geocode the device's coarse position into a city-level pin.
@@ -107,7 +92,6 @@ export function LocationPinSheet({
 
   const [cityDraft, setCityDraft] = useState("");
   const [pin, setPin] = useState<DraftPin | null>(null);
-  const [visibility, setVisibility] = useState<LocationVisibility>("community");
   const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -117,11 +101,6 @@ export function LocationPinSheet({
     setError(null);
     setPin(null);
     setCityDraft(current?.city || current?.label || "");
-    setVisibility(
-      current?.visibility && current.visibility !== "off"
-        ? current.visibility
-        : "community",
-    );
   }, [current, visible]);
 
   const useDeviceLocation = useCallback(async () => {
@@ -164,7 +143,8 @@ export function LocationPinSheet({
         lat: useResolved ? pin!.lat : null,
         lng: useResolved ? pin!.lng : null,
         precision: "city",
-        visibility,
+        // Gym is always public in community.
+        visibility: "community",
       });
       onSaved(result.location);
       onClose();
@@ -177,7 +157,7 @@ export function LocationPinSheet({
     } finally {
       setSaving(false);
     }
-  }, [accessToken, cityDraft, onClose, onSaved, pin, visibility]);
+  }, [accessToken, cityDraft, onClose, onSaved, pin]);
 
   const remove = useCallback(async () => {
     setSaving(true);
@@ -218,14 +198,14 @@ export function LocationPinSheet({
             <View style={styles.heroIcon}>
               <Ionicons
                 color={theme.colors.primary}
-                name="location"
+                name="barbell"
                 size={20}
               />
             </View>
-            <Text style={styles.title}>Drop a pin</Text>
+            <Text style={styles.title}>What gym do you go to?</Text>
             <Text style={styles.subtitle}>
-              Show the general area you train in so people nearby can find you.
-              FitFo only ever stores your city — never your exact spot.
+              Add the gym you train at so people who lift there can find you.
+              FitFo stores the name, never your exact address.
             </Text>
           </View>
 
@@ -250,48 +230,16 @@ export function LocationPinSheet({
             <Text style={styles.locateText}>Use my current area</Text>
           </Pressable>
 
-          <Text style={styles.fieldLabel}>Or type it</Text>
+          <Text style={styles.fieldLabel}>Or type your gym</Text>
           <TextInput
             autoCapitalize="words"
             maxLength={80}
             onChangeText={setCityDraft}
-            placeholder="Austin, TX"
+            placeholder="e.g. Lifetime Fitness, Downtown"
             placeholderTextColor={theme.colors.textMuted}
             style={styles.input}
             value={cityDraft}
           />
-
-          <Text style={styles.fieldLabel}>Who can see it</Text>
-          <View style={styles.visRow}>
-            {VISIBILITY_OPTIONS.map((option) => {
-              const active = option.key === visibility;
-              return (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  key={option.key}
-                  onPress={() => setVisibility(option.key)}
-                  style={({ pressed }) => [
-                    styles.visChip,
-                    active ? styles.visChipActive : null,
-                    pressed ? styles.pressed : null,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.visChipText,
-                      active ? styles.visChipTextActive : null,
-                    ]}
-                  >
-                    {option.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={styles.visHint}>
-            {VISIBILITY_OPTIONS.find((o) => o.key === visibility)?.hint}
-          </Text>
 
           {error ? (
             <Text style={styles.error} translate={false}>
@@ -311,7 +259,7 @@ export function LocationPinSheet({
             {saving ? (
               <ActivityIndicator color="#FFFFFF" size="small" />
             ) : (
-              <Text style={styles.saveText}>Save location</Text>
+              <Text style={styles.saveText}>Save gym</Text>
             )}
           </Pressable>
 
@@ -323,7 +271,7 @@ export function LocationPinSheet({
               onPress={() => void remove()}
               style={styles.removeBtn}
             >
-              <Text style={styles.removeText}>Remove my location</Text>
+              <Text style={styles.removeText}>Remove my gym</Text>
             </Pressable>
           ) : null}
         </View>
@@ -413,33 +361,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingVertical: 12,
       borderRadius: 12,
       backgroundColor: theme.colors.surfaceMuted,
-    },
-    visRow: { flexDirection: "row", gap: 8 },
-    visChip: {
-      flex: 1,
-      alignItems: "center",
-      paddingVertical: 10,
-      borderRadius: 12,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: "transparent",
-    },
-    visChipActive: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.coachAccentSoft,
-    },
-    visChipText: {
-      color: theme.colors.textSecondary,
-      fontFamily: F.semiBold,
-      fontSize: 12.5,
-    },
-    visChipTextActive: { color: theme.colors.primary },
-    visHint: {
-      color: theme.colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 12,
-      lineHeight: 17,
-      marginTop: 8,
     },
     error: {
       color: theme.colors.error,

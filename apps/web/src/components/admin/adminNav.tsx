@@ -8,6 +8,7 @@ import {
   Mail,
   Network,
   Radar,
+  Trophy,
   Users,
   Dumbbell,
   type LucideIcon,
@@ -87,6 +88,14 @@ export const ADMIN_NAV: AdminNavItem[] = [
     icon: KeyRound,
     description: "Pro codes and coaching claim codes.",
     category: "Coaching",
+  },
+  {
+    label: "Challenges",
+    href: "/admin/challenges",
+    icon: Trophy,
+    description:
+      "Drop Challenge of the week, end it, and track joins + progress.",
+    category: "Operations",
   },
   {
     label: "Notifications",

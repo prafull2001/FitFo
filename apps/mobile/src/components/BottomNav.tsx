@@ -249,8 +249,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     badge: {
       position: "absolute",
-      top: -2,
-      right: 2,
+      // Near the icon's top-right, with a little breathing room.
+      top: 0,
+      right: 7,
       minWidth: 17,
       height: 17,
       paddingHorizontal: 4,
@@ -270,8 +271,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     badgeDot: {
       position: "absolute",
-      top: 1,
-      right: 6,
+      top: 2,
+      right: 9,
       width: 10,
       height: 10,
       borderRadius: 5,

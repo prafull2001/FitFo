@@ -336,7 +336,7 @@ where sub.challenge_id = c.id
 
 -- ---------------------------------------------------------------------------
 -- 5b) Seed the official public challenges — the lifting answer to Strava's 5k.
---     Rolling 30-day windows; the API rotates end_at when one lapses.
+--     Rolling 7-day windows; the API rotates end_at when one lapses.
 --     host_id = oldest profile (bookkeeping owner only; is_official drives UI).
 --     On a brand-new database with zero profiles this inserts nothing; re-run
 --     the migration (or call GET /challenges/public once) after the first
@@ -357,30 +357,30 @@ from (
   select id from public.profiles order by created_at asc limit 1
 ) as owner
 cross join (values
-  ('One Million Pound Month',
-   'Stack total volume with everyone in the challenge until we move a million pounds together. Every logged set counts.',
-   '🏋️', 'collaborative_coop', 'total_volume', '[]', 1000000, 30, true, 100, 'public_million_pound_month'),
+  ('4 Workouts This Week',
+   'Show up four times before the week ends. Log any completed workout. That is the whole challenge.',
+   '🔥', 'competitive_race', 'workout_count', '[]', 4, 7, true, 100, 'public_million_pound_month'),
   ('100 Bench Reps',
-   'The lifting 5k. Log 100 total bench press reps before the clock runs out — any weight, any set.',
-   '💪', 'competitive_race', 'total_reps', '["Bench Press"]', 100, 30, true, 90, 'public_100_bench_reps'),
+   'The lifting 5k. Log 100 total bench press reps this week — any weight, any set.',
+   '💪', 'competitive_race', 'total_reps', '["Bench Press"]', 100, 7, true, 90, 'public_100_bench_reps'),
   ('225 Bench Club',
-   'Get a 225 lb bench press on the board. Race everyone else to the plate milestone.',
-   '🎯', 'competitive_race', 'exercise_pr', '["Bench Press"]', 225, 30, false, 80, 'public_225_bench_club'),
-  ('20 Sessions, 30 Days',
-   'Show up 20 times this month. Consistency challenge — every completed workout moves you up.',
-   '🔥', 'competitive_race', 'workout_count', '[]', 20, 30, true, 85, 'public_20_sessions'),
+   'Get a 225 lb bench press on the board this week. Race everyone else to the plate milestone.',
+   '🎯', 'competitive_race', 'exercise_pr', '["Bench Press"]', 225, 7, false, 80, 'public_225_bench_club'),
+  ('5 Sessions This Week',
+   'Show up five times this week. Consistency challenge — every completed workout moves you up.',
+   '🔥', 'competitive_race', 'workout_count', '[]', 5, 7, true, 85, 'public_20_sessions'),
   ('Squat 405',
-   'Put four plates on the bar. First to log a 405 lb squat takes it.',
-   '🦵', 'competitive_race', 'exercise_pr', '["Squat","Back Squat"]', 405, 30, false, 70, 'public_squat_405'),
+   'Put four plates on the bar. First to log a 405 lb squat this week takes it.',
+   '🦵', 'competitive_race', 'exercise_pr', '["Squat","Back Squat"]', 405, 7, false, 70, 'public_squat_405'),
   ('500 lb Deadlift Club',
-   'Pull five hundred. Log it and you are in.',
-   '🐻', 'competitive_race', 'exercise_pr', '["Deadlift"]', 500, 30, false, 65, 'public_deadlift_500'),
+   'Pull five hundred this week. Log it and you are in.',
+   '🐻', 'competitive_race', 'exercise_pr', '["Deadlift"]', 500, 7, false, 65, 'public_deadlift_500'),
   ('1,000 Pull-Up Push',
-   'Every pull-up rep in the group stacks into a single pile. Get it to a thousand.',
-   '🧲', 'collaborative_coop', 'total_reps', '["Pull Up","Pull-Up","Pullup"]', 1000, 30, false, 60, 'public_1000_pullups'),
+   'Every pull-up rep in the group stacks into a single pile this week. Get it to a thousand.',
+   '🧲', 'collaborative_coop', 'total_reps', '["Pull Up","Pull-Up","Pullup"]', 1000, 7, false, 60, 'public_1000_pullups'),
   ('Leg Day Grinders',
-   'Half a million pounds of squats and leg work, together. For people who do not skip it.',
-   '⚙️', 'collaborative_coop', 'total_volume', '["Squat","Back Squat","Front Squat","Leg Press","Romanian Deadlift"]', 500000, 30, false, 55, 'public_leg_day_grinders')
+   'Half a million pounds of squats and leg work this week, together. For people who do not skip it.',
+   '⚙️', 'collaborative_coop', 'total_volume', '["Squat","Back Squat","Front Squat","Leg Press","Romanian Deadlift"]', 500000, 7, false, 55, 'public_leg_day_grinders')
 ) as v(title, description, cover_emoji, logic_mode, metric_type, target_exercises, target_value, days, is_featured, sort_weight, seed_key)
 on conflict (seed_key) do nothing;
 

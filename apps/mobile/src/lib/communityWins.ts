@@ -121,7 +121,7 @@ function findVolumeWin(args: {
   const title = (args.completed.title || "this workout").trim();
   return {
     volume,
-    body: `Volume PR on ${title}: ${Math.round(volume).toLocaleString()} lb moved — ${deltaPct}% above your previous best.`,
+    body: `Volume PR on ${title}: ${Math.round(volume).toLocaleString()} lb moved, ${deltaPct}% above your previous best.`,
   };
 }
 
@@ -300,7 +300,7 @@ export async function shareSessionWinsToCommunity(
     if (!(await alreadyPosted(streakKey))) {
       const body =
         streakMilestone === 3
-          ? "3-day streak. Showing up is the hard part — keep stacking days."
+          ? "3-day streak. Showing up is the hard part. Keep stacking days."
           : `${streakMilestone}-day streak locked in. Consistency is the win.`;
       try {
         const profileId = input.userId?.trim();

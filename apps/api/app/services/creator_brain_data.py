@@ -249,10 +249,43 @@ def _record_daily_scrape(count: int, *, handle: Optional[str] = None) -> None:
     _save_daily_state(state)
 
 
+def _count_scraped_today_from_history() -> int:
+    """How many URL history rows were first recorded today (UTC)."""
+    today = _today_key()
+    count = 0
+    for row in load_url_history().values():
+        # Prefer first_scraped_at so re-touches don't inflate the daily count.
+        stamp = str(row.get("first_scraped_at") or row.get("scraped_at") or "")
+        if stamp.startswith(today):
+            count += 1
+    return count
+
+
 def daily_progress() -> Dict[str, Any]:
     state = _load_daily_state()
     cap = _daily_cap()
     scraped = int(state.get("scraped_today") or 0)
+    # Reconcile phantom counters (e.g. daily bumped without durable URL rows).
+    from_history = _count_scraped_today_from_history()
+    if scraped > from_history:
+        scraped = from_history
+        state["scraped_today"] = scraped
+        by_handle = state.get("by_handle") if isinstance(state.get("by_handle"), dict) else {}
+        if by_handle:
+            # Rebuild per-handle today counts from history so the UI stays consistent.
+            rebuilt: Dict[str, int] = {}
+            today = _today_key()
+            for row in load_url_history().values():
+                stamp = str(row.get("first_scraped_at") or row.get("scraped_at") or "")
+                if not stamp.startswith(today):
+                    continue
+                key = str(row.get("handle") or "").lower()
+                if key:
+                    rebuilt[key] = int(rebuilt.get(key) or 0) + 1
+            state["by_handle"] = rebuilt
+        state["date"] = _today_key()
+        state["updated_at"] = _now_iso()
+        _save_daily_state(state)
     return {
         "date": state.get("date") or _today_key(),
         "daily_cap": cap,
