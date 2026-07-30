@@ -2624,6 +2624,29 @@ export async function createSavedNutritionMeal(
   );
 }
 
+export async function updateSavedNutritionMeal(
+  accessToken: string,
+  mealId: string,
+  meal: {
+    name: string;
+    meal_type?: string;
+    items: Array<Record<string, unknown>>;
+    total_calories?: number;
+    total_protein_g?: number;
+    total_carbs_g?: number;
+    total_fat_g?: number;
+  },
+): Promise<{ ok: boolean; meal: NutritionSavedMeal }> {
+  return request<{ ok: boolean; meal: NutritionSavedMeal }>(
+    `/coaching/client/nutrition/saved-meals/${encodeURIComponent(mealId)}`,
+    {
+      method: "PUT",
+      accessToken,
+      body: JSON.stringify(meal),
+    },
+  );
+}
+
 export async function deleteSavedNutritionMeal(
   accessToken: string,
   mealId: string,
@@ -2672,6 +2695,23 @@ export async function rerollClientNutritionMeal(
     method: "POST",
     accessToken,
     body: JSON.stringify(body),
+  });
+}
+
+export async function generateClientRecipe(
+  accessToken: string,
+  prompt: string,
+): Promise<{
+  status: string;
+  meal: NutritionMealPlanMeal;
+}> {
+  return request<{
+    status: string;
+    meal: NutritionMealPlanMeal;
+  }>("/coaching/client/nutrition/generate-recipe", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ prompt }),
   });
 }
 

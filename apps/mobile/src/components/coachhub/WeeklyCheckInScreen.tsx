@@ -955,7 +955,7 @@ export function WeeklyCheckInScreen({
     ? `Stage 1 · ${STAGE1_IDS.indexOf(stepId) + 1} of ${STAGE1_IDS.length}`
     : `Stage 2 · ${STAGE2_IDS.indexOf(stepId) + 1} of ${STAGE2_IDS.length}`;
 
-  const headerTitle = screenMode === "hub" ? "Check-in" : screenTitle;
+  const headerTitle = screenMode === "hub" ? "Weekly check-in" : screenTitle;
 
   return (
     <View style={s.container}>

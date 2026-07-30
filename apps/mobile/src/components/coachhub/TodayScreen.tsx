@@ -420,7 +420,7 @@ export function TodayScreen({
             <Ionicons name="checkmark-done" size={17} color={theme.colors.primary} />
           </View>
           <View style={s.checkinCopy}>
-            <Text style={s.checkinTitle}>Check-in</Text>
+            <Text style={s.checkinTitle}>Weekly check-in</Text>
             <Text style={s.checkinMeta} numberOfLines={1}>
               {checkinLabel}
             </Text>

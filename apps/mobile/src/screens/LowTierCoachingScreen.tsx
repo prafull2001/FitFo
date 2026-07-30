@@ -717,6 +717,15 @@ export function LowTierCoachingScreen({
               presalePreview={presalePreview.active}
               presaleLaunchAt={presalePreview.launchAt}
               coachName={coachName}
+              coachPhotoUrl={coachAvatarUrl}
+              coachHandle={planCoach?.handle ?? me.coach?.handle ?? null}
+              coachId={planCoach?.id ?? me.coach?.id ?? null}
+              communityName={
+                hub?.communities?.find((community) => community.coachId === planCoach?.id)
+                  ?.name ??
+                hub?.communities?.[0]?.name ??
+                null
+              }
               onBack={() => setNutritionOpen(false)}
             />
           </View>

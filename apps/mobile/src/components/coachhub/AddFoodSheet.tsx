@@ -17,7 +17,18 @@ const ACTIONS: ReadonlyArray<{
   icon: keyof typeof Ionicons.glyphMap;
 }> = [
   { key: "scan", label: "Scan meal", hint: "Photo of your plate", icon: "camera-outline" },
-  { key: "describe", label: "Describe", hint: "Type what you ate", icon: "create-outline" },
+  {
+    key: "describe",
+    label: "Describe",
+    hint: "Type what you ate to estimate macros. No recipe.",
+    icon: "create-outline",
+  },
+  {
+    key: "make_meal",
+    label: "Make me a meal",
+    hint: "Get a recipe from ingredients or an idea",
+    icon: "sparkles-outline",
+  },
   { key: "search", label: "Search", hint: "Find a food", icon: "search-outline" },
   { key: "barcode", label: "Barcode", hint: "Scan a package", icon: "barcode-outline" },
   { key: "saved", label: "Saved", hint: "Meals you've logged before", icon: "bookmark-outline" },
@@ -66,7 +77,7 @@ export function AddFoodSheet({
         >
           <View style={styles.handle} />
           <Text style={styles.title}>Add food</Text>
-          <Text style={styles.subtitle}>How do you want to log it?</Text>
+          <Text style={styles.subtitle}>Log a meal, or get a recipe to cook</Text>
 
           <View style={styles.list}>
             {ACTIONS.map((action) => (
