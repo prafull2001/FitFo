@@ -501,17 +501,36 @@
   </footer>
 
   <script>
-    // Autoplay can be blocked or paused by the browser (battery saver, background
-    // tab, some file:// contexts), so keep kicking the video until it plays.
+    // Autoplay is best-effort in every browser (Low Power Mode, battery saver,
+    // data saver, "never auto-play" settings). Belt and braces: set the muted
+    // flags as PROPERTIES (the HTML attribute alone is not honored by every
+    // engine), retry on every media-readiness event, poll until playback truly
+    // starts, and treat any user gesture as a fresh license to play.
     var heroVid = document.querySelector(".hero video");
     heroVid.muted = true;
-    function playHero(){ var p = heroVid.play(); if (p) p.catch(function(){}); }
+    heroVid.defaultMuted = true;
+    heroVid.playsInline = true;
+    function playHero(){
+      if (!heroVid.paused && !heroVid.ended) return;
+      var p = heroVid.play();
+      if (p) p.catch(function(){});
+    }
     playHero();
-    window.addEventListener("load", playHero);
-    document.addEventListener("visibilitychange", function(){ if (!document.hidden) playHero(); });
-    ["pointerdown","touchstart","scroll","keydown"].forEach(function(ev){
-      window.addEventListener(ev, playHero, { once:true, passive:true });
+    ["loadedmetadata","loadeddata","canplay","canplaythrough"].forEach(function(ev){
+      heroVid.addEventListener(ev, playHero);
     });
+    window.addEventListener("load", playHero);
+    window.addEventListener("pageshow", playHero);
+    document.addEventListener("visibilitychange", function(){ if (!document.hidden) playHero(); });
+    ["pointerdown","touchstart","touchend","scroll","keydown","click"].forEach(function(ev){
+      window.addEventListener(ev, playHero, { passive:true });
+    });
+    var heroKicks = 0;
+    var heroKick = setInterval(function(){
+      if ((!heroVid.paused && !heroVid.ended) || ++heroKicks > 50){ clearInterval(heroKick); return; }
+      playHero();
+    }, 600);
+    heroVid.addEventListener("playing", function(){ clearInterval(heroKick); });
 
     // Applications go through FormSubmit (formsubmit.co), same as the JN site:
     //  1. Every submission is emailed to APPLICATION_INBOX (that's the notification).
