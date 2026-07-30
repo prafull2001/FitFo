@@ -398,7 +398,7 @@
       <button class="close" id="closeApply" aria-label="Close">✕</button>
       <div class="m-head">
         <span class="label">The application</span>
-        <span class="m-progress" id="mProgress">1 of 9</span>
+        <span class="m-progress" id="mProgress">1 of 8</span>
       </div>
 
       <form class="apply" id="applyForm" novalidate>
@@ -468,16 +468,6 @@
             <label class="choice"><input type="radio" name="struggle" value="The swim" /><span>The swim</span></label>
             <label class="choice"><input type="radio" name="struggle" value="Injuries" /><span>Injuries</span></label>
             <label class="choice"><input type="radio" name="struggle" value="Finding the time" /><span>Finding the time</span></label>
-          </div>
-        </div>
-
-        <div class="qstep">
-          <h3 class="m-q">What kind of support actually gets you results?</h3>
-          <div class="choices">
-            <label class="choice"><input type="radio" name="support" value="A coach in my corner weekly" /><span>A coach in my corner weekly</span></label>
-            <label class="choice"><input type="radio" name="support" value="Check-ins every week or two" /><span>Check-ins every week or two</span></label>
-            <label class="choice"><input type="radio" name="support" value="A monthly deep dive" /><span>A monthly deep dive</span></label>
-            <label class="choice"><input type="radio" name="support" value="Just give me the plan" /><span>Just give me the plan</span></label>
           </div>
         </div>
 
@@ -562,6 +552,19 @@
     // nothing gets delivered.
     // TODO: replace with Nirv's real inbox before launch.
     var APPLICATION_INBOX = "SET-NIRVS-EMAIL-BEFORE-LAUNCH@example.com";
+    // Optional: Google Apps Script web-app URL. When set, every partial lead and
+    // full application is ALSO posted there (lead sheet + instant call-card
+    // notification). Leave "" to skip. See nirv-leads-webhook-setup.md.
+    var LEADS_WEBHOOK = "";
+    function postWebhook(payload){
+      if (!LEADS_WEBHOOK) return;
+      fetch(LEADS_WEBHOOK, {
+        method: "POST",
+        // text/plain avoids the CORS preflight Apps Script can't answer
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify(payload)
+      }).catch(function(){});
+    }
     var THANK_YOU_EMAIL =
       "Thanks for applying for private 1-on-1 coaching. I read every application " +
       "personally, and you'll hear back from me within a day. In the meantime, think " +
@@ -641,6 +644,12 @@
           _captcha: "false"
         })
       }).catch(function(){});
+      postWebhook({
+        type: "partial",
+        name: document.getElementById("f-name").value,
+        phone: document.getElementById("f-phone").value,
+        email: document.getElementById("f-email").value
+      });
     }
     nextBtn.addEventListener("click", function(){
       if (!stepValid(current)) return;
@@ -676,10 +685,48 @@
         hours: picked("hours"),
         coached: picked("coached"),
         struggle: picked("struggle"),
-        support: picked("support"),
         why: document.getElementById("f-why").value,
         work: document.getElementById("f-work").value,
         invest: picked("invest")
+      };
+
+      // ---- Auto game plan (mirrors the offer cheat sheet; everyone opens weekly) ----
+      var money = answers.invest === "Ready to invest now" ? "HIGH"
+                : answers.invest === "Ready, if there is a payment plan" ? "MID"
+                : answers.invest === "I would need to move some things around" ? "LOW"
+                : "EXPLORING";
+      var urgency = answers.deadline === "Yes, inside 4 months" ? "HIGH"
+                  : answers.deadline === "No deadline yet" ? "LOW" : "MID";
+      var swimLead = answers.goal === "Fixing my swim" || answers.struggle === "The swim";
+      var style = swimLead ? "C: Swim specialist (lead with stroke analysis)"
+                : answers.struggle === "Staying consistent" ? "B: Accountability (sell the system, not the plan)"
+                : "A: Outcome (sell the race day)";
+      var opening, downsell;
+      if (money === "HIGH" && urgency === "HIGH"){
+        opening = "KONA 6-mo: $4,200 PIF (anchor 6 x $800 = $4,800 first)";
+        downsell = "KONA 3-mo: $2,250 PIF (3 x $850)";
+      } else if (money === "HIGH"){
+        opening = "KONA 3-mo: $2,250 PIF (anchor 3 x $850 first)";
+        downsell = "RACE 3-mo: $1,275 PIF (3 x $475)";
+      } else if (money === "MID"){
+        opening = "KONA 3-mo: lead with installments 3 x $850, PIF $2,250 as the reward";
+        downsell = "RACE 3-mo: 3 x $475";
+      } else if (money === "LOW"){
+        opening = "KONA 3-mo installments, soft anchor. Expect to downsell.";
+        downsell = "BUILD 3 x $325, floor ENGINE $99/mo";
+      } else {
+        opening = "NO hard pitch. Qualify first. Default offer: ENGINE $99/mo, upsell later.";
+        downsell = "ENGINE $99/mo";
+      }
+      var notes = [];
+      if (swimLead) notes.push("SWIM LEAD: best-fit athlete, open confident, pitch one level up.");
+      if (answers.hours === "0 to 3") notes.push("Low training base: start conservative, do not oversell volume.");
+      if (answers.coached === "Yes, 1-on-1 coaching") notes.push("Has paid for 1-on-1 before: knows the value, anchor high.");
+      if (answers.coached === "No, this is my first time") notes.push("First-time buyer: sell safety and the system, payment plan framing helps.");
+      notes.push('Their words: "' + answers.why + '"');
+      var gameplan = {
+        money: money, urgency: urgency, style: style,
+        opening: opening, downsell: downsell, notes: notes.join(" | ")
       };
 
       function succeed() {
@@ -694,6 +741,8 @@
         btn.textContent = "Send my application";
       }
 
+      postWebhook({ type: "application", answers: answers, gameplan: gameplan });
+
       fetch("https://formsubmit.co/ajax/" + APPLICATION_INBOX, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
@@ -706,11 +755,14 @@
           "Hours trained per week last month": answers.hours,
           "Coached before": answers.coached,
           "Biggest thing holding them back": answers.struggle,
-          "Support style they want": answers.support,
           "Why this matters to them": answers.why,
           "Work": answers.work,
           "Investment readiness": answers.invest,
-          _subject: "New coaching application: " + answers.name,
+          "CALL PLAN 1 - open with": gameplan.opening,
+          "CALL PLAN 2 - downsell": gameplan.downsell,
+          "CALL PLAN 3 - pitch style": gameplan.style,
+          "CALL PLAN 4 - notes": gameplan.notes,
+          _subject: "CALL CARD: " + answers.name + " (" + money + " money, " + urgency + " urgency" + (swimLead ? ", SWIM LEAD" : "") + ")",
           _template: "table",
           _captcha: "false",
           _autoresponse: THANK_YOU_EMAIL
