@@ -1624,10 +1624,10 @@ function DataPhase({
   const pct = Math.min(100, Math.round((scrapedToday / Math.max(cap, 1)) * 100));
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-5">
-      <div className="rounded-2xl border border-border-soft bg-surface px-5 py-5">
+    <div className="w-full space-y-5">
+      <div className="rounded-2xl border border-border-soft bg-surface px-5 py-5 sm:px-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-primary">
               <Database size={13} />
               Data
@@ -1635,7 +1635,7 @@ function DataPhase({
             <h2 className="mt-1 text-[18px] font-bold text-text-primary">
               TikTok scrape pipeline
             </h2>
-            <p className="mt-1 max-w-xl text-[13px] leading-relaxed text-text-secondary">
+            <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-text-secondary">
               Same pattern as VC outreach: debug 1 video end-to-end, then cron continues from the
               last scraped URL up to {cap}/day. History is tracked by URL under{" "}
               <code className="text-text-muted">apps/api/data/</code>.
