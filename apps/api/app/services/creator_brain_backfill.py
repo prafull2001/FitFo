@@ -272,14 +272,16 @@ async def run_daily_batch(
     ]
     known = jobs_db.known_external_ids(creator_id, candidate_ids, platform=platform)
 
-    # Oldest-first so a backfill walks the catalogue in a stable direction and
-    # `last_processed_posted_at` is a meaningful watermark.
+    # Newest-first: ingest recent content before digging into history.
+    # Progress is tracked by the oldest video successfully claimed in the batch
+    # (`last_processed_*`) plus dedupe of known external IDs — so the next run
+    # continues older without redoing successes.
     unseen = [
         item
         for item in items
         if (apify_tiktok_profile.pick_video_id(item) or "") not in known
     ]
-    unseen.sort(key=lambda i: _posted_at_of(i) or "")
+    unseen.sort(key=lambda i: _posted_at_of(i) or "", reverse=True)
 
     batch = unseen[:quota]
     skipped = len(items) - len(unseen)
@@ -374,15 +376,19 @@ async def run_daily_batch(
             _log.debug("record_attempt failed for %s: %s", item_id, exc)
 
     # ── advance the checkpoint (batch finished) ──────────────────────────
-    newest = max((_posted_at_of(i) or "" for i in batch), default="") or None
-    last_id = apify_tiktok_profile.pick_video_id(batch[-1])
+    # Watermark = oldest video in this newest-first batch: how far back into
+    # the catalogue this run reached. Next run skips known IDs and takes the
+    # next newest-unseen window.
+    oldest_item = min(batch, key=lambda i: _posted_at_of(i) or "")
+    oldest_at = _posted_at_of(oldest_item) or None
+    oldest_id = apify_tiktok_profile.pick_video_id(oldest_item)
     save_checkpoint(
         source_id,
-        # Apify's profile actor is not cursor-based, so the watermark is the
-        # oldest/newest processed post date — the documented fallback.
+        # Apify's profile actor is not cursor-based; post-date watermark is the
+        # documented fallback when the scraper gives no pagination cursor.
         cursor=None,
-        last_video_id=last_id,
-        last_posted_at=newest,
+        last_video_id=oldest_id,
+        last_posted_at=oldest_at,
         quota_consumed=len(batch),
         empty_run_streak=0,
     )
@@ -408,7 +414,8 @@ async def run_daily_batch(
         "transcribed": transcribe["transcribed"],
         "chunks": index["chunks"],
         "quota_remaining": max(0, quota - len(batch)),
-        "last_processed_posted_at": newest,
+        "last_processed_posted_at": oldest_at,
+        "last_processed_video_id": oldest_id,
     }
 
 

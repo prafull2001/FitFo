@@ -218,8 +218,9 @@ class CheckpointTests(unittest.TestCase):
         source = db.tables["creator_sources"][0]
         self.assertEqual(result["status"], "completed")
         self.assertEqual(source["daily_quota_used"], 2)
-        # Newest posted_at in the batch becomes the watermark.
-        self.assertEqual(source["last_processed_posted_at"], "2026-07-02T00:00:00+00:00")
+        # Oldest posted_at in the newest-first batch is the depth watermark.
+        self.assertEqual(source["last_processed_posted_at"], "2026-07-01T00:00:00+00:00")
+        self.assertEqual(source["last_processed_video_id"], "v1")
         self.assertEqual(source["empty_run_streak"], 0)
 
     def test_daily_cap_bounds_the_batch(self):
@@ -319,7 +320,7 @@ class CheckpointTests(unittest.TestCase):
         self.assertTrue(second["backfill_complete"])
         self.assertTrue(db.tables["creator_sources"][0]["backfill_complete"])
 
-    def test_batch_walks_oldest_first(self):
+    def test_batch_walks_newest_first(self):
         db = _db(creator_sources=[_source()])
         items = [
             _video("newest", "2026-07-10T00:00:00+00:00"),
@@ -348,7 +349,11 @@ class CheckpointTests(unittest.TestCase):
             )
 
         stored = {r["external_id"] for r in db.tables["content_items"]}
-        self.assertEqual(stored, {"oldest", "middle"})
+        self.assertEqual(stored, {"newest", "middle"})
+        source = db.tables["creator_sources"][0]
+        # Depth watermark = oldest claimed in this batch (middle, not newest).
+        self.assertEqual(source["last_processed_video_id"], "middle")
+        self.assertEqual(source["last_processed_posted_at"], "2026-04-01T00:00:00+00:00")
 
     def test_creates_a_source_row_when_none_exists(self):
         db = _db(creator_sources=[])

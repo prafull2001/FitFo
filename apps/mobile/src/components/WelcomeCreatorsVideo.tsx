@@ -2,15 +2,14 @@ import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import { VideoView, useVideoPlayer } from "expo-video";
 
-/** H.264 copy of C1677.mov — HEVC .mov is unreliable on many Android devices. */
-const CREATORS_ONBOARDING_VIDEO = require("../../assets/videos/C1677.mp4");
+const LANDING_HERO_VIDEO = require("../../assets/video.mp4");
 
 /**
- * Full-bleed muted looping creators reel for the initial app landing.
+ * Full-bleed muted looping reel for the initial app landing.
  * Pauses when the welcome slide is off-screen so the carousel stays quiet.
  */
 export function WelcomeCreatorsVideo({ active = true }: { active?: boolean }) {
-  const player = useVideoPlayer(CREATORS_ONBOARDING_VIDEO, (instance) => {
+  const player = useVideoPlayer(LANDING_HERO_VIDEO, (instance) => {
     instance.loop = true;
     instance.muted = true;
     instance.playbackRate = 1;

@@ -73,9 +73,13 @@ because dedupe and stage-skipping absorb it. The dangerous inverse — advancing
 the cursor past a batch where video 60 failed, orphaning 60–100 forever — cannot
 happen because nothing writes the checkpoint on the failure path.
 
-Batches walk **oldest-first** so `last_processed_posted_at` is a meaningful
-watermark. Apify's profile actor isn't cursor-based, so the watermark is the
-processed post date — the documented fallback when a scraper gives no cursor.
+Batches walk **newest-first** so recent content is ingested before history.
+`last_processed_video_id` / `last_processed_posted_at` store the **oldest**
+video successfully claimed in the last completed batch — how far back the
+walk has reached. Already-ingested IDs are skipped on every run, so worker
+restarts and re-reads never reprocess successes. Apify's profile actor isn't
+cursor-based; the post-date watermark is the documented fallback when the
+scraper gives no pagination cursor.
 
 Quota resets on date rollover (`daily_quota_date`), not via a separate job, so a
 missed day grants one day's allowance rather than two.
