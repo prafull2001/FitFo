@@ -146,7 +146,7 @@ function ChallengeOfTheWeekCard({
         </View>
         {joined ? (
           <View style={styles.joinedPill}>
-            <Text style={styles.joinedPillText}>In</Text>
+            <Text style={styles.joinedPillText}>Joined</Text>
           </View>
         ) : (
           <Pressable
@@ -254,7 +254,7 @@ export function PublicChallengesPanel({
       <View style={styles.header}>
         <Text style={styles.eyebrow}>7 days</Text>
         <Text style={styles.title}>Challenge of the week</Text>
-        <Text style={styles.subtitle}>
+        <Text numberOfLines={1} style={styles.subtitle}>
           FitFo's weekly challenge. Join, show up, beat the clock.
         </Text>
       </View>
@@ -305,28 +305,27 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingVertical: 48,
     },
     header: {
-      gap: 8,
+      gap: 3,
       paddingTop: 4,
     },
     eyebrow: {
       color: theme.colors.primary,
       fontFamily: F.semiBold,
-      fontSize: 13,
+      fontSize: 12,
       letterSpacing: 0.4,
       textTransform: "uppercase",
     },
     title: {
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
-      fontSize: 26,
-      letterSpacing: -0.5,
+      fontSize: 22,
+      letterSpacing: -0.4,
     },
     subtitle: {
       color: theme.colors.textMuted,
       fontFamily: F.regular,
-      fontSize: 15,
-      lineHeight: 22,
-      maxWidth: 340,
+      fontSize: 13,
+      lineHeight: 16,
     },
     card: {
       borderRadius: 22,

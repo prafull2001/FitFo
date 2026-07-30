@@ -274,7 +274,7 @@ video is marked `unavailable`, not `failed`.
 | `CREATOR_BRAIN_TRANSCRIBE_BATCH` | 200 | Videos transcribed per pass |
 | `CREATOR_BRAIN_CORPUS_BATCH` | 200 | Videos chunked+embedded per pass |
 | `CREATOR_BRAIN_TRANSCRIBE_TIMEOUT` | 180 | Per-video transcription timeout (s) |
-| `CREATOR_BRAIN_POINT_LIMIT` | 20 | Rules kept per section |
+| `CREATOR_BRAIN_POINT_LIMIT` | unlimited | Optional hard cap on rules per section (omit / 0 / unlimited = no cap) |
 | `CREATOR_BRAIN_EVIDENCE_LIMIT` | 10 | Verbatim quotes kept per section |
 | `CREATOR_BRAIN_DAILY_VIDEO_CAP` | 100 | New videos per creator per day |
 | `CREATOR_BRAIN_PAGE_SIZE` | 200 | Videos requested per scrape page |

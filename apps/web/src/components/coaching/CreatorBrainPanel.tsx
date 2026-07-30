@@ -1074,7 +1074,7 @@ function SectionDetail({
   const addPoint = () => {
     const text = newPoint.trim();
     if (!text) return;
-    setDraftPoints((prev) => [...prev, text].slice(0, 12));
+    setDraftPoints((prev) => [...prev, text]);
     setNewPoint("");
   };
 
@@ -1222,10 +1222,7 @@ function ManualSectionEditor({
   setDraftSummary: (value: string) => void;
   setNewPoint: (value: string) => void;
 }) {
-  const atLimit = draftPoints.length >= 12;
-  const inputPlaceholder = atLimit
-    ? "12 rules max. Remove one to add another"
-    : placeholder;
+  const inputPlaceholder = placeholder;
   const inputClassName =
     "w-full rounded-lg border border-border-soft bg-surface px-3 py-2 text-[14px] text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/50 disabled:opacity-60";
 
@@ -1279,7 +1276,6 @@ function ManualSectionEditor({
         {exercisePicker ? (
           <ExerciseCombobox
             value={newPoint}
-            disabled={atLimit}
             wrapperClassName="flex-1"
             placeholder={inputPlaceholder}
             className={inputClassName}
@@ -1290,7 +1286,6 @@ function ManualSectionEditor({
         ) : (
           <input
             value={newPoint}
-            disabled={atLimit}
             placeholder={inputPlaceholder}
             className={`flex-1 ${inputClassName}`}
             onChange={(e) => setNewPoint(e.target.value)}
@@ -1305,7 +1300,7 @@ function ManualSectionEditor({
         <button
           type="button"
           onClick={addPoint}
-          disabled={atLimit || !newPoint.trim()}
+          disabled={!newPoint.trim()}
           aria-label="Add rule"
           className="shrink-0 rounded-lg border border-border-soft px-3 text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-40"
         >

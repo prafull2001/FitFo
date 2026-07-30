@@ -4002,7 +4002,7 @@ class CreatorBrainSectionRequest(BaseModel):
     """Coach-authored section content. Empty summary + no points clears it."""
 
     summary: Optional[str] = Field(default=None, max_length=500)
-    points: Optional[List[str]] = Field(default=None, max_length=12)
+    points: Optional[List[str]] = Field(default=None)
 
 
 class CreatorBrainDataCronRequest(BaseModel):

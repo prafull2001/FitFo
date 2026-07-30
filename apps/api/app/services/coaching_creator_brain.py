@@ -57,10 +57,6 @@ SECTION_ORDER = [
 
 SECTION_TITLES = dict(SECTION_ORDER)
 
-# Coach-written points are allowed more room than distilled ones (8): the coach
-# is the source of truth for their own rules, so we don't force them to trim.
-_MANUAL_POINT_LIMIT = 12
-
 _SYSTEM_PROMPT = """You are building a fitness creator's "Creator Brain": the decision-making system behind their coaching, distilled from their own content (TikTok captions and video transcripts).
 
 Extract ONLY what the source material supports. This brain later drives agents that act in the creator's name, so a wrong rule is worse than a missing one:
@@ -284,7 +280,7 @@ def _normalize_manual_section(value: Any) -> Dict[str, Any]:
         str(p).strip()[:300]
         for p in (value.get("points") if isinstance(value.get("points"), list) else [])
         if str(p).strip()
-    ][:_MANUAL_POINT_LIMIT]
+    ]
     return {
         "summary": str(value.get("summary") or "").strip()[:500],
         "points": points,
@@ -907,17 +903,20 @@ async def _gather_new_material(
     return corpus
 
 
-def _distilled_point_limit() -> int:
-    """Rules kept per section.
+def _distilled_point_limit() -> Optional[int]:
+    """Optional cap on rules kept per section.
 
-    Retrieval-backed generation sees far more of the creator's material than the
-    old stuff-everything prompt did, so it can support many more specific rules
-    without inventing any. Override with CREATOR_BRAIN_POINT_LIMIT.
+    Default is unlimited (None). Set CREATOR_BRAIN_POINT_LIMIT to a positive
+    integer to re-enable a hard cap. Values 0 / none / unlimited leave it open.
     """
+    raw = (os.environ.get("CREATOR_BRAIN_POINT_LIMIT") or "").strip().lower()
+    if not raw or raw in ("0", "none", "unlimited", "inf", "infinite"):
+        return None
     try:
-        return max(1, int((os.environ.get("CREATOR_BRAIN_POINT_LIMIT") or "").strip() or 20))
+        value = int(raw)
     except (TypeError, ValueError):
-        return 20
+        return None
+    return max(1, value) if value > 0 else None
 
 
 def _distilled_evidence_limit() -> int:
@@ -927,13 +926,22 @@ def _distilled_evidence_limit() -> int:
         return 10
 
 
+def _point_limit_prompt_text(point_limit: Optional[int]) -> str:
+    if point_limit is None:
+        return "as many concrete rules as the evidence supports (no hard cap)"
+    return f"up to {point_limit}"
+
+
 def _normalize_one_section(key: str, title: str, value: Any) -> Dict[str, Any]:
     value = value if isinstance(value, Mapping) else {}
     points = [
         str(p).strip()[:300]
         for p in (value.get("points") if isinstance(value.get("points"), list) else [])
         if str(p).strip()
-    ][: _distilled_point_limit()]
+    ]
+    point_limit = _distilled_point_limit()
+    if point_limit is not None:
+        points = points[:point_limit]
     evidence = [
         str(q).strip()[:200]
         for q in (value.get("evidence") if isinstance(value.get("evidence"), list) else [])
@@ -1073,7 +1081,7 @@ Rules:
 Return JSON with exactly one top-level key "{section_key}" whose value is:
 {{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
 
-points: up to {point_limit}, ordered most-important first.
+points: {point_limit_text}, ordered most-important first.
 evidence: up to {evidence_limit} SHORT verbatim quotes lifted from the evidence.
 summary: 2-3 sentences in the creator's register.
 confidence: "high" only when many independent excerpts agree.
@@ -1102,7 +1110,7 @@ voice — "Opens with a blunt claim, then backs it with a number" is useful;
 Return JSON with exactly one top-level key "communication_tone" whose value is:
 {{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
 
-points: up to {point_limit} concrete voice instructions.
+points: {point_limit_text} — each one a concrete voice instruction.
 evidence: up to {evidence_limit} verbatim phrases that are unmistakably theirs —
 these are the highest-value part of this section, so favour the most
 characteristic lines over the most informative ones.
@@ -1145,7 +1153,7 @@ async def generate_from_corpus(
     if not resolved_coach_id:
         raise CreatorBrainError("no_coach_for_creator")
 
-    point_limit = _distilled_point_limit()
+    point_limit_text = _point_limit_prompt_text(_distilled_point_limit())
     evidence_limit = _distilled_evidence_limit()
 
     row = _row(resolved_coach_id) or {}
@@ -1186,13 +1194,13 @@ async def generate_from_corpus(
         is_tone = key == "communication_tone"
         prompt = (
             _TONE_SECTION_PROMPT.format(
-                point_limit=point_limit, evidence_limit=evidence_limit
+                point_limit_text=point_limit_text, evidence_limit=evidence_limit
             )
             if is_tone
             else _RETRIEVAL_SECTION_PROMPT.format(
                 section_key=key,
                 section_title=title,
-                point_limit=point_limit,
+                point_limit_text=point_limit_text,
                 evidence_limit=evidence_limit,
             )
         )
