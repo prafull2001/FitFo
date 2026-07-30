@@ -58,6 +58,13 @@ const CHECKOUT_CONTACT_KEY = "fitfo:2on1:checkout-contact";
 const APPLY_STEPS = 4;
 const FLOW_STEPS = 4;
 const STRUGGLE_OPTIONS = ["Consistency", "Workout Programming", "Diet"] as const;
+const WHY_OPTIONS = [
+  "I want to look and feel my best",
+  "I'm tired of starting over",
+  "I need real accountability",
+  "A big event or deadline is coming up",
+  "I finally want lasting results",
+] as const;
 const COMMITMENT_OPTIONS = ["Yes", "No"] as const;
 
 const COACH_CARDS = [
@@ -972,7 +979,7 @@ function PresaleModal({
     }
     if (i === 2) {
       if (!why.trim()) {
-        setError("Tell us why this matters to you.");
+        setError("Pick why this matters to you.");
         return false;
       }
       setError(null);
@@ -992,6 +999,7 @@ function PresaleModal({
   function persistApplyProgress(
     stage: "basics" | "why" | "struggle" | "commitment" | "plan",
     opts?: {
+      whyValue?: string;
       struggleValue?: string;
       commitmentValue?: string;
       tierValue?: TierId;
@@ -999,6 +1007,7 @@ function PresaleModal({
   ) {
     const e164 = buildE164Phone(phone, country);
     const trimmedEmail = email.trim();
+    const whyValue = (opts?.whyValue ?? why).trim();
     const struggleValue = opts?.struggleValue ?? struggle;
     const commitmentValue = opts?.commitmentValue ?? commitment;
     void save2on1ApplyProgress({
@@ -1009,7 +1018,7 @@ function PresaleModal({
       stage,
       tier: opts?.tierValue,
       audience_quiz: {
-        ...(why.trim() ? { why: why.trim() } : {}),
+        ...(whyValue ? { why: whyValue } : {}),
         ...(struggleValue ? { struggle: struggleValue } : {}),
         ...(commitmentValue ? { commitment: commitmentValue } : {}),
       },
@@ -1400,15 +1409,24 @@ function PresaleModal({
               {applyStep === 2 ? (
                 <div className="qstep active">
                   <h3 className="m-q">Why is this important to you?</h3>
-                  <div className="field">
-                    <textarea
-                      id="jn-why"
-                      name="why"
-                      placeholder="Tell us in your own words."
-                      value={why}
-                      onChange={(e) => setWhy(e.target.value)}
-                      required
-                    />
+                  <div className="choices">
+                    {WHY_OPTIONS.map((opt) => (
+                      <label className="choice" key={opt}>
+                        <input
+                          type="radio"
+                          name="why"
+                          value={opt}
+                          checked={why === opt}
+                          onChange={() => {
+                            setWhy(opt);
+                            setError(null);
+                            persistApplyProgress("why", { whyValue: opt });
+                            window.setTimeout(() => setApplyStep(3), 250);
+                          }}
+                        />
+                        <span>{opt}</span>
+                      </label>
+                    ))}
                   </div>
                 </div>
               ) : null}

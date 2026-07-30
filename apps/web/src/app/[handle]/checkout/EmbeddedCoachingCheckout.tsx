@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { KeyRound, Loader2 } from "lucide-react";
 
 import { startCoachingCheckout } from "@/lib/coachingApi";
@@ -11,11 +12,24 @@ import {
   readCommunityInviteCode,
   readDiscountCode,
   readReferralCode,
+  saveDiscountCode,
 } from "@/lib/referralTracking";
 import { trackReferralFormStep } from "@/lib/referralSessionTracking";
 
 function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+function readApplyQuiz(): Partial<Record<string, string>> | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const raw = window.sessionStorage.getItem("fitfo.jesse_apply_quiz");
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    return parsed && typeof parsed === "object" ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -30,11 +44,20 @@ export function EmbeddedCoachingCheckout({
   handle: string;
   coachId?: string | null;
 }) {
+  const searchParams = useSearchParams();
+  const autoStarted = useRef(false);
+
   useEffect(() => {
     trackCheckoutStarted({ handle, coach_id: coachId, source: handle });
   }, [handle, coachId]);
 
-  const [email, setEmail] = useState("");
+  const prefillEmail = (searchParams.get("email") || "").trim();
+  const prefillName = (searchParams.get("name") || "").trim();
+  const prefillPhone = (searchParams.get("phone") || "").trim();
+  const fromApply = searchParams.get("from_apply") === "1";
+  const discountParam = (searchParams.get("discount") || "").trim();
+
+  const [email, setEmail] = useState(prefillEmail);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{
@@ -42,9 +65,17 @@ export function EmbeddedCoachingCheckout({
     publishableKey: string;
   } | null>(null);
 
-  const begin = async () => {
+  useEffect(() => {
+    if (prefillEmail && !email) setEmail(prefillEmail);
+  }, [prefillEmail, email]);
+
+  useEffect(() => {
+    if (discountParam) saveDiscountCode(discountParam);
+  }, [discountParam]);
+
+  const begin = async (overrideEmail?: string) => {
     if (starting) return;
-    const trimmed = email.trim();
+    const trimmed = (overrideEmail || email).trim();
     if (!isValidEmail(trimmed)) {
       setError("Enter a valid email so we can send your access code.");
       return;
@@ -55,6 +86,9 @@ export function EmbeddedCoachingCheckout({
     try {
       const res = await startCoachingCheckout(handle, {
         email: trimmed,
+        name: prefillName || undefined,
+        phone: prefillPhone || undefined,
+        audienceQuiz: readApplyQuiz(),
         referralCode: readReferralCode() ?? undefined,
         communityInviteCode: readCommunityInviteCode() ?? undefined,
         discountCode: readDiscountCode() ?? undefined,
@@ -69,6 +103,16 @@ export function EmbeddedCoachingCheckout({
       setStarting(false);
     }
   };
+
+  useEffect(() => {
+    if (!fromApply || autoStarted.current) return;
+    const bootEmail = prefillEmail || email;
+    if (!isValidEmail(bootEmail)) return;
+    autoStarted.current = true;
+    void begin(bootEmail);
+    // Intentionally once when arriving from Jesse apply Yes → pay.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromApply, prefillEmail]);
 
   if (session) {
     return (

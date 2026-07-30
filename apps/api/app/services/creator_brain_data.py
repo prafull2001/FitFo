@@ -1,14 +1,12 @@
-"""Creator Brain scrape data layer — VC-cron style, file-backed under ``data/``.
+"""Creator Brain scrape data layer — VC-cron style, durable per coach.
 
-Tracks every TikTok URL we've scraped, a per-handle resume cursor (start/end/
-next), and a 100-video daily cap. Debug "scrape 1" validates the pipeline;
-the cron continues from the last scraped URL up to the daily limit.
+Tracks every TikTok URL we've scraped, a resume cursor (start/end/next), and a
+100-video daily cap. Debug "scrape 1" validates the pipeline; the cron
+continues from the last scraped URL up to the daily limit.
 
-Files (under ``apps/api/data/``):
-  - creator_brain_scrape_urls.json      history of scraped URLs
-  - creator_brain_scrape_cursor.json    per-handle start/end/next indexes
-  - creator_brain_scrape_state.json     day-keyed daily cap counter
-  - creator_brain_data_autopilot.json   cron enable / running note
+Primary store: ``coaching_creator_brain.data_scrape`` (Supabase jsonb).
+Legacy file fallback under ``apps/api/data/`` is only used when the DB column
+is missing (pre-migration) so local/dev keeps working.
 """
 
 from __future__ import annotations
@@ -24,6 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 from app.services import apify_tiktok_profile, coaching_creator_brain, transcribe_only
+from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
 
@@ -37,6 +36,13 @@ DEFAULT_DAILY_CAP = 100
 _FETCH_WINDOW = 120
 _AUTOPILOT_RUNNING_STALE_SEC = 3 * 3600
 _MAX_URL_HISTORY = 5000
+_EMPTY_CURSOR = {
+    "next_index": 0,
+    "last_url": None,
+    "last_video_id": None,
+    "start_index": 0,
+    "end_index": 0,
+}
 
 
 class CreatorBrainDataError(RuntimeError):
@@ -106,34 +112,252 @@ def _save_json(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
-# ── URL history ─────────────────────────────────────────────────────────────
+def _require_coach_id(coach_id: Optional[str]) -> str:
+    cleaned = str(coach_id or "").strip()
+    if not cleaned:
+        raise CreatorBrainDataError("coach_id_required")
+    return cleaned
 
 
-def load_url_history() -> Dict[str, Dict[str, Any]]:
-    raw = _load_json(_URLS_PATH, {})
-    urls = raw.get("urls") if isinstance(raw, dict) else None
-    if not isinstance(urls, dict):
+# ── Durable per-coach blob (Supabase) ───────────────────────────────────────
+
+
+def _empty_blob() -> Dict[str, Any]:
+    return {
+        "urls": {},
+        "cursor": dict(_EMPTY_CURSOR),
+        "daily": {"date": _today_key(), "scraped_today": 0},
+        "autopilot": {"enabled": False, "running": False, "scraped_total": 0},
+    }
+
+
+def _normalize_urls(raw: Any) -> Dict[str, Dict[str, Any]]:
+    if not isinstance(raw, dict):
         return {}
     out: Dict[str, Dict[str, Any]] = {}
-    for key, value in urls.items():
+    for key, value in raw.items():
         norm = _normalize_url(str(key))
         if norm and isinstance(value, dict):
-            out[norm] = value
+            out[norm] = dict(value)
     return out
 
 
-def save_url_history(urls: Mapping[str, Mapping[str, Any]]) -> None:
-    # Keep newest entries if we overflow.
+def _trim_urls(urls: Mapping[str, Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
     items = sorted(
         ((_normalize_url(k), dict(v)) for k, v in urls.items() if _normalize_url(k)),
         key=lambda pair: str(pair[1].get("scraped_at") or ""),
         reverse=True,
     )[:_MAX_URL_HISTORY]
-    _save_json(_URLS_PATH, {"urls": {k: v for k, v in items}, "updated_at": _now_iso()})
+    return {k: v for k, v in items}
 
 
-def is_url_scraped(url: str, history: Optional[Mapping[str, Any]] = None) -> bool:
-    hist = history if history is not None else load_url_history()
+def _read_db_blob(coach_id: str) -> Optional[Dict[str, Any]]:
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_creator_brain")
+            .select("data_scrape")
+            .eq("coach_id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:  # noqa: BLE001
+        # Column missing until migration 230, or transient DB error.
+        _LOG.info("creator brain data_scrape read falling back to files: %s", exc)
+        return None
+    if not rows:
+        return _empty_blob()
+    raw = rows[0].get("data_scrape")
+    if not isinstance(raw, dict):
+        return _empty_blob()
+    blob = _empty_blob()
+    blob["urls"] = _normalize_urls(raw.get("urls"))
+    if isinstance(raw.get("cursor"), dict):
+        blob["cursor"] = {**_EMPTY_CURSOR, **raw["cursor"]}
+    if isinstance(raw.get("daily"), dict):
+        blob["daily"] = dict(raw["daily"])
+    if isinstance(raw.get("autopilot"), dict):
+        blob["autopilot"] = {**blob["autopilot"], **raw["autopilot"]}
+    return blob
+
+
+def _write_db_blob(coach_id: str, blob: Mapping[str, Any]) -> bool:
+    payload = {
+        "coach_id": coach_id,
+        "data_scrape": dict(blob),
+        "updated_at": _now_iso(),
+    }
+    try:
+        get_coaching_supabase().table("coaching_creator_brain").upsert(
+            payload, on_conflict="coach_id"
+        ).execute()
+        return True
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("creator brain data_scrape write failed, using files: %s", exc)
+        return False
+
+
+def _file_blob_for_handle(handle: Optional[str]) -> Dict[str, Any]:
+    """Legacy global files — used only when DB column is unavailable."""
+    blob = _empty_blob()
+    cleaned = (handle or "").lstrip("@").strip().lower()
+    urls = _load_json(_URLS_PATH, {})
+    raw_urls = urls.get("urls") if isinstance(urls, dict) else {}
+    if isinstance(raw_urls, dict):
+        all_urls = _normalize_urls(raw_urls)
+        if cleaned:
+            blob["urls"] = {
+                k: v
+                for k, v in all_urls.items()
+                if str(v.get("handle") or "").lower() == cleaned
+            }
+        else:
+            blob["urls"] = all_urls
+    if cleaned:
+        cursors = _load_json(_CURSOR_PATH, {})
+        handles = cursors.get("handles") if isinstance(cursors, dict) else {}
+        if isinstance(handles, dict) and isinstance(handles.get(cleaned), dict):
+            blob["cursor"] = {**_EMPTY_CURSOR, **handles[cleaned]}
+    daily = _load_json(_STATE_PATH, {})
+    if isinstance(daily, dict) and str(daily.get("date") or "") == _today_key():
+        by_handle = daily.get("by_handle") if isinstance(daily.get("by_handle"), dict) else {}
+        scraped = int(by_handle.get(cleaned) or 0) if cleaned else int(daily.get("scraped_today") or 0)
+        blob["daily"] = {"date": _today_key(), "scraped_today": scraped}
+    auto = _load_json(_AUTOPILOT_PATH, {})
+    if isinstance(auto, dict):
+        blob["autopilot"] = {**blob["autopilot"], **auto}
+    return blob
+
+
+def _save_file_blob(coach_id: str, handle: Optional[str], blob: Mapping[str, Any]) -> None:
+    """Best-effort mirror to local files (dev / pre-migration)."""
+    cleaned = (handle or "").lstrip("@").strip().lower()
+    existing = _load_json(_URLS_PATH, {})
+    urls = existing.get("urls") if isinstance(existing, dict) and isinstance(existing.get("urls"), dict) else {}
+    # Replace this coach/handle's rows, keep others.
+    kept = {
+        k: v
+        for k, v in urls.items()
+        if isinstance(v, dict)
+        and str(v.get("coach_id") or "") != coach_id
+        and (not cleaned or str(v.get("handle") or "").lower() != cleaned)
+    }
+    kept.update(_trim_urls(blob.get("urls") if isinstance(blob.get("urls"), dict) else {}))
+    _save_json(_URLS_PATH, {"urls": kept, "updated_at": _now_iso()})
+    if cleaned:
+        cursors = _load_json(_CURSOR_PATH, {})
+        handles = cursors.get("handles") if isinstance(cursors, dict) and isinstance(cursors.get("handles"), dict) else {}
+        handles[cleaned] = {**(blob.get("cursor") if isinstance(blob.get("cursor"), dict) else {}), "updated_at": _now_iso()}
+        _save_json(_CURSOR_PATH, {"handles": handles, "updated_at": _now_iso()})
+    daily = blob.get("daily") if isinstance(blob.get("daily"), dict) else {}
+    state = _load_json(_STATE_PATH, {})
+    if not isinstance(state, dict) or str(state.get("date") or "") != _today_key():
+        state = {"date": _today_key(), "scraped_today": 0, "by_handle": {}}
+    by_handle = state.get("by_handle") if isinstance(state.get("by_handle"), dict) else {}
+    if cleaned:
+        by_handle[cleaned] = int(daily.get("scraped_today") or 0)
+    state["by_handle"] = by_handle
+    state["scraped_today"] = sum(int(v or 0) for v in by_handle.values())
+    state["date"] = _today_key()
+    state["updated_at"] = _now_iso()
+    _save_json(_STATE_PATH, state)
+    auto = blob.get("autopilot") if isinstance(blob.get("autopilot"), dict) else {}
+    _save_json(
+        _AUTOPILOT_PATH,
+        {**auto, "coach_id": coach_id, "handle": cleaned or auto.get("handle"), "updated_at": _now_iso()},
+    )
+
+
+def _load_blob(coach_id: str, *, handle: Optional[str] = None) -> Dict[str, Any]:
+    db = _read_db_blob(coach_id)
+    if db is not None:
+        # One-time hydrate from Brain ingestion when Data history is empty.
+        if not db["urls"]:
+            seeded = _seed_urls_from_brain(coach_id, handle=handle or str(db.get("autopilot", {}).get("handle") or ""))
+            if seeded:
+                db["urls"] = seeded
+                _persist_blob(coach_id, db, handle=handle)
+        return db
+    return _file_blob_for_handle(handle)
+
+
+def _persist_blob(coach_id: str, blob: Dict[str, Any], *, handle: Optional[str] = None) -> None:
+    blob = dict(blob)
+    blob["urls"] = _trim_urls(blob.get("urls") if isinstance(blob.get("urls"), dict) else {})
+    if not _write_db_blob(coach_id, blob):
+        _save_file_blob(coach_id, handle, blob)
+
+
+def _seed_urls_from_brain(coach_id: str, *, handle: str) -> Dict[str, Dict[str, Any]]:
+    """Build URL history rows from Brain `ingestion_state` video ids."""
+    cleaned = handle.lstrip("@").strip().lower()
+    try:
+        row = coaching_creator_brain._row(coach_id) or {}  # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        return {}
+    ingestion = row.get("ingestion_state") if isinstance(row.get("ingestion_state"), Mapping) else {}
+    ids = ingestion.get("ingested_video_ids") if isinstance(ingestion.get("ingested_video_ids"), list) else []
+    source_handle = str(row.get("source_handle") or cleaned or "").lstrip("@").strip().lower()
+    if not source_handle:
+        return {}
+    out: Dict[str, Dict[str, Any]] = {}
+    now = _now_iso()
+    for vid in ids:
+        video_id = str(vid or "").strip()
+        if not video_id:
+            continue
+        url = _normalize_url(f"https://www.tiktok.com/@{source_handle}/video/{video_id}")
+        if not url:
+            continue
+        out[url] = {
+            "url": url,
+            "handle": source_handle,
+            "video_id": video_id,
+            "coach_id": coach_id,
+            "status": "brain_ingest",
+            "transcript_chars": 0,
+            "caption_chars": 0,
+            "play_count": 0,
+            "source": "brain",
+            "scraped_at": now,
+            "first_scraped_at": now,
+        }
+    return out
+
+
+# ── URL history ─────────────────────────────────────────────────────────────
+
+
+def load_url_history(*, coach_id: Optional[str] = None, handle: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    if coach_id:
+        return dict(_load_blob(coach_id, handle=handle).get("urls") or {})
+    return _normalize_urls((_load_json(_URLS_PATH, {}) or {}).get("urls"))
+
+
+def save_url_history(
+    urls: Mapping[str, Mapping[str, Any]],
+    *,
+    coach_id: Optional[str] = None,
+    handle: Optional[str] = None,
+) -> None:
+    if not coach_id:
+        _save_json(_URLS_PATH, {"urls": _trim_urls(urls), "updated_at": _now_iso()})
+        return
+    blob = _load_blob(coach_id, handle=handle)
+    blob["urls"] = _trim_urls(urls)
+    _persist_blob(coach_id, blob, handle=handle)
+
+
+def is_url_scraped(
+    url: str,
+    history: Optional[Mapping[str, Any]] = None,
+    *,
+    coach_id: Optional[str] = None,
+    handle: Optional[str] = None,
+) -> bool:
+    hist = history if history is not None else load_url_history(coach_id=coach_id, handle=handle)
     return _normalize_url(url) in hist
 
 
@@ -153,7 +377,8 @@ def record_scraped_url(
     norm = _normalize_url(url)
     if not norm:
         return
-    history = load_url_history()
+    cid = str(coach_id or "").strip() or None
+    history = load_url_history(coach_id=cid, handle=handle)
     prev = history.get(norm) or {}
     is_new = not bool(prev)
     history[norm] = {
@@ -161,7 +386,7 @@ def record_scraped_url(
         "url": norm,
         "handle": handle.lstrip("@").strip().lower(),
         "video_id": video_id or prev.get("video_id"),
-        "coach_id": coach_id or prev.get("coach_id"),
+        "coach_id": cid or prev.get("coach_id"),
         "status": status,
         "transcript_chars": int(transcript_chars or prev.get("transcript_chars") or 0),
         "caption_chars": int(caption_chars or prev.get("caption_chars") or 0),
@@ -170,17 +395,18 @@ def record_scraped_url(
         "scraped_at": _now_iso(),
         "first_scraped_at": prev.get("first_scraped_at") or _now_iso(),
     }
-    save_url_history(history)
-    if count_toward_daily and is_new:
-        _record_daily_scrape(1, handle=handle)
+    save_url_history(history, coach_id=cid, handle=handle)
+    if count_toward_daily and is_new and cid:
+        _record_daily_scrape(1, coach_id=cid, handle=handle)
 
 
 def list_scraped_urls(
     *,
     handle: Optional[str] = None,
+    coach_id: Optional[str] = None,
     limit: int = 100,
 ) -> List[Dict[str, Any]]:
-    history = load_url_history()
+    history = load_url_history(coach_id=coach_id, handle=handle)
     rows = list(history.values())
     if handle:
         key = handle.lstrip("@").strip().lower()
@@ -192,149 +418,162 @@ def list_scraped_urls(
 # ── Cursor (start / end / next) ─────────────────────────────────────────────
 
 
-def load_cursor(handle: str) -> Dict[str, Any]:
+def load_cursor(handle: str, *, coach_id: Optional[str] = None) -> Dict[str, Any]:
     cleaned = handle.lstrip("@").strip().lower()
+    if coach_id:
+        cursor = _load_blob(coach_id, handle=cleaned).get("cursor")
+        if isinstance(cursor, dict):
+            return {**_EMPTY_CURSOR, **cursor}
+        return dict(_EMPTY_CURSOR)
     raw = _load_json(_CURSOR_PATH, {})
     handles = raw.get("handles") if isinstance(raw, dict) else None
     if isinstance(handles, dict) and cleaned in handles and isinstance(handles[cleaned], dict):
         return dict(handles[cleaned])
-    return {
-        "next_index": 0,
-        "last_url": None,
-        "last_video_id": None,
-        "start_index": 0,
-        "end_index": 0,
-    }
+    return dict(_EMPTY_CURSOR)
 
 
-def save_cursor(handle: str, cursor: Mapping[str, Any]) -> None:
+def save_cursor(handle: str, cursor: Mapping[str, Any], *, coach_id: Optional[str] = None) -> None:
     cleaned = handle.lstrip("@").strip().lower()
+    payload = {**dict(cursor), "updated_at": _now_iso()}
+    if coach_id:
+        blob = _load_blob(coach_id, handle=cleaned)
+        blob["cursor"] = payload
+        _persist_blob(coach_id, blob, handle=cleaned)
+        return
     raw = _load_json(_CURSOR_PATH, {})
     handles = raw.get("handles") if isinstance(raw, dict) and isinstance(raw.get("handles"), dict) else {}
-    handles[cleaned] = {
-        **dict(cursor),
-        "updated_at": _now_iso(),
-    }
+    handles[cleaned] = payload
     _save_json(_CURSOR_PATH, {"handles": handles, "updated_at": _now_iso()})
 
 
 # ── Daily cap state ─────────────────────────────────────────────────────────
 
 
-def _load_daily_state() -> Dict[str, Any]:
-    raw = _load_json(_STATE_PATH, {})
-    if not isinstance(raw, dict):
-        return {"date": _today_key(), "scraped_today": 0}
-    if str(raw.get("date") or "") != _today_key():
-        return {"date": _today_key(), "scraped_today": 0, "by_handle": {}}
-    return raw
-
-
-def _save_daily_state(state: Mapping[str, Any]) -> None:
-    _save_json(_STATE_PATH, dict(state))
-
-
-def _record_daily_scrape(count: int, *, handle: Optional[str] = None) -> None:
+def _record_daily_scrape(count: int, *, coach_id: str, handle: Optional[str] = None) -> None:
     if count <= 0:
         return
-    state = _load_daily_state()
-    state["scraped_today"] = int(state.get("scraped_today") or 0) + count
-    by_handle = state.get("by_handle") if isinstance(state.get("by_handle"), dict) else {}
-    if handle:
-        key = handle.lstrip("@").strip().lower()
-        by_handle[key] = int(by_handle.get(key) or 0) + count
-        state["by_handle"] = by_handle
-    state["date"] = _today_key()
-    state["updated_at"] = _now_iso()
-    _save_daily_state(state)
+    blob = _load_blob(coach_id, handle=handle)
+    daily = blob.get("daily") if isinstance(blob.get("daily"), dict) else {}
+    if str(daily.get("date") or "") != _today_key():
+        daily = {"date": _today_key(), "scraped_today": 0}
+    daily["scraped_today"] = int(daily.get("scraped_today") or 0) + count
+    daily["date"] = _today_key()
+    daily["updated_at"] = _now_iso()
+    blob["daily"] = daily
+    _persist_blob(coach_id, blob, handle=handle)
 
 
-def _count_scraped_today_from_history() -> int:
-    """How many URL history rows were first recorded today (UTC)."""
+def _count_scraped_today_from_history(coach_id: str, *, handle: Optional[str] = None) -> int:
     today = _today_key()
     count = 0
-    for row in load_url_history().values():
-        # Prefer first_scraped_at so re-touches don't inflate the daily count.
+    for row in load_url_history(coach_id=coach_id, handle=handle).values():
+        if str(row.get("source") or "") == "brain":
+            # Seeded Brain rows don't consume the Data-tab daily quota.
+            continue
         stamp = str(row.get("first_scraped_at") or row.get("scraped_at") or "")
         if stamp.startswith(today):
             count += 1
     return count
 
 
-def daily_progress() -> Dict[str, Any]:
-    state = _load_daily_state()
+def daily_progress(*, coach_id: Optional[str] = None, handle: Optional[str] = None) -> Dict[str, Any]:
     cap = _daily_cap()
-    scraped = int(state.get("scraped_today") or 0)
-    # Reconcile phantom counters (e.g. daily bumped without durable URL rows).
-    from_history = _count_scraped_today_from_history()
+    if not coach_id:
+        return {
+            "date": _today_key(),
+            "daily_cap": cap,
+            "scraped_today": 0,
+            "remaining_today": cap,
+            "by_handle": {},
+        }
+    blob = _load_blob(coach_id, handle=handle)
+    daily = blob.get("daily") if isinstance(blob.get("daily"), dict) else {}
+    if str(daily.get("date") or "") != _today_key():
+        daily = {"date": _today_key(), "scraped_today": 0}
+    scraped = int(daily.get("scraped_today") or 0)
+    from_history = _count_scraped_today_from_history(coach_id, handle=handle)
     if scraped > from_history:
         scraped = from_history
-        state["scraped_today"] = scraped
-        by_handle = state.get("by_handle") if isinstance(state.get("by_handle"), dict) else {}
-        if by_handle:
-            # Rebuild per-handle today counts from history so the UI stays consistent.
-            rebuilt: Dict[str, int] = {}
-            today = _today_key()
-            for row in load_url_history().values():
-                stamp = str(row.get("first_scraped_at") or row.get("scraped_at") or "")
-                if not stamp.startswith(today):
-                    continue
-                key = str(row.get("handle") or "").lower()
-                if key:
-                    rebuilt[key] = int(rebuilt.get(key) or 0) + 1
-            state["by_handle"] = rebuilt
-        state["date"] = _today_key()
-        state["updated_at"] = _now_iso()
-        _save_daily_state(state)
+        daily = {"date": _today_key(), "scraped_today": scraped, "updated_at": _now_iso()}
+        blob["daily"] = daily
+        _persist_blob(coach_id, blob, handle=handle)
+    key = (handle or "").lstrip("@").strip().lower()
     return {
-        "date": state.get("date") or _today_key(),
+        "date": daily.get("date") or _today_key(),
         "daily_cap": cap,
         "scraped_today": scraped,
         "remaining_today": max(0, cap - scraped),
-        "by_handle": state.get("by_handle") if isinstance(state.get("by_handle"), dict) else {},
+        "by_handle": {key: scraped} if key else {},
     }
 
 
 # ── Autopilot (cron enable) ─────────────────────────────────────────────────
 
 
-def _load_autopilot() -> Dict[str, Any]:
+def _load_autopilot(*, coach_id: Optional[str] = None, handle: Optional[str] = None) -> Dict[str, Any]:
+    if coach_id:
+        auto = _load_blob(coach_id, handle=handle).get("autopilot")
+        return dict(auto) if isinstance(auto, dict) else {"enabled": False}
     raw = _load_json(_AUTOPILOT_PATH, {"enabled": False})
     return raw if isinstance(raw, dict) else {"enabled": False}
 
 
-def _save_autopilot(state: Mapping[str, Any]) -> None:
+def _save_autopilot(state: Mapping[str, Any], *, coach_id: Optional[str] = None, handle: Optional[str] = None) -> None:
     payload = dict(state)
     payload["updated_at"] = _now_iso()
+    if coach_id:
+        blob = _load_blob(coach_id, handle=handle or str(payload.get("handle") or ""))
+        blob["autopilot"] = payload
+        _persist_blob(coach_id, blob, handle=handle or str(payload.get("handle") or ""))
+        return
     _save_json(_AUTOPILOT_PATH, payload)
 
 
 def enable_data_cron(*, handle: Optional[str] = None, coach_id: Optional[str] = None) -> Dict[str, Any]:
-    state = _load_autopilot()
+    cid = _require_coach_id(coach_id)
+    cleaned = (handle or "").lstrip("@").strip() or None
+    state = _load_autopilot(coach_id=cid, handle=cleaned)
     state.update(
         {
             "enabled": True,
             "running": False,
             "note": "queued",
             "finished_reason": None,
-            "handle": (handle or state.get("handle") or "").lstrip("@").strip() or None,
-            "coach_id": coach_id or state.get("coach_id"),
+            "handle": cleaned or state.get("handle"),
+            "coach_id": cid,
             "scraped_total": int(state.get("scraped_total") or 0),
         }
     )
-    _save_autopilot(state)
-    return get_data_status(handle=state.get("handle"), coach_id=state.get("coach_id"))
+    _save_autopilot(state, coach_id=cid, handle=cleaned)
+    return get_data_status(handle=cleaned, coach_id=cid)
 
 
-def disable_data_cron(reason: str = "") -> Dict[str, Any]:
-    state = _load_autopilot()
+def disable_data_cron(
+    reason: str = "",
+    *,
+    coach_id: Optional[str] = None,
+    handle: Optional[str] = None,
+) -> Dict[str, Any]:
+    cid = str(coach_id or "").strip() or None
+    cleaned = (handle or "").lstrip("@").strip() or None
+    if not cid:
+        # Legacy global file path.
+        state = _load_autopilot()
+        state["enabled"] = False
+        state["running"] = False
+        state["note"] = reason or "stopped"
+        if reason:
+            state["finished_reason"] = reason
+        _save_autopilot(state)
+        return get_data_status(handle=state.get("handle"), coach_id=state.get("coach_id"))
+    state = _load_autopilot(coach_id=cid, handle=cleaned)
     state["enabled"] = False
     state["running"] = False
     state["note"] = reason or "stopped"
     if reason:
         state["finished_reason"] = reason
-    _save_autopilot(state)
-    return get_data_status(handle=state.get("handle"), coach_id=state.get("coach_id"))
+    _save_autopilot(state, coach_id=cid, handle=cleaned or state.get("handle"))
+    return get_data_status(handle=cleaned or state.get("handle"), coach_id=cid)
 
 
 def get_data_status(
@@ -342,7 +581,8 @@ def get_data_status(
     handle: Optional[str] = None,
     coach_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    state = _load_autopilot()
+    cid = str(coach_id or "").strip() or None
+    state = _load_autopilot(coach_id=cid, handle=handle)
     updated = state.get("updated_at")
     running = bool(state.get("running"))
     if running and updated:
@@ -356,9 +596,10 @@ def get_data_status(
             running = False
 
     resolved_handle = (handle or state.get("handle") or "").lstrip("@").strip()
-    cursor = load_cursor(resolved_handle) if resolved_handle else {}
-    history = list_scraped_urls(handle=resolved_handle or None, limit=50)
-    progress = daily_progress()
+    cursor = load_cursor(resolved_handle, coach_id=cid) if resolved_handle else dict(_EMPTY_CURSOR)
+    history = list_scraped_urls(handle=resolved_handle or None, coach_id=cid, limit=50)
+    progress = daily_progress(coach_id=cid, handle=resolved_handle or None)
+    history_count = len(load_url_history(coach_id=cid, handle=resolved_handle or None))
 
     return {
         "enabled": bool(state.get("enabled")),
@@ -366,8 +607,8 @@ def get_data_status(
         "note": state.get("note"),
         "finished_reason": state.get("finished_reason"),
         "handle": resolved_handle or None,
-        "coach_id": coach_id or state.get("coach_id"),
-        "scraped_total": int(state.get("scraped_total") or 0),
+        "coach_id": cid or state.get("coach_id"),
+        "scraped_total": int(state.get("scraped_total") or history_count),
         "updated_at": updated,
         "daily": progress,
         "cursor": {
@@ -378,9 +619,7 @@ def get_data_status(
             "last_video_id": cursor.get("last_video_id"),
             "updated_at": cursor.get("updated_at"),
         },
-        "url_history_count": len(load_url_history())
-        if not resolved_handle
-        else sum(1 for r in load_url_history().values() if str(r.get("handle") or "") == resolved_handle.lower()),
+        "url_history_count": history_count,
         "recent_urls": history,
     }
 
@@ -421,7 +660,7 @@ async def run_data_pass(
     if not cleaned or not re.fullmatch(r"[\w.\-]+", cleaned):
         raise CreatorBrainDataError("tiktok_handle_required")
 
-    progress = daily_progress()
+    progress = daily_progress(coach_id=coach_id, handle=cleaned)
     remaining = int(progress["remaining_today"])
     cap = int(progress["daily_cap"])
     result = DataPassResult(
@@ -434,10 +673,14 @@ async def run_data_pass(
     )
 
     if remaining <= 0 and not dry_run:
-        result.note = "daily cap reached — resumes tomorrow"
-        return result
+        # Explicit single-video debug/manual can still run when the daily counter
+        # is stuck or misaligned; bulk cron (limit=None) stays blocked.
+        if limit is None or int(limit) > 1:
+            result.note = "daily cap reached — resumes tomorrow"
+            return result
+        remaining = 1
 
-    cursor = load_cursor(cleaned)
+    cursor = load_cursor(cleaned, coach_id=coach_id)
     start_index = max(0, int(cursor.get("next_index") or 0))
     result.start_index = start_index
 
@@ -476,7 +719,7 @@ async def run_data_pass(
         start_index = 0
         result.start_index = 0
 
-    history = load_url_history()
+    history = load_url_history(coach_id=coach_id, handle=cleaned)
     window = videos[start_index:]
     planned_items: List[tuple[int, dict[str, Any], str]] = []
     scan_index = start_index
@@ -488,7 +731,7 @@ async def run_data_pass(
         url = _video_url(item)
         if not url:
             continue
-        if is_url_scraped(url, history):
+        if is_url_scraped(url, history, coach_id=coach_id, handle=cleaned):
             already += 1
             continue
         planned_items.append((absolute, item, url))
@@ -513,6 +756,7 @@ async def run_data_pass(
                     "last_url": cursor.get("last_url"),
                     "last_video_id": cursor.get("last_video_id"),
                 },
+                coach_id=coach_id,
             )
         return result
 
@@ -582,7 +826,7 @@ async def run_data_pass(
 
     # Fix double daily count: record_scraped_url increments once each — good.
     # Recompute remaining from state for accuracy.
-    progress = daily_progress()
+    progress = daily_progress(coach_id=coach_id, handle=cleaned)
     result.scraped_today = int(progress["scraped_today"])
     result.remaining_today = int(progress["remaining_today"])
 
@@ -596,6 +840,7 @@ async def run_data_pass(
             "last_video_id": new_video_ids[-1] if new_video_ids else cursor.get("last_video_id"),
             "last_pass_scraped": result.scraped,
         },
+        coach_id=coach_id,
     )
 
     # Merge into the coach brain when we got any material.
@@ -705,19 +950,20 @@ def record_debug_video(
 
 def mark_data_pass_queued(*, handle: str, coach_id: str) -> Dict[str, Any]:
     """Flip running=true immediately so the Data tab poll shows activity."""
-    state = _load_autopilot()
+    cleaned = handle.lstrip("@").strip()
+    state = _load_autopilot(coach_id=coach_id, handle=cleaned)
     state.update(
         {
             "running": True,
             "note": "queued",
-            "handle": handle.lstrip("@").strip() or state.get("handle"),
+            "handle": cleaned or state.get("handle"),
             "coach_id": coach_id or state.get("coach_id"),
             "finished_reason": None,
             "scraped_total": int(state.get("scraped_total") or 0),
         }
     )
-    _save_autopilot(state)
-    return get_data_status(handle=handle, coach_id=coach_id)
+    _save_autopilot(state, coach_id=coach_id, handle=cleaned)
+    return get_data_status(handle=cleaned, coach_id=coach_id)
 
 
 def run_manual_data_pass(
@@ -727,28 +973,29 @@ def run_manual_data_pass(
     limit: Optional[int] = None,
 ) -> Dict[str, Any]:
     """One-shot scrape pass (does not require / toggle the cron enable flag)."""
-    state = _load_autopilot()
+    cleaned = handle.lstrip("@").strip()
+    state = _load_autopilot(coach_id=coach_id, handle=cleaned)
     state.update(
         {
             "running": True,
             "note": "scraping",
-            "handle": handle.lstrip("@").strip(),
+            "handle": cleaned,
             "coach_id": coach_id,
             "finished_reason": None,
         }
     )
-    _save_autopilot(state)
+    _save_autopilot(state, coach_id=coach_id, handle=cleaned)
     try:
         result = asyncio.run(
             run_data_pass(
-                handle=handle,
+                handle=cleaned,
                 coach_id=coach_id,
                 limit=limit,
                 dry_run=False,
                 source="manual",
             )
         )
-        state = _load_autopilot()
+        state = _load_autopilot(coach_id=coach_id, handle=cleaned)
         state["scraped_total"] = int(state.get("scraped_total") or 0) + int(result.scraped)
         if result.note == "caught_up" and result.scraped == 0:
             state["note"] = "caught up — waiting for new posts"
@@ -761,55 +1008,72 @@ def run_manual_data_pass(
             )
         state["running"] = False
         state["last_result"] = asdict(result)
-        _save_autopilot(state)
+        _save_autopilot(state, coach_id=coach_id, handle=cleaned)
         return asdict(result)
     except Exception as exc:  # noqa: BLE001
         _LOG.exception("creator brain manual data pass failed")
-        state = _load_autopilot()
+        state = _load_autopilot(coach_id=coach_id, handle=cleaned)
         state["running"] = False
         state["note"] = f"error: {exc}"[:240]
-        _save_autopilot(state)
+        _save_autopilot(state, coach_id=coach_id, handle=cleaned)
         return {"note": state["note"], "error": str(exc)[:300]}
 
 
-def run_data_cron_cycle(*, limit: Optional[int] = None) -> Optional[Dict[str, Any]]:
-    """One autopilot cycle: process up to remaining daily quota for the enabled handle."""
-    state = _load_autopilot()
+def run_data_cron_cycle(
+    *,
+    coach_id: Optional[str] = None,
+    handle: Optional[str] = None,
+    limit: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """One autopilot cycle: process up to remaining daily quota for a coach."""
+    # Prefer explicit args; otherwise fall back to legacy single-file autopilot.
+    if not coach_id:
+        legacy = _load_autopilot()
+        if not legacy.get("enabled"):
+            return None
+        coach_id = str(legacy.get("coach_id") or "").strip() or None
+        handle = str(legacy.get("handle") or handle or "").strip() or None
+        if not coach_id:
+            return {"note": "missing_handle_or_coach"}
+
+    cleaned = (handle or "").lstrip("@").strip()
+    state = _load_autopilot(coach_id=coach_id, handle=cleaned)
     if not state.get("enabled"):
         return None
     if state.get("running"):
-        status = get_data_status(handle=state.get("handle"), coach_id=state.get("coach_id"))
+        status = get_data_status(handle=cleaned or state.get("handle"), coach_id=coach_id)
         if status.get("running"):
             return {"note": "already_running"}
 
-    handle = str(state.get("handle") or "").strip()
-    coach_id = str(state.get("coach_id") or "").strip()
-    if not handle or not coach_id:
-        disable_data_cron("missing_handle_or_coach")
+    resolved_handle = cleaned or str(state.get("handle") or "").strip()
+    if not resolved_handle or not coach_id:
+        disable_data_cron("missing_handle_or_coach", coach_id=coach_id, handle=resolved_handle)
         return {"note": "missing_handle_or_coach"}
 
-    progress = daily_progress()
+    progress = daily_progress(coach_id=coach_id, handle=resolved_handle)
     if int(progress["remaining_today"]) <= 0:
         state["running"] = False
         state["note"] = "daily cap reached — resumes tomorrow"
-        _save_autopilot(state)
+        _save_autopilot(state, coach_id=coach_id, handle=resolved_handle)
         return {"note": state["note"], "daily": progress}
 
     state["running"] = True
     state["note"] = "scraping"
-    _save_autopilot(state)
+    state["handle"] = resolved_handle
+    state["coach_id"] = coach_id
+    _save_autopilot(state, coach_id=coach_id, handle=resolved_handle)
 
     try:
         result = asyncio.run(
             run_data_pass(
-                handle=handle,
+                handle=resolved_handle,
                 coach_id=coach_id,
                 limit=limit,
                 dry_run=False,
                 source="cron",
             )
         )
-        state = _load_autopilot()
+        state = _load_autopilot(coach_id=coach_id, handle=resolved_handle)
         state["scraped_total"] = int(state.get("scraped_total") or 0) + int(result.scraped)
         state["last_result"] = asdict(result)
         if result.note == "caught_up" and result.scraped == 0:
@@ -822,23 +1086,57 @@ def run_data_cron_cycle(*, limit: Optional[int] = None) -> Optional[Dict[str, An
                 f"(indexes {result.start_index}-{result.end_index}, next={result.next_index})"
             )
         state["running"] = False
-        _save_autopilot(state)
+        _save_autopilot(state, coach_id=coach_id, handle=resolved_handle)
         return asdict(result)
     except Exception as exc:  # noqa: BLE001
         _LOG.exception("creator brain data cron failed")
-        state = _load_autopilot()
+        state = _load_autopilot(coach_id=coach_id, handle=resolved_handle)
         state["running"] = False
         state["note"] = f"error: {exc}"[:240]
-        _save_autopilot(state)
+        _save_autopilot(state, coach_id=coach_id, handle=resolved_handle)
         return {"note": state["note"], "error": str(exc)[:300]}
 
 
+def _enabled_cron_coaches() -> List[Dict[str, str]]:
+    """Coaches with Data-tab cron enabled (DB), plus legacy file fallback."""
+    out: List[Dict[str, str]] = []
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_creator_brain")
+            .select("coach_id, source_handle, data_scrape")
+            .execute()
+            .data
+            or []
+        )
+        for row in rows:
+            scrape = row.get("data_scrape") if isinstance(row.get("data_scrape"), dict) else {}
+            auto = scrape.get("autopilot") if isinstance(scrape.get("autopilot"), dict) else {}
+            if not auto.get("enabled"):
+                continue
+            cid = str(row.get("coach_id") or "").strip()
+            handle = str(
+                auto.get("handle") or row.get("source_handle") or ""
+            ).lstrip("@").strip()
+            if cid and handle:
+                out.append({"coach_id": cid, "handle": handle})
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("creator brain data cron coach scan failed: %s", exc)
+
+    if not out:
+        legacy = _load_autopilot()
+        if legacy.get("enabled"):
+            cid = str(legacy.get("coach_id") or "").strip()
+            handle = str(legacy.get("handle") or "").lstrip("@").strip()
+            if cid and handle:
+                out.append({"coach_id": cid, "handle": handle})
+    return out
+
+
 def data_cron_tick() -> None:
-    """Scheduler hook — resume when enabled and under the daily cap."""
-    state = _load_autopilot()
-    if not state.get("enabled"):
-        return
-    status = get_data_status(handle=state.get("handle"), coach_id=state.get("coach_id"))
-    if status.get("running"):
-        return
-    run_data_cron_cycle()
+    """Scheduler hook — resume every coach with Data cron on and under the daily cap."""
+    for row in _enabled_cron_coaches():
+        status = get_data_status(handle=row["handle"], coach_id=row["coach_id"])
+        if status.get("running"):
+            continue
+        run_data_cron_cycle(coach_id=row["coach_id"], handle=row["handle"])

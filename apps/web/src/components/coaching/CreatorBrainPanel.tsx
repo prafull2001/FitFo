@@ -1631,8 +1631,8 @@ function DataPhase() {
             </h2>
             <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-text-secondary">
               Same pattern as VC outreach: debug 1 video end-to-end, then cron continues from the
-              last scraped URL up to {cap}/day. History is tracked by URL under{" "}
-              <code className="text-text-muted">apps/api/data/</code>.
+              last scraped URL up to {cap}/day. URL history is stored on your Creator Brain row
+              (and seeded from Brain ingest if Data history was empty).
             </p>
           </div>
           <button
@@ -1708,7 +1708,7 @@ function DataPhase() {
         <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={busy || remaining <= 0}
+            disabled={busy}
             onClick={() => void runPass({ limit: 1, debug: true })}
             aria-busy={debugging}
             className={`creator-brain-debug-btn inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold transition disabled:opacity-40 sm:flex-none ${
@@ -1814,7 +1814,8 @@ function DataPhase() {
           </ul>
         ) : (
           <p className="mt-3 text-[13px] text-text-muted">
-            No URLs yet. Run Debug scrape 1, then turn the cron on.
+            No URLs yet. If Brain already learned videos, refresh this tab. Otherwise run Debug
+            scrape 1, then turn the cron on.
           </p>
         )}
       </div>

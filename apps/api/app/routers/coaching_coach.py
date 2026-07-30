@@ -4152,9 +4152,17 @@ def toggle_creator_brain_data_cron(
             coach_id=coach_id,
         )
         # Kick an immediate cycle so "Cron on" doesn't wait for the next scheduler tick.
-        background_tasks.add_task(creator_brain_data.run_data_cron_cycle)
+        background_tasks.add_task(
+            creator_brain_data.run_data_cron_cycle,
+            coach_id=coach_id,
+            handle=handle,
+        )
         return status_payload
-    return creator_brain_data.disable_data_cron("stopped")
+    return creator_brain_data.disable_data_cron(
+        "stopped",
+        coach_id=coach_id,
+        handle=handle,
+    )
 
 
 @router.post("/creator-brain/data/run")

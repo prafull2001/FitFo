@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 
 import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
 import { EmbeddedCoachingCheckout } from "./EmbeddedCoachingCheckout";
@@ -132,7 +133,15 @@ export default async function CheckoutPage({
           </p>
 
           <div className="mt-7">
-            <EmbeddedCoachingCheckout handle={handle} coachId={store.coach_id} />
+            <Suspense
+              fallback={
+                <div className="flex min-h-[200px] items-center justify-center text-[14px] text-text-muted">
+                  Loading checkout…
+                </div>
+              }
+            >
+              <EmbeddedCoachingCheckout handle={handle} coachId={store.coach_id} />
+            </Suspense>
           </div>
         </div>
       </section>
