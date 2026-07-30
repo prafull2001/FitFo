@@ -255,7 +255,7 @@ export function PublicChallengesPanel({
         <Text style={styles.eyebrow}>7 days</Text>
         <Text style={styles.title}>Challenge of the week</Text>
         <Text style={styles.subtitle}>
-          Jacob's weekly challenge. Join, show up, beat the clock.
+          FitFo's weekly challenge. Join, show up, beat the clock.
         </Text>
       </View>
 
@@ -281,7 +281,7 @@ export function PublicChallengesPanel({
           <Ionicons color={theme.colors.primary} name="trophy-outline" size={26} />
           <Text style={styles.emptyTitle}>Challenge loading</Text>
           <Text style={styles.emptyBody}>
-            Pull to refresh. Jacob's challenge of the week will show up here.
+            Pull to refresh. FitFo's challenge of the week will show up here.
           </Text>
         </View>
       ) : null}
