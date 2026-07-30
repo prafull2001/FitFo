@@ -54,6 +54,7 @@ import {
   FoodLoggingModal,
   type FoodLoggingInitialMode,
 } from "./FoodLoggingModal";
+import { AddFoodSheet } from "./AddFoodSheet";
 import {
   NutritionFabMenu,
   type NutritionFabAction,
@@ -267,6 +268,7 @@ export function HubNutritionScreen({
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [loggingOpen, setLoggingOpen] = useState(false);
   const [fabMenuOpen, setFabMenuOpen] = useState(false);
+  const [addFoodSheetOpen, setAddFoodSheetOpen] = useState(false);
   const [loggingInitialMode, setLoggingInitialMode] =
     useState<FoodLoggingInitialMode | null>(null);
   const [viewDate, setViewDate] = useState(() => todayIso());
@@ -450,14 +452,23 @@ export function HubNutritionScreen({
     setFabMenuOpen((open) => !open);
   };
 
+  const openAddFoodSheet = () => {
+    lightTap();
+    setAddFoodSheetOpen(true);
+  };
+
   useEffect(() => {
     if (!active && fabMenuOpen) {
       setFabMenuOpen(false);
     }
-  }, [active, fabMenuOpen]);
+    if (!active && addFoodSheetOpen) {
+      setAddFoodSheetOpen(false);
+    }
+  }, [active, addFoodSheetOpen, fabMenuOpen]);
 
   const handleFabAction = (action: NutritionFabAction) => {
     setFabMenuOpen(false);
+    setAddFoodSheetOpen(false);
     openLogModal(action);
   };
 
@@ -808,7 +819,19 @@ export function HubNutritionScreen({
                 <Ionicons color={c.primary} name="restaurant-outline" size={18} />
               </View>
               <Text style={s.emptyText}>Nothing logged yet</Text>
-              <Text style={s.emptyHint}>Tap + to add your first meal</Text>
+              <Text style={s.emptyHint}>Log your first meal for today</Text>
+              <Pressable
+                accessibilityLabel="Add food"
+                accessibilityRole="button"
+                onPress={openAddFoodSheet}
+                style={({ pressed }) => [
+                  s.addFoodBtn,
+                  pressed ? s.addFoodBtnPressed : null,
+                ]}
+              >
+                <Ionicons color="#FFFFFF" name="add" size={18} />
+                <Text style={s.addFoodBtnText}>Add food</Text>
+              </Pressable>
             </View>
           </View>
         ) : null}
@@ -866,6 +889,13 @@ export function HubNutritionScreen({
           visible
         />
       ) : null}
+
+      <AddFoodSheet
+        onClose={() => setAddFoodSheetOpen(false)}
+        onSelect={handleFabAction}
+        themeMode={themeMode}
+        visible={addFoodSheetOpen}
+      />
 
       {showNutritionTracking ? (
         <Pressable
@@ -1246,13 +1276,13 @@ const createStyles = (mode: ThemeMode) => {
     },
     scroll: { flex: 1 },
     content: {
-      paddingHorizontal: COACHING_PAGE.padH,
+      paddingHorizontal: 10,
       paddingTop: COACHING_PAGE.padTop,
       gap: COACHING_PAGE.gap,
     },
     contentEmbedded: { paddingTop: 4 },
     contentStandalone: {
-      paddingHorizontal: 20,
+      paddingHorizontal: 12,
       paddingTop: 14,
       gap: 20,
     },
@@ -1422,11 +1452,11 @@ const createStyles = (mode: ThemeMode) => {
     },
     todayLogCard: {
       borderRadius: 22,
-      paddingHorizontal: 18,
-      paddingTop: 16,
-      paddingBottom: 18,
-      minHeight: 120,
-      gap: 12,
+      paddingHorizontal: 22,
+      paddingTop: 20,
+      paddingBottom: 26,
+      minHeight: 200,
+      gap: 16,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
@@ -1470,6 +1500,24 @@ const createStyles = (mode: ThemeMode) => {
       lineHeight: 15,
       color: c.textMuted,
       textAlign: "center",
+    },
+    addFoodBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      marginTop: 12,
+      paddingHorizontal: 18,
+      paddingVertical: 12,
+      borderRadius: 999,
+      backgroundColor: c.primary,
+      minWidth: 148,
+    },
+    addFoodBtnPressed: { opacity: 0.85 },
+    addFoodBtnText: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: "#FFFFFF",
     },
     copyBtn: {
       flexDirection: "row",
