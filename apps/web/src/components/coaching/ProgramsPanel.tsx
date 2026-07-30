@@ -4071,7 +4071,6 @@ function BuildStep(props: {
   const hasProgramNotes = !reviewingJobId && (programNotesLoading || programNotes.length > 0);
   const hasClientContext =
     clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext);
-  const hasSideInfo = hasClientContext || hasProgramNotes;
   const exerciseConflictCtx = useMemo(
     () => deriveExerciseConflictContext(clientDeep, reviewClientContext),
     [clientDeep, reviewClientContext],
@@ -4119,11 +4118,7 @@ function BuildStep(props: {
   return (
     <div className="flex min-h-[calc(100dvh-3.5rem)] flex-col">
       <div className="flex-1 space-y-3 pb-6">
-        <div
-          className={`grid items-start gap-4 ${
-            hasSideInfo ? "xl:grid-cols-[minmax(0,1fr)_340px]" : ""
-          }`}
-        >
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="order-2 min-w-0 space-y-3 xl:order-1">
             {warnings.length ? (
               <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90">
@@ -4134,28 +4129,6 @@ function BuildStep(props: {
                 </ul>
               </div>
             ) : null}
-
-            <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-border-soft bg-bg/95 p-2 backdrop-blur">
-              <span className="px-2 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                Jump to
-              </span>
-              {[
-                { key: "workout" as const, label: "Workouts" },
-                { key: "cardio" as const, label: "Cardio" },
-                ...(showNutritionTab
-                  ? [{ key: "nutrition" as const, label: "Nutrition" }]
-                  : []),
-              ].map((section) => (
-                <button
-                  key={section.key}
-                  type="button"
-                  onClick={() => scrollToSection(section.key)}
-                  className="rounded-lg bg-white/[0.06] px-3 py-1.5 text-[12.5px] font-semibold text-text-secondary transition hover:bg-white/[0.1] hover:text-text-primary"
-                >
-                  {section.label}
-                </button>
-              ))}
-            </div>
 
             <section ref={workoutsRef} className="scroll-mt-32 space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
@@ -4630,8 +4603,29 @@ function BuildStep(props: {
             ) : null}
           </div>
 
-          {hasSideInfo ? (
-            <aside className="order-1 space-y-3 xl:order-2 xl:sticky xl:top-20 xl:self-start">
+          <aside className="order-1 space-y-3 xl:order-2 xl:sticky xl:top-20 xl:self-start">
+              <div className="space-y-2 rounded-2xl border border-border-soft bg-surface p-3">
+                <p className="px-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+                  Jump to
+                </p>
+                {[
+                  { key: "workout" as const, label: "Workouts" },
+                  { key: "cardio" as const, label: "Cardio" },
+                  ...(showNutritionTab
+                    ? [{ key: "nutrition" as const, label: "Nutrition" }]
+                    : []),
+                ].map((section) => (
+                  <button
+                    key={section.key}
+                    type="button"
+                    onClick={() => scrollToSection(section.key)}
+                    className="flex w-full items-center justify-between rounded-lg bg-primary px-3 py-2 text-[12px] font-bold text-black transition hover:bg-primary-bright"
+                  >
+                    {section.label}
+                    <ArrowRight size={14} strokeWidth={2.5} />
+                  </button>
+                ))}
+              </div>
               {hasClientContext ? (
                 <ClientContextPanel
                   deep={clientDeep}
@@ -4648,8 +4642,7 @@ function BuildStep(props: {
                   onOpenMessage={onOpenMessage}
                 />
               ) : null}
-            </aside>
-          ) : null}
+          </aside>
         </div>
       </div>
 
