@@ -222,7 +222,7 @@ export function CreateChallengeSheet({
 
             <Text style={styles.sectionLabel}>Pick a format</Text>
             <Text style={styles.sectionHint}>
-              Each format is a template — set the exercise and target below.
+              Each format is a template, set the exercise and target below.
             </Text>
             {CHALLENGE_PRESETS.map((p) => {
               const selected = p.key === presetKey;

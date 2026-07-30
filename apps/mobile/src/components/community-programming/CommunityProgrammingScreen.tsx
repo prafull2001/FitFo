@@ -630,13 +630,13 @@ export function CommunityProgrammingScreen({
         <OptionGrid>
           <Option
             active={experience === "beginner"}
-            label="New or returning — less than 1 year"
+            label="New or returning, less than 1 year"
             onPress={() => setExperience("beginner")}
             styles={styles}
           />
           <Option
             active={experience === "experienced"}
-            label="Experienced — 1 year or more"
+            label="Experienced, 1 year or more"
             onPress={() => setExperience("experienced")}
             styles={styles}
           />

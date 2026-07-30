@@ -177,7 +177,7 @@ export function CancelCoachingSubscriptionModal({
 
               <Text style={styles.body}>
                 Your coaching access continues until the end of the paid period.
-                Tell us why you&apos;re cancelling — this is required and goes to
+                Tell us why you&apos;re cancelling, this is required and goes to
                 the FitFo team.
               </Text>
 

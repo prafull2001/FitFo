@@ -630,7 +630,7 @@ function competitiveHeadline(
     const cushion = value - displayMetricValue(challenger, metric);
     if (cushion <= 0) {
       return {
-        title: `${formatRankLabel(user.rank)} — tied with ${displayName(challenger)}`,
+        title: `${formatRankLabel(user.rank)}, tied with ${displayName(challenger)}`,
         detail:
           metric === "streak"
             ? "Outstreak them to keep #1."
@@ -656,7 +656,7 @@ function competitiveHeadline(
 
   if (gapToAbove === 0 && above) {
     return {
-      title: `${formatRankLabel(user.rank)} — tied with ${displayName(above)}`,
+      title: `${formatRankLabel(user.rank)}, tied with ${displayName(above)}`,
       detail: isTopTierRank(user.rank)
         ? metric === "streak"
           ? "Keep the streak alive to break the tie."
@@ -687,8 +687,8 @@ function competitiveHeadline(
     title: formatRankLabel(user.rank),
     detail: isTopTierRank(user.rank)
       ? metric === "streak"
-        ? "Keep showing up — consistency is the win."
-        : "Rest days count — hit your weekly target to keep scoring."
+        ? "Keep showing up, consistency is the win."
+        : "Rest days count, hit your weekly target to keep scoring."
       : `We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()}. Keep training to break in.`,
   };
 }
@@ -1747,7 +1747,7 @@ export function LeaderboardScreen({
     }
     setIsSharingInvite(true);
     const message = referralSummary
-      ? `Think you can beat my streak? Join me on the Fitfo leaderboard — use my code ${referralSummary.code} and we both get a free month of Pro. ${referralSummary.link}`
+      ? `Think you can beat my streak? Join me on the Fitfo leaderboard, use my code ${referralSummary.code} and we both get a free month of Pro. ${referralSummary.link}`
       : "Join me on the Fitfo leaderboard and compete on workout streaks. https://fitfo.app";
     try {
       await Share.share(

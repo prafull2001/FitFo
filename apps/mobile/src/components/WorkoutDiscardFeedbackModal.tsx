@@ -104,7 +104,7 @@ export function WorkoutDiscardFeedbackModal({
             <Text accessibilityRole="header" style={styles.title}>
               Why didn’t you finish?
             </Text>
-            <Text style={styles.subtitle}>Quick tap — helps us improve FitFo.</Text>
+            <Text style={styles.subtitle}>Quick tap, helps us improve FitFo.</Text>
 
             <View style={styles.reasons}>
               {WORKOUT_DISCARD_REASONS.map((entry) => (

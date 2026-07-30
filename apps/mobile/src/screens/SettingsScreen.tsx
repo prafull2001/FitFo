@@ -802,7 +802,7 @@ export function SettingsScreen({
             })
             .catch(() => {
               setCoachingCancelNotice(
-                "Couldn't cancel — try again or email support@fitfo.app",
+                "Couldn't cancel, try again or email support@fitfo.app",
               );
             })
             .finally(() => {

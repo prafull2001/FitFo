@@ -252,7 +252,7 @@ export function LiveSessionsScreen({
         ) : (
           <>
             <Text style={s.sectionIntro}>
-              Watch past coaching calls you missed — newest first.
+              Watch past coaching calls you missed, newest first.
             </Text>
             {library.map((session) => (
               <SessionCard

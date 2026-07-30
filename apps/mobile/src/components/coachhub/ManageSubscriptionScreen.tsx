@@ -131,7 +131,7 @@ export function ManageSubscriptionScreen({
 
   const shareInvite = useCallback(async () => {
     if (!invite) return;
-    const message = `Join me in ${coachName}'s community on FitFo — use my link and I get 50% off next month. ${invite.link}`;
+    const message = `Join me in ${coachName}'s community on FitFo, use my link and I get 50% off next month. ${invite.link}`;
     try {
       await Share.share({ message, url: invite.link });
     } catch {
@@ -369,13 +369,13 @@ export function ManageSubscriptionScreen({
           <View style={s.note}>
             <Ionicons name="checkmark-circle-outline" size={18} color={c.textSecondary} />
             <Text style={s.noteText}>
-              You&apos;re staying on coaching — next month is {discountedPriceLabel} (50% off). After
+              You&apos;re staying on coaching, next month is {discountedPriceLabel} (50% off). After
               that, billing returns to {priceLabel}.
             </Text>
           </View>
         ) : step === "retention" ? (
           <View style={[shared.card, shared.cardMuted, s.confirmCard]}>
-            <Text style={s.confirmTitle}>Before you go — 50% off next month</Text>
+            <Text style={s.confirmTitle}>Before you go, 50% off next month</Text>
             <Text style={shared.cardBody}>
               Stay with {coachName} and pay {discountedPriceLabel} instead of {priceLabel}. One month
               only, applied automatically to your next invoice.
@@ -390,7 +390,7 @@ export function ManageSubscriptionScreen({
                 <ActivityIndicator color={theme.mode === "dark" ? "#1a1208" : "#fff"} />
               ) : (
                 <Text style={[shared.primaryBtnText, s.fullWidthBtnText]}>
-                  Stay — get {discountedPriceLabel}
+                  Stay, get {discountedPriceLabel}
                 </Text>
               )}
             </Pressable>
@@ -436,7 +436,7 @@ export function ManageSubscriptionScreen({
             <TextInput
               value={reason}
               onChangeText={setReason}
-              placeholder="Help your coach improve — tell them why"
+              placeholder="Help your coach improve, tell them why"
               placeholderTextColor={c.textMuted}
               multiline
               style={s.reasonInput}

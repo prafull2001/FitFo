@@ -35,7 +35,7 @@ export const CHALLENGE_PRESETS: ChallengeMetricPreset[] = [
   {
     key: "race_bench_pr",
     title: "First to a weight PR",
-    description: "Choose any exercise and target — first friend to log it wins.",
+    description: "Choose any exercise and target, first friend to log it wins.",
     logicMode: "competitive_race",
     metricType: "exercise_pr",
     targetExercises: ["Bench Press"],

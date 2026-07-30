@@ -225,7 +225,7 @@ export function CoachClientScreen({
       </View>
       {!isLinked ? (
         <Text style={styles.actionHint}>
-          Send an access code so they can link FitFo — then you can call them here.
+          Send an access code so they can link FitFo, then you can call them here.
         </Text>
       ) : null}
 

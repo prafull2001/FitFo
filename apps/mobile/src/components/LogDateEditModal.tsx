@@ -239,7 +239,7 @@ export function LogDateEditModal({
           <Text style={styles.lead}>
             {isDateOnly
               ? "Move this session to another day. Time of day stays the same."
-              : "Fix the date, start time, or end time — handy if you forgot to end a session and it logged a bogus duration."}
+              : "Fix the date, start time, or end time, handy if you forgot to end a session and it logged a bogus duration."}
           </Text>
 
           <MonthCalendarPicker

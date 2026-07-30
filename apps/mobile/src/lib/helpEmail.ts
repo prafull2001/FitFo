@@ -85,7 +85,7 @@ export function openCoachingCancelEmail(options: {
     : coaching.coachName;
 
   const subject = encodeURIComponent(
-    `Cancel coaching subscription — ${coaching.planLabel}`,
+    `Cancel coaching subscription, ${coaching.planLabel}`,
   );
 
   const subscriptionLines = [

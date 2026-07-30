@@ -281,7 +281,7 @@ export function DirectMessagesPanel({
       if (!accessToken) return;
       try {
         await reportDmMessage(accessToken, message.id, "other");
-        Alert.alert("Reported", "Thanks — we'll review it.");
+        Alert.alert("Reported", "Thanks, we'll review it.");
       } catch (cause: unknown) {
         const raw =
           cause instanceof Error && cause.message.trim()

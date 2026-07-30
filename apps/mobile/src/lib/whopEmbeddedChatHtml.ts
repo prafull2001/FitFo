@@ -21,7 +21,7 @@ export function emptyCopyForCoachRoom(roomType: string, roomName?: string): Whop
     case "general":
       return {
         title: "Kick things off",
-        description: "Start the thread — training talk, wins, and everyday chat live here.",
+        description: "Start the thread, training talk, wins, and everyday chat live here.",
       };
     case "community":
       return {
@@ -31,7 +31,7 @@ export function emptyCopyForCoachRoom(roomType: string, roomName?: string): Whop
     default:
       return {
         title: "Start the conversation",
-        description: "Drop a note, question, or win — your community sees it here.",
+        description: "Drop a note, question, or win, your community sees it here.",
       };
   }
 }

@@ -455,7 +455,7 @@ export function LiveStreamViewerScreen({
               </Text>
               {pipReady && !liveEnded ? (
                 <Text style={s.pipHint}>
-                  Leave FitFo — the live keeps playing in a floating window.
+                  Leave FitFo, the live keeps playing in a floating window.
                 </Text>
               ) : null}
             </View>
@@ -469,7 +469,7 @@ export function LiveStreamViewerScreen({
               onPress={openJoinNow}
               style={s.joinNowButton}
               accessibilityRole="button"
-              accessibilityLabel="Join now — buy community"
+              accessibilityLabel="Join now, buy community"
             >
               <Text style={s.joinNowButtonText}>Join now</Text>
             </Pressable>
@@ -526,7 +526,7 @@ export function LiveStreamViewerScreen({
             style={s.topJoinBtn}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Join now — buy community"
+            accessibilityLabel="Join now, buy community"
           >
             <Text style={s.topJoinText}>Join</Text>
           </Pressable>

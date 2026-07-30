@@ -311,7 +311,7 @@ export function buildRestBrowseClips(
         id: `${creator.id}-coming-soon`,
         creator,
         title: `${creator.name}'s workouts`,
-        subtitle: "Videos rolling in soon — follow on TikTok",
+        subtitle: "Videos rolling in soon, follow on TikTok",
         openUrl: restBrowseProfileUrl(creator),
         tikTokVideoId: null,
         videoUrl: null,

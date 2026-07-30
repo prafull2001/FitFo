@@ -158,7 +158,7 @@ function buildWeeklyCandidates(args: {
 
     const bodyParts: string[] = [];
     if (completedWorkouts.length <= 1) {
-      bodyParts.push("First workout in the books — momentum starts here");
+      bodyParts.push("First workout in the books, momentum starts here");
     } else if (workoutDelta > 0) {
       bodyParts.push(`+${workoutDelta} vs last week's ${lastWeek.workoutCount}`);
     } else if (workoutDelta === 0 && thisWeek.workoutCount > 1) {
@@ -202,7 +202,7 @@ function buildWeeklyCandidates(args: {
         longest > streakDays
           ? `Current run is ${streakDays} days · all-time best is ${longest}.`
           : streakDays === longest
-            ? `This is your longest streak on record — ${streakDays} days straight.`
+            ? `This is your longest streak on record, ${streakDays} days straight.`
             : `${streakDays} consecutive training days logged.`,
       priority: 70,
     });

@@ -201,7 +201,7 @@ export function LowTierHomeScreen({
         </View>
 
         {allDone ? (
-          <Text style={styles.allDone}>Day complete — go post it in the community.</Text>
+          <Text style={styles.allDone}>Day complete, go post it in the community.</Text>
         ) : null}
       </View>
 

@@ -181,7 +181,7 @@ export function NutritionMealDetailsSheet({
           <View style={styles.swapHintRow}>
             <Ionicons color={c.textMuted} name="swap-horizontal" size={14} />
             <Text style={styles.swapHint}>
-              Don&apos;t like this meal? Swap it for a different option — it&apos;ll stay changed on your plan.
+              Don&apos;t like this meal? Swap it for a different option, it&apos;ll stay changed on your plan.
             </Text>
           </View>
 

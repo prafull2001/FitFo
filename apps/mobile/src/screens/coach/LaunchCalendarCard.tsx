@@ -247,7 +247,7 @@ export function LaunchCalendarCard({
             />
           </View>
           {calendar.all_done ? (
-            <Text style={styles.doneMsg}>All posts checked off — ready for launch day.</Text>
+            <Text style={styles.doneMsg}>All posts checked off, ready for launch day.</Text>
           ) : calendar.next_due ? (
             <Text style={[styles.nextUp, { color: theme.colors.textSecondary }]}>
               Next:{" "}

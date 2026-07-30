@@ -95,7 +95,7 @@ export function InvitePeopleModal({
 
   const onShare = useCallback(async () => {
     const message = summary
-      ? `Train with me on Fitfo — use my code ${summary.code} and we both get a free month of Pro. ${summary.link}`
+      ? `Train with me on Fitfo, use my code ${summary.code} and we both get a free month of Pro. ${summary.link}`
       : "Train with me on Fitfo — the app that turns workout videos into real routines. https://fitfo.app";
     try {
       await Share.share(
