@@ -146,18 +146,14 @@ export const AUTO_REPLIES: string[] = [
 
 export const REVENUE_SIMULATOR_DEFAULTS = {
   clients: 42,
-  pricePerClientDollars: 149,
-  premiumMixPct: 30,
+  tier1PriceDollars: 149,
+  tier2PriceDollars: 249,
 } as const;
 
 export const REVENUE_SIMULATOR_LIMITS = {
   clients: { min: 1, max: 200, step: 1 },
-  price: { min: 20, max: 400, step: 5 },
-  premiumMix: { min: 0, max: 100, step: 5 },
+  tierPrice: { min: 20, max: 400, step: 5 },
 } as const;
 
 /** Illustrative only — actual FitFo platform fees vary by plan and are set at contract time. */
-export const ILLUSTRATIVE_PLATFORM_FEE_PCT = 15;
-
-/** Premium-tier clients are modeled as paying this multiple of the base price. */
-export const PREMIUM_PRICE_MULTIPLIER = 1.6;
+export const ILLUSTRATIVE_PLATFORM_FEE_PCT = 30;

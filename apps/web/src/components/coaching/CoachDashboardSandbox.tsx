@@ -33,7 +33,6 @@ import {
   ILLUSTRATIVE_PLATFORM_FEE_PCT,
   MESSAGE_THREADS,
   OVERVIEW_STATS,
-  PREMIUM_PRICE_MULTIPLIER,
   REVENUE_HISTORY,
   REVENUE_SIMULATOR_DEFAULTS,
   REVENUE_SIMULATOR_LIMITS,
@@ -303,41 +302,40 @@ function SimulatorRow({
 
 function RevenueSimulatorPanel() {
   const [clients, setClients] = useState<number>(REVENUE_SIMULATOR_DEFAULTS.clients);
-  const [price, setPrice] = useState<number>(REVENUE_SIMULATOR_DEFAULTS.pricePerClientDollars);
-  const [premiumMix, setPremiumMix] = useState<number>(REVENUE_SIMULATOR_DEFAULTS.premiumMixPct);
+  const [tier1Price, setTier1Price] = useState<number>(REVENUE_SIMULATOR_DEFAULTS.tier1PriceDollars);
+  const [tier2Price, setTier2Price] = useState<number>(REVENUE_SIMULATOR_DEFAULTS.tier2PriceDollars);
 
   const handleClientsChange = useCallback((raw: string) => {
     const { min, max } = REVENUE_SIMULATOR_LIMITS.clients;
     setClients(clampNumber(Number(raw), min, max));
   }, []);
 
-  const handlePriceChange = useCallback((raw: string) => {
-    const { min, max } = REVENUE_SIMULATOR_LIMITS.price;
-    setPrice(clampNumber(Number(raw), min, max));
+  const handleTier1PriceChange = useCallback((raw: string) => {
+    const { min, max } = REVENUE_SIMULATOR_LIMITS.tierPrice;
+    setTier1Price(clampNumber(Number(raw), min, max));
   }, []);
 
-  const handlePremiumMixChange = useCallback((raw: string) => {
-    const { min, max } = REVENUE_SIMULATOR_LIMITS.premiumMix;
-    setPremiumMix(clampNumber(Number(raw), min, max));
+  const handleTier2PriceChange = useCallback((raw: string) => {
+    const { min, max } = REVENUE_SIMULATOR_LIMITS.tierPrice;
+    setTier2Price(clampNumber(Number(raw), min, max));
   }, []);
 
   const projection = useMemo(() => {
-    const premiumClients = Math.round(clients * (premiumMix / 100));
-    const standardClients = Math.max(0, clients - premiumClients);
-    const premiumPriceDollars = price * PREMIUM_PRICE_MULTIPLIER;
-    const grossDollars = standardClients * price + premiumClients * premiumPriceDollars;
+    const tier1Clients = Math.floor(clients / 2);
+    const tier2Clients = clients - tier1Clients;
+    const grossDollars = tier1Clients * tier1Price + tier2Clients * tier2Price;
     const grossCents = Math.round(grossDollars * 100);
     const platformCutCents = Math.round(grossCents * (ILLUSTRATIVE_PLATFORM_FEE_PCT / 100));
     const takeHomeCents = grossCents - platformCutCents;
-    return { standardClients, premiumClients, grossCents, platformCutCents, takeHomeCents };
-  }, [clients, price, premiumMix]);
+    return { tier1Clients, tier2Clients, grossCents, platformCutCents, takeHomeCents };
+  }, [clients, tier1Price, tier2Price]);
 
   return (
     <div className="space-y-6">
       <p className="max-w-2xl text-sm text-text-secondary">
-        Drag the sliders to see how a coaching business could look on FitFo. This is a
-        simplified, illustrative model — your real pricing, plan mix, and FitFo&apos;s fee are
-        set when you apply.
+        Drag the sliders to see how a coaching business could look on FitFo with two plan
+        tiers. This is a simplified, illustrative model — your real pricing and FitFo&apos;s
+        fee are set when you apply.
       </p>
 
       <div className="grid gap-5 lg:grid-cols-2">
@@ -353,34 +351,34 @@ function RevenueSimulatorPanel() {
             onChange={handleClientsChange}
           />
           <SliderField
-            id="sandbox-sim-price"
-            label="Price per client / month"
-            display={formatMoney(price * 100)}
-            value={price}
-            min={REVENUE_SIMULATOR_LIMITS.price.min}
-            max={REVENUE_SIMULATOR_LIMITS.price.max}
-            step={REVENUE_SIMULATOR_LIMITS.price.step}
-            onChange={handlePriceChange}
+            id="sandbox-sim-tier1-price"
+            label="Tier 1 price / month"
+            display={formatMoney(tier1Price * 100)}
+            value={tier1Price}
+            min={REVENUE_SIMULATOR_LIMITS.tierPrice.min}
+            max={REVENUE_SIMULATOR_LIMITS.tierPrice.max}
+            step={REVENUE_SIMULATOR_LIMITS.tierPrice.step}
+            onChange={handleTier1PriceChange}
           />
           <SliderField
-            id="sandbox-sim-premium-mix"
-            label="% of clients on a Premium plan"
-            display={`${premiumMix}%`}
-            value={premiumMix}
-            min={REVENUE_SIMULATOR_LIMITS.premiumMix.min}
-            max={REVENUE_SIMULATOR_LIMITS.premiumMix.max}
-            step={REVENUE_SIMULATOR_LIMITS.premiumMix.step}
-            onChange={handlePremiumMixChange}
+            id="sandbox-sim-tier2-price"
+            label="Tier 2 price / month"
+            display={formatMoney(tier2Price * 100)}
+            value={tier2Price}
+            min={REVENUE_SIMULATOR_LIMITS.tierPrice.min}
+            max={REVENUE_SIMULATOR_LIMITS.tierPrice.max}
+            step={REVENUE_SIMULATOR_LIMITS.tierPrice.step}
+            onChange={handleTier2PriceChange}
           />
           <p className="text-[11px] text-text-muted">
-            Premium-plan clients are modeled at {PREMIUM_PRICE_MULTIPLIER}× the base price.
+            Clients are split evenly across the two tiers for this demo.
           </p>
         </div>
 
         <div className="space-y-3 rounded-2xl border border-border-soft bg-surface p-4 sm:p-6">
           <h3 className="text-sm font-semibold text-text-primary">Projected monthly numbers</h3>
-          <SimulatorRow label="Standard-plan clients" value={String(projection.standardClients)} muted />
-          <SimulatorRow label="Premium-plan clients" value={String(projection.premiumClients)} muted />
+          <SimulatorRow label="Tier 1 clients" value={String(projection.tier1Clients)} muted />
+          <SimulatorRow label="Tier 2 clients" value={String(projection.tier2Clients)} muted />
           <div className="my-1 h-px bg-border-soft" />
           <SimulatorRow label="Gross monthly revenue" value={formatMoney(projection.grossCents)} big />
           <SimulatorRow

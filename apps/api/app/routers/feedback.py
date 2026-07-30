@@ -26,6 +26,7 @@ from app.services.cancellation_feedback import (
     merge_submission_payload,
     normalize_reason_code,
 )
+from app.services.coach_application_email import send_coach_application_email
 from app.services.developer_application_compat import (
     is_missing_developer_application_column,
     join_legacy_metadata,
@@ -543,6 +544,19 @@ def _find_recent_coach_partner_application(email: str) -> Optional[dict[str, Any
     return rows[0] if rows else None
 
 
+def _notify_coach_application_email(
+    payload: dict[str, Any], row: dict[str, Any]
+) -> None:
+    application = {**payload, **row}
+    try:
+        send_coach_application_email(application=application)
+    except Exception:  # noqa: BLE001
+        _log.exception(
+            "Could not email coach application %s",
+            application.get("id") or application.get("email"),
+        )
+
+
 @router.post("/coach-partner-application")
 async def submit_coach_partner_application(
     body: CoachPartnerApplicationRequest, request: Request
@@ -593,6 +607,7 @@ async def submit_coach_partner_application(
         ) from exc
 
     row = (result.data or [{}])[0] if result.data else {}
+    _notify_coach_application_email(payload, row)
     return {"ok": True, "id": row.get("id")}
 
 
@@ -790,6 +805,7 @@ async def submit_coach_application(
             ) from fallback_exc
 
     row = (result.data or [{}])[0] if result.data else {}
+    _notify_coach_application_email(payload, row)
     return {"ok": True, "id": row.get("id")}
 
 
