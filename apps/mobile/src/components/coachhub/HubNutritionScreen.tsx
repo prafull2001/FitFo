@@ -805,7 +805,7 @@ export function HubNutritionScreen({
             </View>
             <View style={s.emptyBody}>
               <View style={s.emptyIcon}>
-                <Ionicons color={c.primary} name="restaurant-outline" size={22} />
+                <Ionicons color={c.primary} name="restaurant-outline" size={18} />
               </View>
               <Text style={s.emptyText}>Nothing logged yet</Text>
               <Text style={s.emptyHint}>Tap + to add your first meal</Text>
@@ -1372,12 +1372,12 @@ const createStyles = (mode: ThemeMode) => {
     macroRingValue: { fontFamily: F.semiBold, fontSize: 12, color: c.textSecondary },
     macroRingTarget: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
     todayLogCard: {
-      borderRadius: 16,
-      paddingHorizontal: 16,
-      paddingTop: 14,
-      paddingBottom: 18,
-      minHeight: 156,
-      gap: 14,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingTop: 12,
+      paddingBottom: 14,
+      minHeight: 120,
+      gap: 10,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
@@ -1390,21 +1390,20 @@ const createStyles = (mode: ThemeMode) => {
     },
     emptyTitle: {
       fontFamily: F.bold,
-      fontSize: 15,
+      fontSize: 14,
       color: c.textPrimary,
     },
     emptyBody: {
-      flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      gap: 6,
-      paddingVertical: 10,
-      paddingHorizontal: 10,
+      gap: 4,
+      paddingVertical: 6,
+      paddingHorizontal: 8,
     },
     emptyIcon: {
-      width: 42,
-      height: 42,
-      borderRadius: 21,
+      width: 34,
+      height: 34,
+      borderRadius: 17,
       alignItems: "center",
       justifyContent: "center",
       marginBottom: 2,
@@ -1412,14 +1411,14 @@ const createStyles = (mode: ThemeMode) => {
     },
     emptyText: {
       fontFamily: F.semiBold,
-      fontSize: 14,
+      fontSize: 13,
       color: c.textPrimary,
       textAlign: "center",
     },
     emptyHint: {
       fontFamily: F.medium,
-      fontSize: 12,
-      lineHeight: 16,
+      fontSize: 11,
+      lineHeight: 15,
       color: c.textMuted,
       textAlign: "center",
     },
