@@ -4455,6 +4455,8 @@ export interface ProgramExercise {
   sets?: string;
   reps?: string;
   notes?: string;
+  /** Coach-only warning attached to a generated exercise; never sent to clients. */
+  coach_review_warning?: string;
   /** Links to a row in the shared app exercise catalog (`/exercises`). */
   exercise_id?: string;
   /** Cached demo poster URL so clients can show a thumbnail without re-resolving. */

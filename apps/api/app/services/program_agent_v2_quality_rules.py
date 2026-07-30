@@ -339,13 +339,16 @@ def summarize_role_groups(
 
 
 def _active_pain_triggers(context: ProgramAgentV2Context) -> frozenset[str]:
+    """Movement-specific triggers that can support a hard safety finding."""
     out: set[str] = set()
     for values in (context.client.limitations.pain_triggers or {}).values():
         if not isinstance(values, (list, tuple)):
             continue
         for item in values:
             token = normalize_pain_trigger_token(item)
-            if token:
+            # "other" is a catch-all requiring review, not evidence that every
+            # catalog exercise carrying the same generic tag is unsafe.
+            if token and token != "other":
                 out.add(token)
     return frozenset(out)
 

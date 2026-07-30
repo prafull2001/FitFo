@@ -103,13 +103,19 @@ def normalize_pain_trigger_token(raw: object) -> str | None:
 
 
 def _flatten_pain_triggers(context: ProgramAgentV2Context) -> frozenset[str]:
+    """Return movement-specific triggers that justify a hard conflict.
+
+    ``other`` is an unresolved questionnaire response. It still requires coach
+    review, but it cannot prove that an exercise with the catalog's generic
+    ``other`` tag conflicts with the client's pain.
+    """
     out: set[str] = set()
     for values in (context.client.limitations.pain_triggers or {}).values():
         if not isinstance(values, (list, tuple)):
             continue
         for item in values:
             token = normalize_pain_trigger_token(item)
-            if token:
+            if token and token != "other":
                 out.add(token)
     return frozenset(out)
 

@@ -773,6 +773,42 @@ class ProgramAgentV2AssemblerTests(unittest.TestCase):
             )
         self.assertTrue(any("pain-trigger conflict" in i for i in ctx.exception.issues))
 
+    def test_generic_other_pain_trigger_assembles_with_slot_review_flags(self):
+        stack = _stack(
+            days=6,
+            session_minutes=60,
+            extra={
+                "current_split": "arnold",
+                "pain_flags": ["shoulder"],
+                "pain_triggers": {"shoulder": ["other"]},
+            },
+        )
+        decision = _decision_from_kind(None, stack[-1])
+
+        assembled = _assemble_from_stack(stack, decision)
+
+        self.assertTrue(assembled.proposal.requires_coach_review)
+        self.assertIn(
+            "pain: missing movement-trigger detail",
+            assembled.proposal.review_reasons,
+        )
+        self.assertTrue(
+            any(
+                reason.startswith("candidate_warning: ")
+                and "/saa_lateral_delt/" in reason
+                and "pain_region_overlap: shoulder" in reason
+                for reason in assembled.proposal.review_reasons
+            )
+        )
+        self.assertTrue(
+            any(
+                reason.startswith("candidate_warning: ")
+                and "/sab_lateral_delt/" in reason
+                and "pain_region_overlap: shoulder" in reason
+                for reason in assembled.proposal.review_reasons
+            )
+        )
+
     def test_lower_ranked_generates_assembly_warning(self):
         stack = _stack(days=1, session_minutes=60)
         decision = _decision_from_kind("lower_ranked_first_slot", stack[-1])
