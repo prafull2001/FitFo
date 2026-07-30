@@ -12,7 +12,6 @@ import {
   LineChart,
   UsersRound,
   Video,
-  X,
   type LucideIcon,
 } from "lucide-react";
 
@@ -31,6 +30,7 @@ import {
   goalLabel,
   nextAction,
 } from "./clientCells";
+import { ClientSummaryPanel } from "./ClientSummaryPanel";
 import { DASHBOARD } from "./dashboardTheme";
 import { clientHealth } from "./health";
 import type { DashboardView } from "./viewKeys";
@@ -380,32 +380,7 @@ function NextCallCard({
           Nothing scheduled.
         </p>
       )}
-      <div
-        className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-300 ${
-          isPanelOpen ? "opacity-100" : "pointer-events-none opacity-0"
-        }`}
-        onClick={() => setIsPanelOpen(false)}
-        aria-hidden="true"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Details panel"
-        className={`fixed inset-y-0 right-0 z-50 w-[30vw] border-l shadow-2xl transition-transform duration-300 ${
-          isPanelOpen ? "translate-x-0" : "translate-x-full"
-        }`}
-        style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
-      >
-        <button
-          type="button"
-          onClick={() => setIsPanelOpen(false)}
-          aria-label="Close panel"
-          className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border transition hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/70"
-          style={{ borderColor: DASHBOARD.borderStrong, background: DASHBOARD.elevated, color: DASHBOARD.text }}
-        >
-          <X size={15} />
-        </button>
-      </div>
+      <ClientSummaryPanel isOpen={isPanelOpen} onClose={() => setIsPanelOpen(false)} />
     </section>
   );
 }
