@@ -12,6 +12,7 @@ import {
   LineChart,
   UsersRound,
   Video,
+  X,
   type LucideIcon,
 } from "lucide-react";
 
@@ -308,9 +309,11 @@ function NextCallCard({
   call: UpcomingCall | null;
   onOpen: () => void;
 }) {
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
+
   return (
     <section
-      className="rounded-[20px] border p-4 sm:p-5"
+      className="relative rounded-[20px] border p-4 sm:p-5"
       style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
     >
       <div className="flex items-center justify-between gap-3">
@@ -330,29 +333,79 @@ function NextCallCard({
       </div>
 
       {call ? (
-        <div className="mt-4">
-          <p className="text-[14px] font-bold text-[#f5f5f4]">{call.title}</p>
-          <p className="mt-1.5 text-[12.5px] leading-relaxed" style={{ color: DASHBOARD.textSecondary }}>
-            {call.whenLabel}
-          </p>
-          {call.durationLabel ? (
-            <span
-              className="mt-3 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold"
-              style={{
-                borderColor: DASHBOARD.borderSubtle,
-                background: DASHBOARD.elevated,
-                color: DASHBOARD.textSecondary,
-              }}
+        <div className="mt-4 flex items-center justify-between">
+          <div>
+            <p className="text-[14px] font-bold text-[#f5f5f4]">
+              {call.title}
+            </p>
+
+            <p
+              className="mt-1.5 text-[12.5px] leading-relaxed"
+              style={{ color: DASHBOARD.textSecondary }}
             >
-              {call.durationLabel}
-            </span>
-          ) : null}
+              {call.whenLabel}
+            </p>
+
+            {call.durationLabel && (
+              <span
+                className="mt-3 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                style={{
+                  borderColor: DASHBOARD.borderSubtle,
+                  background: DASHBOARD.elevated,
+                  color: DASHBOARD.textSecondary,
+                }}
+              >
+                {call.durationLabel}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsPanelOpen(true)}
+            aria-label="See summary"
+            aria-expanded={isPanelOpen}
+            className="shrink-0 rounded-lg border px-3 py-2 text-[12px] font-extrabold transition hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/70"
+            style={{
+              borderColor: DASHBOARD.borderStrong,
+              background: DASHBOARD.elevated,
+              color: DASHBOARD.text,
+            }}
+          >
+            See Summary
+          </button>
         </div>
       ) : (
         <p className="mt-4 text-[13px]" style={{ color: DASHBOARD.textSecondary }}>
           Nothing scheduled.
         </p>
       )}
+      <div
+        className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-300 ${
+          isPanelOpen ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+        onClick={() => setIsPanelOpen(false)}
+        aria-hidden="true"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Details panel"
+        className={`fixed inset-y-0 right-0 z-50 w-[30vw] border-l shadow-2xl transition-transform duration-300 ${
+          isPanelOpen ? "translate-x-0" : "translate-x-full"
+        }`}
+        style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+      >
+        <button
+          type="button"
+          onClick={() => setIsPanelOpen(false)}
+          aria-label="Close panel"
+          className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border transition hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/70"
+          style={{ borderColor: DASHBOARD.borderStrong, background: DASHBOARD.elevated, color: DASHBOARD.text }}
+        >
+          <X size={15} />
+        </button>
+      </div>
     </section>
   );
 }
