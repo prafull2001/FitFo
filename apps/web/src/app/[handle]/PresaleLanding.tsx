@@ -271,10 +271,11 @@ export function PresaleLanding({
     trackLandingPageOpened(cardReserve ? "creator_presale" : "creator_presale", {
       handle,
       coach_id: coachId,
+      source: handle,
       card_reserve: cardReserve,
     });
     if (cardReserve) {
-      track("presale_reserve_viewed", { handle, coach_id: coachId });
+      track("presale_reserve_viewed", { handle, coach_id: coachId, source: handle });
     }
   }, [handle, coachId, cardReserve]);
 
@@ -284,7 +285,9 @@ export function PresaleLanding({
     track(cardReserve ? "presale_reserve_opened" : "presale_form_opened", {
       handle,
       coach_id: coachId,
+      source: handle,
     });
+    track("join_now_clicked", { handle, coach_id: coachId, source: handle, page: "creator_presale" });
   }, [handle, coachId, cardReserve]);
 
   // Lock body scroll + close on Escape while the modal is open.
@@ -387,14 +390,14 @@ export function PresaleLanding({
         handle,
         name: name.trim(),
         phone: e164,
-        source: "storefront",
+        source: handle,
         audience_quiz: audienceQuiz,
       });
       if (res.is_new !== false) {
         trackEmailPhoneCaptured({
           handle,
           coach_id: coachId,
-          source: "storefront",
+          source: handle,
           page: "creator_presale",
           has_phone: true,
           has_email: false,
@@ -1000,7 +1003,14 @@ function PresaleModal({
                 trackPresaleQuizCompleted({
                   handle,
                   coach_id: coachId,
-                  source: "storefront",
+                  source: handle,
+                  page: "creator_presale",
+                  ...answers,
+                });
+                track("apply_application_completed", {
+                  handle,
+                  coach_id: coachId,
+                  source: handle,
                   page: "creator_presale",
                   ...answers,
                 });

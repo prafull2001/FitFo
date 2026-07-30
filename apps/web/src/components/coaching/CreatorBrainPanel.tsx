@@ -1543,6 +1543,7 @@ function DataPhase({
   const [data, setData] = useState<CreatorBrainDataStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
 
@@ -1583,6 +1584,7 @@ function DataPhase({
 
   const runPass = async (dryRun: boolean) => {
     setBusy(true);
+    if (dryRun) setPreviewing(true);
     setError(null);
     try {
       const res = await runCreatorBrainDataPass({
@@ -1596,6 +1598,7 @@ function DataPhase({
       setError(e instanceof CoachingApiError ? e.message : "Couldn't run data pass.");
     } finally {
       setBusy(false);
+      setPreviewing(false);
     }
   };
 
@@ -1721,10 +1724,16 @@ function DataPhase({
           <button
             type="button"
             disabled={busy}
+            aria-busy={previewing}
             onClick={() => void runPass(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-border-soft px-3.5 py-2 text-[12px] font-semibold text-text-secondary transition hover:text-text-primary disabled:opacity-40"
+            className={`inline-flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold transition disabled:opacity-40 ${
+              previewing
+                ? "border-primary/40 bg-primary/10 text-primary"
+                : "border-border-soft text-text-secondary hover:text-text-primary"
+            }`}
           >
-            Preview next 5
+            {previewing ? <Loader2 className="animate-spin" size={14} /> : null}
+            {previewing ? "Loading preview…" : "Preview next 5"}
           </button>
           <button
             type="button"

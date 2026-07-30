@@ -37,6 +37,11 @@ _PRESALE_AUDIENCE_QUIZ: Dict[str, frozenset[str]] = {
 }
 
 
+# Free-text answers from the JN Coaching apply modal (name/phone/email are
+# stored on the lead row; these ride along in audience_quiz JSON).
+_JN_APPLY_FREEFORM = ("why", "struggle", "commitment", "tier")
+
+
 def _normalize_presale_audience_quiz(raw: Any) -> Optional[Dict[str, str]]:
     """Keep only known quiz keys/values from the presale tap-through."""
     if not raw or not isinstance(raw, dict):
@@ -46,6 +51,10 @@ def _normalize_presale_audience_quiz(raw: Any) -> Optional[Dict[str, str]]:
         val = raw.get(key)
         if isinstance(val, str) and val in allowed:
             out[key] = val
+    for key in _JN_APPLY_FREEFORM:
+        val = raw.get(key)
+        if isinstance(val, str) and val.strip():
+            out[key] = val.strip()[:2000]
     return out or None
 
 # Full vs. core column sets, matching the edge function's resilient select: a
@@ -1988,7 +1997,7 @@ def capture_presale_lead(
 
         rows = query_presale_leads_by_phone(
             cleaned_phone,
-            "id, phone, name, email, source",
+            "id, phone, name, email, source, apply_stage",
             coach_id=str(resolved_coach_id),
             limit=1,
         )
@@ -2000,14 +2009,24 @@ def capture_presale_lead(
             resolved_coach_id,
             exc_info=True,
         )
-        existing = _first_row(
-            supa.table("coaching_presale_leads")
-            .select("id, phone, name, email, source")
-            .eq("coach_id", resolved_coach_id)
-            .eq("phone", cleaned_phone)
-            .limit(1)
-            .execute()
-        )
+        try:
+            existing = _first_row(
+                supa.table("coaching_presale_leads")
+                .select("id, phone, name, email, source, apply_stage")
+                .eq("coach_id", resolved_coach_id)
+                .eq("phone", cleaned_phone)
+                .limit(1)
+                .execute()
+            )
+        except Exception:
+            existing = _first_row(
+                supa.table("coaching_presale_leads")
+                .select("id, phone, name, email, source")
+                .eq("coach_id", resolved_coach_id)
+                .eq("phone", cleaned_phone)
+                .limit(1)
+                .execute()
+            )
 
     if existing and existing.get("id"):
         patch: Dict[str, Any] = {}
@@ -2022,6 +2041,9 @@ def capture_presale_lead(
             patch["source"] = clean_source
         if quiz:
             patch["audience_quiz"] = quiz
+        merged_stage = _merge_apply_stage(existing.get("apply_stage"), "contact")
+        if merged_stage:
+            patch["apply_stage"] = merged_stage
         if patch:
             try:
                 supa.table("coaching_presale_leads").update(patch).eq(
@@ -2029,7 +2051,9 @@ def capture_presale_lead(
                 ).execute()
             except Exception:
                 # Phone canonicalize can collide with another row; keep identity update.
+                # apply_stage may be missing until migration 212 runs.
                 patch.pop("phone", None)
+                patch.pop("apply_stage", None)
                 if patch:
                     supa.table("coaching_presale_leads").update(patch).eq(
                         "id", existing["id"]
@@ -2047,6 +2071,7 @@ def capture_presale_lead(
         "phone": cleaned_phone,
         "email": clean_email,
         "source": clean_source,
+        "apply_stage": "contact",
     }
     if quiz:
         payload["audience_quiz"] = quiz
@@ -2058,24 +2083,35 @@ def capture_presale_lead(
             .data
             or []
         )
-    except Exception:
-        # Race: another request inserted the same phone — treat as existing.
-        raced = _first_row(
-            supa.table("coaching_presale_leads")
-            .select("id")
-            .eq("coach_id", resolved_coach_id)
-            .eq("phone", cleaned_phone)
-            .limit(1)
-            .execute()
-        )
-        if raced and raced.get("id"):
-            return {
-                "ok": True,
-                "coach_id": resolved_coach_id,
-                "is_new": False,
-                "lead_id": str(raced["id"]),
-            }
-        raise
+    except Exception as first_exc:
+        # apply_stage may be missing until migration 212; retry without it.
+        payload.pop("apply_stage", None)
+        try:
+            inserted = (
+                supa.table("coaching_presale_leads")
+                .upsert(payload, on_conflict="coach_id,phone")
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            # Race: another request inserted the same phone — treat as existing.
+            raced = _first_row(
+                supa.table("coaching_presale_leads")
+                .select("id")
+                .eq("coach_id", resolved_coach_id)
+                .eq("phone", cleaned_phone)
+                .limit(1)
+                .execute()
+            )
+            if raced and raced.get("id"):
+                return {
+                    "ok": True,
+                    "coach_id": resolved_coach_id,
+                    "is_new": False,
+                    "lead_id": str(raced["id"]),
+                }
+            raise first_exc
     lead_id = str(inserted[0]["id"]) if inserted and inserted[0].get("id") else None
     return {
         "ok": True,
@@ -2092,6 +2128,31 @@ TWOON1_PRESALE_MAX_SPOTS = TWOON1_PRESALE_INITIAL_SPOTS
 # 2:1 presale launch — trial subscription bills automatically on this date.
 TWOON1_PRESALE_LAUNCH_AT = "2026-07-01T00:00:00+00:00"
 _JACOB_NUNO_PRESALE_SOURCE = "jacob-and-nuno"
+
+# Forward-only apply funnel stages for soft JN applicants + creator waitlists.
+_APPLY_STAGE_RANK: Dict[str, int] = {
+    "basics": 10,
+    "quiz": 15,
+    "why": 20,
+    "struggle": 30,
+    "contact": 30,
+    "plan": 40,
+    "checkout": 50,
+    "paid": 60,
+}
+
+
+def _merge_apply_stage(current: Optional[str], incoming: Optional[str]) -> Optional[str]:
+    """Keep the furthest stage reached; never regress on resubmit."""
+    cur = (current or "").strip().lower() or None
+    nxt = (incoming or "").strip().lower() or None
+    if not nxt:
+        return cur
+    if nxt not in _APPLY_STAGE_RANK:
+        return cur or nxt
+    if not cur or cur not in _APPLY_STAGE_RANK:
+        return nxt
+    return nxt if _APPLY_STAGE_RANK[nxt] >= _APPLY_STAGE_RANK[cur] else cur
 
 
 def _2on1_presale_requires_card(source: Optional[str] = None) -> bool:
@@ -2228,6 +2289,249 @@ def capture_2on1_presale_lead(
     return {"ok": True, "is_new": is_new}
 
 
+def upsert_2on1_apply_progress(
+    *,
+    name: Optional[str] = None,
+    phone: str,
+    email: Optional[str] = None,
+    source: Optional[str] = None,
+    stage: str,
+    audience_quiz: Optional[Mapping[str, str]] = None,
+    tier: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Soft-capture JN apply progress before payment.
+
+    Unlike ``capture_2on1_presale_lead``, this is allowed for Jacob & Nuno so we
+    can see drop-off + quiz answers even when checkout is abandoned. Rows without
+    ``card_saved_at`` do not count toward public spots / Growth "card" cohorts.
+    """
+    cleaned_phone = _normalize_presale_phone(phone)
+    stage_key = (stage or "").strip().lower()
+    if stage_key not in _APPLY_STAGE_RANK:
+        raise ValueError("invalid_stage")
+
+    supa = get_coaching_supabase()
+    existing: Dict[str, Any] = {}
+    try:
+        existing = _first_row(
+            supa.table("coaching_2on1_presale_leads")
+            .select("id, name, email, source, apply_stage, audience_quiz, card_saved_at")
+            .eq("phone", cleaned_phone)
+            .limit(1)
+            .execute()
+        ) or {}
+    except Exception:
+        existing = _first_row(
+            supa.table("coaching_2on1_presale_leads")
+            .select("id, name, email, source, audience_quiz, card_saved_at")
+            .eq("phone", cleaned_phone)
+            .limit(1)
+            .execute()
+        ) or {}
+
+    merged_stage = _merge_apply_stage(existing.get("apply_stage"), stage_key)
+    # Never regress a paid lead back to an earlier apply stage.
+    if existing.get("card_saved_at") or existing.get("apply_stage") == "paid":
+        merged_stage = "paid"
+
+    quiz = _normalize_presale_audience_quiz(audience_quiz)
+    if quiz and isinstance(existing.get("audience_quiz"), dict):
+        merged_quiz = {**existing["audience_quiz"], **quiz}
+    else:
+        merged_quiz = quiz or (
+            existing.get("audience_quiz")
+            if isinstance(existing.get("audience_quiz"), dict)
+            else None
+        )
+
+    payload: Dict[str, Any] = {
+        "phone": cleaned_phone,
+        "name": (name or "").strip() or existing.get("name") or None,
+        "email": (email or "").strip().lower() or existing.get("email") or None,
+        "source": (source or "").strip()
+        or existing.get("source")
+        or _JACOB_NUNO_PRESALE_SOURCE,
+        "apply_stage": merged_stage,
+    }
+    if merged_quiz:
+        payload["audience_quiz"] = merged_quiz
+    if tier and merged_quiz is not None:
+        # Stash chosen tier alongside freeform answers for admin drop-off views.
+        payload["audience_quiz"] = {**merged_quiz, "tier": str(tier).strip().lower()}
+    elif tier:
+        payload["audience_quiz"] = {"tier": str(tier).strip().lower()}
+
+    try:
+        supa.table("coaching_2on1_presale_leads").upsert(
+            payload, on_conflict="phone"
+        ).execute()
+    except Exception:
+        # Migration 212 not applied yet — still try without apply_stage.
+        payload.pop("apply_stage", None)
+        try:
+            supa.table("coaching_2on1_presale_leads").upsert(
+                payload, on_conflict="phone"
+            ).execute()
+        except Exception:
+            _LOG.warning(
+                "2on1 apply progress upsert failed phone=%s stage=%s",
+                cleaned_phone,
+                stage_key,
+                exc_info=True,
+            )
+            raise
+    return {
+        "ok": True,
+        "is_new": not bool(existing.get("id")),
+        "apply_stage": merged_stage,
+    }
+
+
+def list_funnel_dropoffs(
+    *,
+    source: str,
+    days: int = 30,
+    limit: int = 75,
+) -> Dict[str, Any]:
+    """Applicants who started the funnel but have not paid / saved a card."""
+    days_int = max(1, min(int(days), 365))
+    limit_int = max(1, min(int(limit), 200))
+    safe_source = "".join(
+        ch for ch in str(source) if ch.isalnum() or ch in "-_"
+    )[:64] or _JACOB_NUNO_PRESALE_SOURCE
+    since = (
+        datetime.now(timezone.utc) - timedelta(days=days_int)
+    ).isoformat()
+
+    supa = get_coaching_supabase()
+    rows: List[Dict[str, Any]] = []
+
+    if safe_source == _JACOB_NUNO_PRESALE_SOURCE or safe_source.startswith("jacob"):
+        try:
+            res = (
+                supa.table("coaching_2on1_presale_leads")
+                .select(
+                    "id, name, email, phone, source, apply_stage, audience_quiz, "
+                    "card_saved_at, created_at"
+                )
+                .eq("source", safe_source)
+                .gte("created_at", since)
+                .order("created_at", desc=True)
+                .limit(limit_int * 2)
+                .execute()
+            )
+            raw = list(res.data or [])
+        except Exception:
+            # Fallback without apply_stage column.
+            res = (
+                supa.table("coaching_2on1_presale_leads")
+                .select(
+                    "id, name, email, phone, source, audience_quiz, "
+                    "card_saved_at, created_at"
+                )
+                .eq("source", safe_source)
+                .gte("created_at", since)
+                .order("created_at", desc=True)
+                .limit(limit_int * 2)
+                .execute()
+            )
+            raw = list(res.data or [])
+        for row in raw:
+            if row.get("card_saved_at"):
+                continue
+            rows.append(
+                {
+                    "id": row.get("id"),
+                    "name": row.get("name"),
+                    "email": row.get("email"),
+                    "phone": row.get("phone"),
+                    "source": row.get("source") or safe_source,
+                    "apply_stage": row.get("apply_stage") or "basics",
+                    "audience_quiz": row.get("audience_quiz"),
+                    "created_at": row.get("created_at"),
+                    "kind": "2on1",
+                }
+            )
+            if len(rows) >= limit_int:
+                break
+    else:
+        coach = _first_row(
+            supa.table("coaching_coaches")
+            .select("id, handle, name, brand_name")
+            .eq("handle", safe_source)
+            .limit(1)
+            .execute()
+        )
+        if not coach:
+            return {
+                "source": safe_source,
+                "days": days_int,
+                "rows": [],
+                "totals": {"dropped": 0},
+            }
+        try:
+            res = (
+                supa.table("coaching_presale_leads")
+                .select(
+                    "id, name, email, phone, source, apply_stage, audience_quiz, "
+                    "card_saved_at, created_at"
+                )
+                .eq("coach_id", coach["id"])
+                .gte("created_at", since)
+                .order("created_at", desc=True)
+                .limit(limit_int * 2)
+                .execute()
+            )
+            raw = list(res.data or [])
+        except Exception:
+            res = (
+                supa.table("coaching_presale_leads")
+                .select(
+                    "id, name, email, phone, source, audience_quiz, "
+                    "card_saved_at, created_at"
+                )
+                .eq("coach_id", coach["id"])
+                .gte("created_at", since)
+                .order("created_at", desc=True)
+                .limit(limit_int * 2)
+                .execute()
+            )
+            raw = list(res.data or [])
+        for row in raw:
+            if row.get("card_saved_at"):
+                continue
+            rows.append(
+                {
+                    "id": row.get("id"),
+                    "name": row.get("name"),
+                    "email": row.get("email"),
+                    "phone": row.get("phone"),
+                    "source": row.get("source") or safe_source,
+                    "apply_stage": row.get("apply_stage") or "contact",
+                    "audience_quiz": row.get("audience_quiz"),
+                    "created_at": row.get("created_at"),
+                    "kind": "creator",
+                    "coach_handle": coach.get("handle"),
+                    "coach_name": coach.get("brand_name") or coach.get("name"),
+                }
+            )
+            if len(rows) >= limit_int:
+                break
+
+    stage_counts: Dict[str, int] = {}
+    for row in rows:
+        key = str(row.get("apply_stage") or "unknown")
+        stage_counts[key] = stage_counts.get(key, 0) + 1
+
+    return {
+        "source": safe_source,
+        "days": days_int,
+        "rows": rows,
+        "totals": {"dropped": len(rows)},
+        "by_stage": stage_counts,
+    }
+
+
 # Public 2:1 presale pricing tiers. amount/interval must match what the
 # landing page displays: the Checkout Session below charges exactly this and
 # creates the subscription at this price.
@@ -2331,6 +2635,23 @@ def start_2on1_presale_checkout(
 
     cleaned_phone = _normalize_presale_phone(phone)
     slug = (source or "").strip() or "jacob-and-nuno"
+
+    # Soft-stamp apply progress so abandoned Stripe sessions still show up as
+    # checkout drop-offs with full quiz answers on the admin Funnel page.
+    try:
+        upsert_2on1_apply_progress(
+            name=name,
+            phone=cleaned_phone,
+            email=cleaned_email,
+            source=slug,
+            stage="checkout",
+            audience_quiz=audience_quiz,
+            tier=tier_key,
+        )
+    except Exception:
+        _LOG.debug(
+            "2on1 checkout soft-stamp skipped phone=%s", cleaned_phone, exc_info=True
+        )
 
     metadata: Dict[str, str] = {
         "2on1_launch": "true",
@@ -2596,6 +2917,7 @@ def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
             "email": email,
             "source": source,
             "card_saved_at": now,
+            "apply_stage": "paid",
         }
         # Commas renewals carry no session id — never NULL-overwrite the ref the
         # success page polls by.
@@ -2615,9 +2937,15 @@ def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
                     payload["audience_quiz"] = quiz
             except Exception:
                 pass
-        supa.table("coaching_2on1_presale_leads").upsert(
-            payload, on_conflict="phone"
-        ).execute()
+        try:
+            supa.table("coaching_2on1_presale_leads").upsert(
+                payload, on_conflict="phone"
+            ).execute()
+        except Exception:
+            payload.pop("apply_stage", None)
+            supa.table("coaching_2on1_presale_leads").upsert(
+                payload, on_conflict="phone"
+            ).execute()
     except Exception:
         _LOG.warning("2on1-launch: lead upsert failed phone=%s", phone, exc_info=True)
 

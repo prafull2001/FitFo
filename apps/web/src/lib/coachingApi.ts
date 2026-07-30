@@ -576,6 +576,22 @@ export async function join2on1Presale(input: {
   });
 }
 
+/** Soft-save JN apply progress (basics / why / struggle / plan) before payment. */
+export async function save2on1ApplyProgress(input: {
+  name?: string;
+  phone: string;
+  email?: string;
+  source?: string;
+  stage: "basics" | "why" | "struggle" | "plan" | "checkout";
+  tier?: "starter" | "coaching" | "bundle";
+  audience_quiz?: PresaleAudienceQuizAnswers;
+}): Promise<{ ok: boolean; apply_stage?: string }> {
+  return request<{ ok: boolean; apply_stage?: string }>("/2on1-presale/apply-progress", {
+    method: "POST",
+    body: input,
+  });
+}
+
 export type TwoOnOnePresaleStats = {
   count: number;
   max: number;
@@ -1543,6 +1559,8 @@ export function runCreatorBrainDataPass(options?: {
       limit: options?.limit,
       dry_run: options?.dryRun || undefined,
     },
+    // Dry-run still waits on Apify for the next feed window.
+    timeoutMs: options?.dryRun ? 90_000 : 30_000,
   });
 }
 

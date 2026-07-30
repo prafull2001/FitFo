@@ -31,7 +31,7 @@ export function EmbeddedCoachingCheckout({
   coachId?: string | null;
 }) {
   useEffect(() => {
-    trackCheckoutStarted({ handle, coach_id: coachId });
+    trackCheckoutStarted({ handle, coach_id: coachId, source: handle });
   }, [handle, coachId]);
 
   const [email, setEmail] = useState("");

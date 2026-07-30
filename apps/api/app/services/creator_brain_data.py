@@ -412,10 +412,26 @@ async def run_data_pass(
     if dry_run:
         target = max(1, min(limit or 5, 20))
 
-    fetch_n = min(_FETCH_WINDOW, max(start_index + target + 20, 40))
-    videos = await apify_tiktok_profile.fetch_profile_videos(
-        cleaned, results_per_page=fetch_n
-    )
+    # Preview only needs a thin window past the cursor — a full 120-item Apify
+    # pull routinely exceeds the dashboard request budget.
+    if dry_run:
+        fetch_n = min(30, max(start_index + target + 10, 15))
+        apify_timeout = float(os.environ.get("CREATOR_BRAIN_PREVIEW_TIMEOUT_SEC") or 75)
+    else:
+        fetch_n = min(_FETCH_WINDOW, max(start_index + target + 20, 40))
+        apify_timeout = None
+    try:
+        videos = await apify_tiktok_profile.fetch_profile_videos(
+            cleaned,
+            results_per_page=fetch_n,
+            timeout_sec=apify_timeout,
+        )
+    except Exception as exc:  # noqa: BLE001
+        if dry_run:
+            raise CreatorBrainDataError(
+                f"Couldn't preview the next videos ({exc}). Try again in a moment."
+            ) from exc
+        raise
     result.videos_found = len(videos)
     if not videos:
         result.note = "no_videos_found"
