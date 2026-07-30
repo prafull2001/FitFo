@@ -16,6 +16,12 @@ const nextConfig: NextConfig = {
         source: "/nirv",
         destination: "/nirv/index.html",
       },
+      // Jesse Wilson's coaching application page, same pattern as /nirv. The
+      // live /jesse storefront ([handle] route) is untouched.
+      {
+        source: "/jessewilson",
+        destination: "/jessewilson/index.html",
+      },
     ];
   },
   async redirects() {
