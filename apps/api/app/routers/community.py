@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     File,
     HTTPException,
@@ -21,7 +22,14 @@ from fastapi import (
 from pydantic import BaseModel, Field
 
 from app.routers.deps import require_profile_id
-from app.services import community, community_chat, member_locations, supabase_db
+from app.services import (
+    community,
+    community_chat,
+    community_notifications,
+    member_locations,
+    posthog_server,
+    supabase_db,
+)
 from app.services.schema_migrations import (
     is_missing_table_error,
     missing_table_http_detail,
@@ -265,15 +273,46 @@ async def upload_post_photo(
 def react(
     post_id: str,
     payload: ReactRequest,
+    background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        return community.toggle_reaction(profile_id, post_id, payload.kind)
+        result = community.toggle_reaction(profile_id, post_id, payload.kind)
     except community.PostNotFound as exc:
         raise HTTPException(status_code=404, detail="Post not found.") from exc
     except Exception as exc:  # noqa: BLE001
         _guard(exc)
         raise
+
+    # Push after the response is on the wire — same idiom as
+    # routers/direct_messages.py:send_message. The service already applied
+    # the self-notify guard (notify is False on un-react and self-react); we
+    # also gate on it here so the intent is obvious at the call site.
+    if result.get("notify"):
+        background_tasks.add_task(
+            community_notifications.notify_post_reaction,
+            result["post_author_id"],
+            actor_id=profile_id,
+            post_id=post_id,
+            kind=payload.kind,
+        )
+    if result.get("reacted"):
+        # Growth event fires on the ADD path only — un-reacting isn't engagement.
+        background_tasks.add_task(
+            posthog_server.capture,
+            "community_reaction_given",
+            distinct_id=profile_id,
+            properties={
+                "post_id": post_id,
+                "kind": payload.kind,
+                "is_own_post": str(result.get("post_author_id")) == str(profile_id),
+            },
+            insert_id=(
+                f"community_reaction_given:{profile_id}:{post_id}:"
+                f"{payload.kind}:{result.get('reaction_count')}"
+            ),
+        )
+    return result
 
 
 @router.get("/posts/{post_id}/comments")
@@ -295,10 +334,11 @@ def get_comments(
 def create_comment(
     post_id: str,
     payload: CreateCommentRequest,
+    background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        return community.create_comment(
+        result = community.create_comment(
             profile_id,
             post_id,
             body=payload.body,
@@ -315,6 +355,53 @@ def create_comment(
     except Exception as exc:  # noqa: BLE001
         _comment_guard(exc)
         raise
+
+    post_author_id = result.get("post_author_id")
+    parent_author_id = result.get("parent_author_id")
+    comment_id = result.get("comment_id")
+    preview = (result.get("comment") or {}).get("body") or payload.body
+    is_reply = parent_author_id is not None
+
+    # Push after the response is on the wire — same idiom as
+    # routers/direct_messages.py:send_message. A reply notifies the person
+    # actually replied to (the immediate parent, even for a reply-to-a-reply);
+    # the post's author is notified separately, unless they're the same
+    # person, so replying on your own post fires exactly one push.
+    if parent_author_id and str(parent_author_id) != str(profile_id):
+        background_tasks.add_task(
+            community_notifications.notify_comment_reply,
+            parent_author_id,
+            actor_id=profile_id,
+            post_id=post_id,
+            comment_id=comment_id,
+            preview=preview,
+        )
+    if (
+        post_author_id
+        and str(post_author_id) != str(profile_id)
+        and str(post_author_id) != str(parent_author_id)
+    ):
+        background_tasks.add_task(
+            community_notifications.notify_post_comment,
+            post_author_id,
+            actor_id=profile_id,
+            post_id=post_id,
+            comment_id=comment_id,
+            preview=preview,
+        )
+
+    background_tasks.add_task(
+        posthog_server.capture,
+        "community_comment_posted",
+        distinct_id=profile_id,
+        properties={
+            "post_id": post_id,
+            "is_own_post": str(post_author_id) == str(profile_id),
+            "is_reply": is_reply,
+        },
+        insert_id=f"community_comment_posted:{comment_id}",
+    )
+    return result
 
 
 @router.delete("/comments/{comment_id}")
@@ -338,15 +425,48 @@ def delete_comment(
 def react_to_comment(
     comment_id: str,
     payload: CommentReactRequest,
+    background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        return community.toggle_comment_reaction(profile_id, comment_id, payload.kind)
+        result = community.toggle_comment_reaction(profile_id, comment_id, payload.kind)
     except community.CommentNotFound as exc:
         raise HTTPException(status_code=404, detail="Comment not found.") from exc
     except Exception as exc:  # noqa: BLE001
         _comment_guard(exc)
         raise
+
+    # Push after the response is on the wire — same idiom as
+    # routers/direct_messages.py:send_message.
+    if result.get("notify"):
+        background_tasks.add_task(
+            community_notifications.notify_comment_reaction,
+            result["comment_author_id"],
+            actor_id=profile_id,
+            post_id=result.get("post_id"),
+            comment_id=comment_id,
+            kind=payload.kind,
+        )
+    if result.get("reacted"):
+        # Growth event fires on the ADD path only — un-reacting isn't engagement.
+        background_tasks.add_task(
+            posthog_server.capture,
+            "community_comment_reaction_given",
+            distinct_id=profile_id,
+            properties={
+                "post_id": result.get("post_id"),
+                "comment_id": comment_id,
+                "kind": payload.kind,
+                "is_own_comment": (
+                    str(result.get("comment_author_id")) == str(profile_id)
+                ),
+            },
+            insert_id=(
+                f"community_comment_reaction_given:{profile_id}:{comment_id}:"
+                f"{payload.kind}:{result.get('reaction_count')}"
+            ),
+        )
+    return result
 
 
 @router.get("/events")

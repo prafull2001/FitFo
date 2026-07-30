@@ -16,12 +16,24 @@ const JESSE_REST_BROWSE: CreatorWorkoutCatalog = {
   accent: "#5B8CFF",
   tagline: "Train with intent.",
   bio: "Jesse's training content is coming to FitFo soon.",
+  avatar: { uri: "https://www.fitfo.app/assets/team/jesse.jpg" },
   avatarUrl: "https://www.fitfo.app/assets/team/jesse.jpg",
   profileUrls: [
     "https://www.tiktok.com/@jesse_wilson7",
     "https://www.instagram.com/jesse_wilson7",
   ],
   workouts: [],
+};
+
+export type RestBrowseClip = {
+  id: string;
+  creator: CreatorWorkoutCatalog;
+  title: string;
+  subtitle: string;
+  openUrl: string | null;
+  tikTokVideoId: string | null;
+  thumbnailUrl: string | null;
+  comingSoon: boolean;
 };
 
 /** Jacob, Nuno, and Jesse — the launch roster users can browse during rest. */
@@ -53,6 +65,79 @@ export function getRestBrowseCreators(): CreatorWorkoutCatalog[] {
   ].filter((creator): creator is CreatorWorkoutCatalog => creator != null);
 }
 
+function normalizeHandle(handle: string | null | undefined): string {
+  return (handle ?? "").replace(/^@/, "").trim().toLowerCase();
+}
+
+function isRestBrowseCreator(creator: CreatorWorkoutCatalog): boolean {
+  const id = creator.id.toLowerCase();
+  const handle = normalizeHandle(creator.handle);
+  return (
+    id === "jacob" ||
+    id === "nuno" ||
+    id === "jesse" ||
+    handle.includes("jacob") ||
+    handle.includes("nuno") ||
+    handle.includes("jesse")
+  );
+}
+
+/**
+ * Prefer live catalog workouts (real TikTok source URLs + thumbnails) while
+ * keeping the stable Jacob → Nuno → Jesse rest roster order.
+ */
+export function mergeRestBrowseCreators(
+  liveCreators?: CreatorWorkoutCatalog[] | null,
+): CreatorWorkoutCatalog[] {
+  const base = getRestBrowseCreators();
+  if (!liveCreators?.length) {
+    return base;
+  }
+
+  const byHandle = new Map<string, CreatorWorkoutCatalog>();
+  const byId = new Map<string, CreatorWorkoutCatalog>();
+  for (const creator of liveCreators) {
+    if (!isRestBrowseCreator(creator)) {
+      continue;
+    }
+    byId.set(creator.id.toLowerCase(), creator);
+    const handle = normalizeHandle(creator.handle);
+    if (handle) {
+      byHandle.set(handle, creator);
+    }
+  }
+
+  return base.map((bundled) => {
+    const live =
+      byId.get(bundled.id.toLowerCase()) ??
+      byHandle.get(normalizeHandle(bundled.handle)) ??
+      null;
+    if (!live) {
+      return bundled;
+    }
+
+    const liveWorkouts = live.workouts.filter((workout) =>
+      Boolean(workout.sourceUrl?.trim() || workout.thumbnailUrl?.trim()),
+    );
+    return {
+      ...bundled,
+      ...live,
+      id: bundled.id,
+      name: bundled.name || live.name,
+      specialty: bundled.specialty || live.specialty,
+      handle: bundled.handle || live.handle,
+      accent: bundled.accent ?? live.accent,
+      tagline: bundled.tagline ?? live.tagline,
+      bio: bundled.bio ?? live.bio,
+      avatar: bundled.avatar ?? live.avatar,
+      avatarUrl: live.avatarUrl ?? bundled.avatarUrl,
+      profileUrls:
+        live.profileUrls?.length > 0 ? live.profileUrls : bundled.profileUrls,
+      workouts: liveWorkouts.length > 0 ? liveWorkouts : bundled.workouts,
+    };
+  });
+}
+
 export function restBrowseOpenUrl(entry: CreatorWorkoutCatalogEntry): string | null {
   const url = entry.sourceUrl?.trim();
   return url || null;
@@ -67,4 +152,84 @@ export function restBrowseProfileUrl(creator: CreatorWorkoutCatalog): string | n
   const handle = formatCreatorHandle(creator.handle ?? "");
   const clean = handle.replace(/^@/, "");
   return clean ? `https://www.tiktok.com/@${clean}` : null;
+}
+
+/** Extract a TikTok post id from a canonical `/@user/video/<id>` URL. */
+export function extractTikTokVideoId(url: string | null | undefined): string | null {
+  const raw = url?.trim();
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    if (!(host === "tiktok.com" || host.endsWith(".tiktok.com"))) {
+      return null;
+    }
+    const match = parsed.pathname.match(/\/video\/(\d+)/i);
+    return match?.[1] ?? null;
+  } catch {
+    const match = raw.match(/tiktok\.com\/@[^/]+\/video\/(\d+)/i);
+    return match?.[1] ?? null;
+  }
+}
+
+export function tikTokPlayerEmbedUrl(videoId: string, autoplay: boolean): string {
+  const params = new URLSearchParams({
+    autoplay: autoplay ? "1" : "0",
+    loop: "1",
+    music_info: "0",
+    description: "0",
+    controls: "0",
+    progress_bar: "1",
+    play_button: "1",
+    volume_control: "0",
+    fullscreen_button: "0",
+    timestamp: "0",
+    rel: "0",
+    native_context_menu: "0",
+    closed_caption: "0",
+  });
+  return `https://www.tiktok.com/player/v1/${encodeURIComponent(videoId)}?${params.toString()}`;
+}
+
+export function buildRestBrowseClips(
+  creators: CreatorWorkoutCatalog[],
+): RestBrowseClip[] {
+  const clips: RestBrowseClip[] = [];
+
+  for (const creator of creators) {
+    if (creator.workouts.length === 0) {
+      clips.push({
+        id: `${creator.id}-coming-soon`,
+        creator,
+        title: `${creator.name}'s workouts`,
+        subtitle: "Videos rolling in soon — follow on TikTok",
+        openUrl: restBrowseProfileUrl(creator),
+        tikTokVideoId: null,
+        thumbnailUrl: creator.avatarUrl?.trim() || null,
+        comingSoon: true,
+      });
+      continue;
+    }
+
+    for (const workout of creator.workouts) {
+      const openUrl =
+        restBrowseOpenUrl(workout) ?? restBrowseProfileUrl(creator);
+      clips.push({
+        id: `${creator.id}:${workout.id}`,
+        creator,
+        title: workout.title,
+        subtitle:
+          workout.description?.trim() ||
+          `${creator.name} · TikTok workout`,
+        openUrl,
+        tikTokVideoId: extractTikTokVideoId(workout.sourceUrl),
+        thumbnailUrl: workout.thumbnailUrl?.trim() || null,
+        comingSoon: false,
+      });
+    }
+  }
+
+  return clips;
 }

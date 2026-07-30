@@ -1,4 +1,7 @@
+from datetime import date
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from pydantic import BaseModel
 
 from app.routers.deps import require_profile_id
 from app.schemas.workout_persistence import (
@@ -17,10 +20,52 @@ from app.services import (
     lift_weight_limits,
     posthog_server,
     rest_day_streak,
+    streak_freeze,
     supabase_db,
+)
+from app.services.schema_migrations import (
+    is_missing_table_error,
+    missing_table_http_detail,
 )
 
 router = APIRouter(prefix="/completed-workouts", tags=["completed-workouts"])
+
+_STREAK_FREEZE_MIGRATION_FILE = "211_streak_freeze.sql"
+
+
+def _streak_freeze_guard(exc: Exception) -> None:
+    """Re-raise DB 'table missing' as a clean 503 with the migration hint."""
+    if is_missing_table_error(exc, "profile_streak_freezes"):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=missing_table_http_detail(
+                "profile_streak_freezes", _STREAK_FREEZE_MIGRATION_FILE
+            ),
+        ) from exc
+
+
+class StreakFreezesResponse(BaseModel):
+    balance: int
+    max_balance: int
+    freezes: list[dict]
+    freezable_days: list[str]
+
+
+class StreakFreezeConsumeRequest(BaseModel):
+    local_date: str | None = None
+
+
+# Maps streak_freeze.StreakFreezeError codes to HTTP status. Mirrors the
+# error-mapping style of /rest-day below: 400 for a bad/out-of-range date,
+# 409 for a day that is already spoken for, 402 for "you have none to spend".
+_STREAK_FREEZE_STATUS_BY_CODE = {
+    "not_a_past_day": status.HTTP_400_BAD_REQUEST,
+    "too_old": status.HTTP_400_BAD_REQUEST,
+    "real_workout_exists": status.HTTP_409_CONFLICT,
+    "already_covered": status.HTTP_409_CONFLICT,
+    "no_freezes": status.HTTP_402_PAYMENT_REQUIRED,
+    "workout_insert_failed": status.HTTP_500_INTERNAL_SERVER_ERROR,
+}
 
 
 @router.get("", response_model=list[CompletedWorkoutResponse])
@@ -78,6 +123,60 @@ def create_rest_day_workout(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to log rest day: {exc}"
+        ) from exc
+
+
+@router.get("/streak-freezes", response_model=StreakFreezesResponse)
+def get_streak_freezes(
+    profile_id: str = Depends(require_profile_id),
+) -> StreakFreezesResponse:
+    try:
+        balance = streak_freeze.get_balance(profile_id)
+        freezes = streak_freeze.list_freezes(profile_id)
+        freezable = streak_freeze.freezable_days(profile_id)
+        return StreakFreezesResponse(
+            balance=balance,
+            max_balance=streak_freeze.MAX_BALANCE,
+            freezes=freezes,
+            freezable_days=[day.isoformat() for day in freezable],
+        )
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _streak_freeze_guard(exc)
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load streak freezes: {exc}"
+        ) from exc
+
+
+@router.post("/streak-freezes/consume", response_model=CompletedWorkoutResponse)
+def consume_streak_freeze(
+    body: StreakFreezeConsumeRequest | None = None,
+    profile_id: str = Depends(require_profile_id),
+) -> CompletedWorkoutResponse:
+    raw_date = (body.local_date if body else None) or None
+    target_date: date | None = None
+    if raw_date:
+        try:
+            target_date = date.fromisoformat(raw_date)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail="local_date must be an ISO date (YYYY-MM-DD)."
+            ) from exc
+    try:
+        row = streak_freeze.consume_freeze(profile_id, local_date=target_date)
+        return CompletedWorkoutResponse(**row)
+    except streak_freeze.StreakFreezeError as exc:
+        status_code = _STREAK_FREEZE_STATUS_BY_CODE.get(
+            exc.code, status.HTTP_400_BAD_REQUEST
+        )
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _streak_freeze_guard(exc)
+        raise HTTPException(
+            status_code=500, detail=f"Failed to consume streak freeze: {exc}"
         ) from exc
 
 

@@ -18,9 +18,11 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     UploadFile,
     status,
 )
+from fastapi.responses import JSONResponse
 
 from app.routers.deps import require_profile_id
 from app.schemas.challenges import (
@@ -204,12 +206,32 @@ def _require_participant(challenge_id: str, profile_id: str) -> Dict[str, Any]:
     return participant
 
 
+def _load_public_challenges_response(
+    profile_id: str, *, limit: int = 40
+) -> Dict[str, Any]:
+    try:
+        return public_challenges.list_public_challenges(profile_id, limit=limit)
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _public_guard(exc)
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load challenges: {exc}"
+        ) from exc
+
+
 # --- endpoints -------------------------------------------------------------
 
 @router.get("", response_model=ChallengeListResponse)
 def list_challenges(
     profile_id: str = Depends(require_profile_id),
-) -> ChallengeListResponse:
+    browse: Optional[str] = Query(
+        None,
+        description='Set to "public" for the open-challenge shelf (shadow-safe fallback).',
+    ),
+) -> Any:
+    if browse == "public":
+        return JSONResponse(content=_load_public_challenges_response(profile_id))
     try:
         challenge_engine.recompute_user_challenges(profile_id)
         rows = supabase_db.list_challenges_for_user(profile_id)
@@ -347,8 +369,14 @@ def create_challenge(
 
 # --- open public challenges ------------------------------------------------
 #
-# Registered before the `/{challenge_id}` routes below so the literal "public"
-# segment wins the match instead of being read as a challenge id.
+# Registered before the `/{challenge_id}` routes below so literal path segments
+# win the match instead of being read as a challenge id.
+#
+# IMPORTANT: `GET /challenges/public` is ambiguous on deployments where
+# `GET /{challenge_id}` was registered first — FastAPI treats "public" as the
+# id and Postgres throws `invalid input syntax for type uuid: "public"`. The
+# canonical browse path is therefore `/browse/public` (two segments, never
+# shadowed). `/public` remains as a backward-compatible alias.
 #
 # Joining a public challenge is deliberately NOT metered against the freemium
 # join cap (freemium_limits.FREE_CHALLENGE_JOINS). That cap exists to bound
@@ -356,21 +384,22 @@ def create_challenge(
 # gating them would throttle the thing that brings people in.
 
 
-@router.get("/public")
-def list_public_challenges(
+@router.get("/browse/public")
+def browse_public_challenges(
     profile_id: str = Depends(require_profile_id),
     limit: int = 40,
 ) -> Dict[str, Any]:
-    """The browsable shelf of open challenges anyone can join."""
-    try:
-        return public_challenges.list_public_challenges(profile_id, limit=limit)
-    except supabase_db.SupabaseNotConfiguredError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:
-        _public_guard(exc)
-        raise HTTPException(
-            status_code=500, detail=f"Failed to load challenges: {exc}"
-        ) from exc
+    """Canonical shelf URL — safe even when `/{challenge_id}` shadowed `/public`."""
+    return _load_public_challenges_response(profile_id, limit=limit)
+
+
+@router.get("/public")
+def list_public_challenges_route(
+    profile_id: str = Depends(require_profile_id),
+    limit: int = 40,
+) -> Dict[str, Any]:
+    """Backward-compatible alias for `/browse/public`."""
+    return _load_public_challenges_response(profile_id, limit=limit)
 
 
 @router.get("/public/{challenge_id}")
@@ -464,6 +493,11 @@ def get_challenge_detail(
 ) -> ChallengeDetailResponse:
     try:
         challenge_id = challenge_id.strip()
+        if challenge_id in {"public", "browse"}:
+            raise HTTPException(
+                status_code=404,
+                detail="Use GET /challenges/browse/public for the open-challenge shelf.",
+            )
         _require_participant(challenge_id, profile_id)
         challenge = supabase_db.get_challenge(challenge_id)
         if challenge is None:

@@ -16,6 +16,12 @@ const UNREAD_CHANNELS: ChannelKey[] = ["wins"];
 /** First-open fallback window when the user has never opened community. */
 const FIRST_OPEN_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 
+/**
+ * Three reactions, deliberately: hype, respect, encouragement. Small enough to
+ * render inline on a card with no picker, and distinct enough that each count
+ * actually means something. Must match the check constraint in
+ * sql/210_viral_social_feed.sql and _REACTION_KINDS in services/community.py.
+ */
 export type ReactionKind = "fire" | "flex" | "clap";
 export type CommunityRole = "member" | "creator" | "coach" | "staff" | "moderator";
 export type ChannelKey =
@@ -369,16 +375,108 @@ export async function getCommunityMe(
   return req<CommunityMe>("/community/me", accessToken);
 }
 
-export async function getCommunityFeed(
+/** Coerce API rows into the shape feed cards expect. */
+function normalizeCommunityPost(post: CommunityPost): CommunityPost {
+  // Derived from REACTION_ORDER rather than a hardcoded key list so changing
+  // the palette in one place can't leave a stale zero-fill behind. The cast is
+  // needed because a live API row may omit kinds the type declares as present
+  // (older rows, or a server mid-deploy).
+  const incoming = (post.reaction_counts ?? {}) as Partial<
+    Record<ReactionKind, number>
+  >;
+  const reaction_counts = REACTION_ORDER.reduce(
+    (acc, kind) => {
+      acc[kind] = incoming[kind] ?? 0;
+      return acc;
+    },
+    {} as Record<ReactionKind, number>,
+  );
+  // Drop any kind the server still sends that this build no longer renders.
+  const my_reactions = (post.my_reactions ?? []).filter(
+    (kind): kind is ReactionKind =>
+      (REACTION_ORDER as string[]).includes(kind),
+  );
+  return {
+    ...post,
+    media_urls: post.media_urls ?? [],
+    reaction_counts,
+    reaction_count:
+      post.reaction_count ?? totalReactionCount(reaction_counts),
+    my_reactions,
+    comment_count: post.comment_count ?? 0,
+  };
+}
+
+async function fetchCommunityFeedPage(
   accessToken: string | null,
   channel: ChannelKey,
-  limit = 40,
+  limit: number,
 ): Promise<CommunityPost[]> {
   const data = await req<{ posts: CommunityPost[] }>(
     `/community/feed?channel=${channel}&limit=${limit}`,
     accessToken,
   );
-  return data.posts ?? [];
+  return (data.posts ?? []).map(normalizeCommunityPost);
+}
+
+function mergeHomeFeedPages(
+  general: CommunityPost[],
+  wins: CommunityPost[],
+  limit: number,
+): CommunityPost[] {
+  const merged = [...general, ...wins].sort(
+    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
+  const seen = new Set<string>();
+  const unique: CommunityPost[] = [];
+  for (const post of merged) {
+    if (seen.has(post.id)) {
+      continue;
+    }
+    seen.add(post.id);
+    unique.push(post);
+    if (unique.length >= limit) {
+      break;
+    }
+  }
+  return dedupeWinsFeedPosts(unique);
+}
+
+export async function getCommunityFeed(
+  accessToken: string | null,
+  channel: ChannelKey,
+  limit = 40,
+): Promise<CommunityPost[]> {
+  if (channel !== "home") {
+    return fetchCommunityFeedPage(accessToken, channel, limit);
+  }
+
+  try {
+    return await fetchCommunityFeedPage(accessToken, "home", limit);
+  } catch (err) {
+    // Older API builds don't know channel=home (404) or may 503 while 210 is
+    // rolling out. Blend general + wins client-side instead of dead-ending the
+    // whole Feed tab.
+    const canFallback =
+      err instanceof CommunityApiError &&
+      (err.status === 404 || err.status === 422 || err.status === 503);
+    if (!canFallback) {
+      throw err;
+    }
+    const half = Math.max(1, Math.ceil(limit / 2));
+    const [general, wins] = await Promise.all([
+      fetchCommunityFeedPage(accessToken, "general", half).catch(
+        () => [] as CommunityPost[],
+      ),
+      fetchCommunityFeedPage(accessToken, "wins", half).catch(
+        () => [] as CommunityPost[],
+      ),
+    ]);
+    if (general.length === 0 && wins.length === 0) {
+      throw err;
+    }
+    return mergeHomeFeedPages(general, wins, limit);
+  }
 }
 
 export async function getCommunityEvents(

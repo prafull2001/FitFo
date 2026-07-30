@@ -14,10 +14,29 @@ const nextConfig: NextConfig = {
         destination: "/coaching/jacob-and-nuno",
         permanent: true,
       },
+      // The coach application form moved to /coaching/applications. This lives
+      // here rather than in a page calling permanentRedirect() so the old,
+      // indexed URL answers with a real HTTP 308 — a statically prerendered
+      // redirect page only manages a 200 plus a <meta http-equiv="refresh">.
+      {
+        source: "/coaching/apply",
+        destination: "/coaching/applications",
+        permanent: true,
+      },
       {
         source: "/live/jacob-nuno",
         destination: "/live/jacob-and-nuno",
         permanent: false,
+      },
+      {
+        source: "/jacob",
+        destination: "/jacoboestreichercoaching",
+        permanent: true,
+      },
+      {
+        source: "/nuno",
+        destination: "/nunoliftz",
+        permanent: true,
       },
     ];
   },

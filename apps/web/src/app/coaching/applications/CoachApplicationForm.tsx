@@ -5,21 +5,29 @@ import { useMemo, useState, type ReactNode } from "react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-const COMMUNITY_SIZE_OPTIONS = [
-  "Under 1K",
-  "1K–10K",
-  "10K–50K",
-  "50K–250K",
-  "250K+",
+const COMBINED_FOLLOWING_OPTIONS = [
+  "Under 5K",
+  "5K–25K",
+  "25K–100K",
+  "100K–500K",
+  "500K–2M",
+  "2M+",
 ] as const;
 
-const MONETIZATION_OPTIONS = [
-  "Not monetizing yet",
-  "Coaching / 1:1",
-  "Programs / PDFs",
-  "Membership / community",
-  "Brand deals only",
-  "Other",
+const INTEREST_LEVEL_OPTIONS = [
+  "Ready to launch now",
+  "Very interested",
+  "Interested — still exploring",
+  "Just curious",
+] as const;
+
+const MONTHLY_ESTIMATE_OPTIONS = [
+  "Under 10",
+  "10–50",
+  "50–150",
+  "150–500",
+  "500–1,500",
+  "1,500+",
 ] as const;
 
 const inputClass =
@@ -27,19 +35,17 @@ const inputClass =
 
 const textareaClass = `${inputClass} min-h-[120px] resize-y leading-relaxed`;
 
-export function CoachPartnerForm() {
+export function CoachApplicationForm() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [instagram, setInstagram] = useState("");
-  const [tiktok, setTiktok] = useState("");
-  const [youtube, setYoutube] = useState("");
-  const [websiteUrl, setWebsiteUrl] = useState("");
-  const [niche, setNiche] = useState("");
-  const [communitySize, setCommunitySize] = useState("");
-  const [currentMonetization, setCurrentMonetization] = useState("");
-  const [whyFitfo, setWhyFitfo] = useState("");
-  const [communityPlan, setCommunityPlan] = useState("");
+  const [handle, setHandle] = useState("");
+  const [otherHandles, setOtherHandles] = useState("");
+  const [combinedFollowing, setCombinedFollowing] = useState("");
+  const [interestLevel, setInterestLevel] = useState("");
+  const [monthlyEstimate, setMonthlyEstimate] = useState("");
+  const [plansOffered, setPlansOffered] = useState("");
+  const [uniqueValue, setUniqueValue] = useState("");
   const [anythingElse, setAnythingElse] = useState("");
   const [agreeTerms, setAgreeTerms] = useState(false);
 
@@ -51,21 +57,23 @@ export function CoachPartnerForm() {
     () =>
       fullName.trim().length > 0 &&
       /\S+@\S+\.\S+/.test(email.trim()) &&
-      instagram.trim().length >= 2 &&
-      niche.trim().length >= 2 &&
-      communitySize.length > 0 &&
-      whyFitfo.trim().length >= 20 &&
-      communityPlan.trim().length >= 20 &&
+      handle.trim().length >= 2 &&
+      combinedFollowing.length > 0 &&
+      interestLevel.length > 0 &&
+      monthlyEstimate.length > 0 &&
+      plansOffered.trim().length >= 20 &&
+      uniqueValue.trim().length >= 20 &&
       agreeTerms,
     [
       agreeTerms,
-      communityPlan,
-      communitySize,
+      combinedFollowing,
       email,
       fullName,
-      instagram,
-      niche,
-      whyFitfo,
+      handle,
+      interestLevel,
+      monthlyEstimate,
+      plansOffered,
+      uniqueValue,
     ],
   );
 
@@ -75,22 +83,20 @@ export function CoachPartnerForm() {
     setError(null);
 
     try {
-      const res = await fetch(`${API_BASE}/feedback/coach-partner-application`, {
+      const res = await fetch(`${API_BASE}/feedback/coach-application`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           full_name: fullName.trim(),
           email: email.trim(),
           phone: phone.trim() || undefined,
-          instagram: instagram.trim(),
-          tiktok: tiktok.trim() || undefined,
-          youtube: youtube.trim() || undefined,
-          website_url: websiteUrl.trim() || undefined,
-          niche: niche.trim(),
-          community_size: communitySize,
-          current_monetization: currentMonetization || undefined,
-          why_fitfo: whyFitfo.trim(),
-          community_plan: communityPlan.trim(),
+          handle: handle.trim(),
+          other_handles: otherHandles.trim() || undefined,
+          combined_following: combinedFollowing,
+          interest_level: interestLevel,
+          monthly_estimate: monthlyEstimate,
+          plans_offered: plansOffered.trim(),
+          unique_value: uniqueValue.trim(),
           anything_else: anythingElse.trim() || undefined,
           agree_terms: agreeTerms,
         }),
@@ -99,7 +105,10 @@ export function CoachPartnerForm() {
         const body = await res.text().catch(() => "");
         let message = `Something went wrong (HTTP ${res.status}).`;
         try {
-          message = JSON.parse(body).detail || message;
+          // FastAPI validation errors put an array in `detail`; only trust it
+          // when it's a plain string, otherwise we'd render "[object Object]".
+          const detail: unknown = JSON.parse(body).detail;
+          if (typeof detail === "string" && detail.trim()) message = detail;
         } catch {
           /* keep default */
         }
@@ -123,9 +132,9 @@ export function CoachPartnerForm() {
           Application received.
         </h2>
         <p className="mt-3 text-[14px] leading-relaxed text-[var(--text-secondary)]">
-          Thanks for applying to bring your community to FitFo. We read every
-          submission — if you&apos;re a fit, someone from our team will reach out
-          by email within a few business days.
+          Thanks for applying to coach on FitFo. Our team reviews every
+          application by hand — if it&apos;s a fit, we&apos;ll reply by email
+          with next steps.
         </p>
         <p className="mt-4 text-sm text-[var(--text-muted)]">— FitFo</p>
       </div>
@@ -135,10 +144,9 @@ export function CoachPartnerForm() {
   return (
     <div className="space-y-8">
       <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-muted)] px-4 py-3 text-sm text-[var(--text-secondary)]">
-        FitFo gives fitness creators the app, programs, payments, and operations
-        layer — you bring the community. Tell us about your audience and how
-        you&apos;d launch on FitFo. The more detail you share, the faster we can
-        review your application.
+        Tell us who you are, where your audience lives, and what you&apos;d
+        offer as a coach on FitFo. The more detail you share, the faster we
+        can review your application.
       </div>
 
       <Section title="Contact" required description="How we reach you if you're approved.">
@@ -176,84 +184,47 @@ export function CoachPartnerForm() {
       </Section>
 
       <Section
-        title="Your brand"
+        title="Your audience"
         required
-        description="Where your community lives today. Instagram is required — it's how we verify creators."
+        description="Where your community lives today."
       >
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Instagram" required hint="@handle or profile URL">
+          <Field label="What's your handle?" required hint="@handle on your main platform">
             <input
               className={inputClass}
-              value={instagram}
-              onChange={(e) => setInstagram(e.target.value)}
+              value={handle}
+              onChange={(e) => setHandle(e.target.value)}
               placeholder="@yourhandle"
               maxLength={200}
             />
           </Field>
-          <Field label="TikTok">
+          <Field
+            label="Other handles"
+            hint="TikTok, YouTube, X — anywhere else your audience lives"
+          >
             <input
               className={inputClass}
-              value={tiktok}
-              onChange={(e) => setTiktok(e.target.value)}
-              placeholder="@handle or profile URL"
-              maxLength={200}
-            />
-          </Field>
-          <Field label="YouTube">
-            <input
-              className={inputClass}
-              value={youtube}
-              onChange={(e) => setYoutube(e.target.value)}
-              placeholder="Channel URL"
+              value={otherHandles}
+              onChange={(e) => setOtherHandles(e.target.value)}
+              placeholder="@handle (TikTok), @handle (YouTube)..."
               maxLength={500}
             />
           </Field>
-          <Field label="Website">
-            <input
-              className={inputClass}
-              value={websiteUrl}
-              onChange={(e) => setWebsiteUrl(e.target.value)}
-              placeholder="https://..."
-              maxLength={1000}
-            />
-          </Field>
         </div>
-      </Section>
-
-      <Section title="Your community" required description="Help us understand your audience.">
-        <Field label="Niche / focus" required hint="e.g. powerlifting for women, hybrid athlete, bodybuilding prep">
-          <input
-            className={inputClass}
-            value={niche}
-            onChange={(e) => setNiche(e.target.value)}
-            placeholder="What do you train people for?"
-            maxLength={500}
-          />
-        </Field>
-        <Field label="Community size" required>
+        <Field
+          label="Combined following"
+          required
+          hint="Across every platform, roughly."
+        >
           <div className="flex flex-wrap gap-2">
-            {COMMUNITY_SIZE_OPTIONS.map((option) => (
+            {COMBINED_FOLLOWING_OPTIONS.map((option) => (
               <Chip
                 key={option}
                 label={option}
-                selected={communitySize === option}
+                selected={combinedFollowing === option}
                 onToggle={() =>
-                  setCommunitySize(communitySize === option ? "" : option)
-                }
-              />
-            ))}
-          </div>
-        </Field>
-        <Field label="How you monetize today">
-          <div className="flex flex-wrap gap-2">
-            {MONETIZATION_OPTIONS.map((option) => (
-              <Chip
-                key={option}
-                label={option}
-                selected={currentMonetization === option}
-                onToggle={() =>
-                  setCurrentMonetization(
-                    currentMonetization === option ? "" : option,
+                  setCombinedFollowing(
+                    combinedFollowing === option ? "" : option,
                   )
                 }
               />
@@ -262,37 +233,85 @@ export function CoachPartnerForm() {
         </Field>
       </Section>
 
-      <Section title="Your FitFo launch" required description="Why you want in and what you'd build first.">
-        <Field
-          label="Why do you want to bring your community to FitFo?"
-          required
-          hint="What problem are you solving for your followers?"
-        >
-          <textarea
-            className={textareaClass}
-            value={whyFitfo}
-            onChange={(e) => setWhyFitfo(e.target.value)}
-            placeholder="My audience keeps asking for..."
-          />
+      <Section title="Your interest" required>
+        <Field label="How interested are you in coaching on FitFo?" required>
+          <div className="flex flex-wrap gap-2">
+            {INTEREST_LEVEL_OPTIONS.map((option) => (
+              <Chip
+                key={option}
+                label={option}
+                selected={interestLevel === option}
+                onToggle={() =>
+                  setInterestLevel(interestLevel === option ? "" : option)
+                }
+              />
+            ))}
+          </div>
         </Field>
         <Field
-          label="What would you launch first on FitFo?"
+          label="How many people could you bring in a month?"
           required
-          hint="Starter program, coaching offer, community challenge — be specific."
+          hint="Your honest estimate — we'd rather know the real number."
+        >
+          <div className="flex flex-wrap gap-2">
+            {MONTHLY_ESTIMATE_OPTIONS.map((option) => (
+              <Chip
+                key={option}
+                label={option}
+                selected={monthlyEstimate === option}
+                onToggle={() =>
+                  setMonthlyEstimate(monthlyEstimate === option ? "" : option)
+                }
+              />
+            ))}
+          </div>
+        </Field>
+      </Section>
+
+      <Section title="Your offer" required description="What you'd bring to FitFo as a coach.">
+        <Field
+          label="What plan(s) would you offer?"
+          required
+          hint="Price points, length, what's included — 1:1, group, program drops."
         >
           <textarea
             className={textareaClass}
-            value={communityPlan}
-            onChange={(e) => setCommunityPlan(e.target.value)}
-            placeholder="I'd start with a 4-week beginner program that..."
+            value={plansOffered}
+            onChange={(e) => setPlansOffered(e.target.value)}
+            placeholder="I'd offer a $99/month group program that..."
+            maxLength={4000}
           />
+          {plansOffered.length > 0 && plansOffered.trim().length < 20 ? (
+            <span className="text-[12px] text-[var(--text-muted)]">
+              A bit more detail, please.
+            </span>
+          ) : null}
+        </Field>
+        <Field
+          label="What will make you unique on FitFo?"
+          required
+          hint="Why would someone pick your coaching over anyone else's?"
+        >
+          <textarea
+            className={textareaClass}
+            value={uniqueValue}
+            onChange={(e) => setUniqueValue(e.target.value)}
+            placeholder="My approach is different because..."
+            maxLength={4000}
+          />
+          {uniqueValue.length > 0 && uniqueValue.trim().length < 20 ? (
+            <span className="text-[12px] text-[var(--text-muted)]">
+              A bit more detail, please.
+            </span>
+          ) : null}
         </Field>
         <Field label="Anything else we should know?">
           <textarea
             className={textareaClass}
             value={anythingElse}
             onChange={(e) => setAnythingElse(e.target.value)}
-            placeholder="Timeline, existing products, team size, past launches..."
+            placeholder="Timeline, existing clients, team size, past launches..."
+            maxLength={4000}
           />
         </Field>
       </Section>

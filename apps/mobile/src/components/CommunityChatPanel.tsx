@@ -286,9 +286,11 @@ export function CommunityChatPanel({
     >
       <FlatList
         ref={listRef}
+        style={styles.listWrap}
         data={messages}
         keyExtractor={(m) => m.id}
         renderItem={renderItem}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.list,
           messages.length === 0 ? styles.listEmpty : null,
@@ -306,11 +308,16 @@ export function CommunityChatPanel({
               Say hi - this is the global FitFo chat. Keep it chill. Long-press a
               message to report or delete.
             </Text>
+            {error ? (
+              <Text style={styles.emptyError} translate={false}>
+                {error}
+              </Text>
+            ) : null}
           </View>
         }
       />
 
-      {error ? (
+      {error && messages.length > 0 ? (
         <Text style={styles.error} translate={false}>
           {error}
         </Text>
@@ -357,6 +364,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignItems: "center",
       justifyContent: "center",
     },
+    listWrap: { flex: 1 },
     list: {
       paddingHorizontal: 14,
       paddingTop: 10,
@@ -365,11 +373,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     listEmpty: {
       flexGrow: 1,
-      justifyContent: "center",
+      justifyContent: "flex-start",
     },
     empty: {
       alignItems: "center",
       paddingHorizontal: 28,
+      paddingTop: 28,
       gap: 8,
     },
     emptyTitle: {
@@ -384,6 +393,14 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       lineHeight: 20,
       color: theme.colors.textSecondary,
       textAlign: "center",
+    },
+    emptyError: {
+      fontFamily: F.regular,
+      fontSize: 12,
+      lineHeight: 17,
+      color: theme.colors.error,
+      textAlign: "center",
+      marginTop: 8,
     },
     row: {
       flexDirection: "row",

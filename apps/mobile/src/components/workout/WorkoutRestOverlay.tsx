@@ -185,101 +185,106 @@ export default function WorkoutRestOverlay({
         </View>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        style={styles.scroll}
-      >
-        {/* Center content */}
-        <View style={styles.center}>
-          {/* SVG ring */}
-          <View style={styles.ringContainer}>
-            <Svg width={RING * 2} height={RING * 2} style={styles.ring}>
-              {/* Track */}
-              <Circle
-                cx={RING}
-                cy={RING}
-                r={R}
-                fill="none"
-                stroke={C.surfaceMuted}
-                strokeWidth={STROKE}
-              />
-              {/* Progress arc */}
-              <Circle
-                cx={RING}
-                cy={RING}
-                r={R}
-                fill="none"
-                stroke={C.primary}
-                strokeWidth={STROKE}
-                strokeLinecap="round"
-                strokeDasharray={CIRCUMFERENCE}
-                strokeDashoffset={dashOffset}
-              />
-            </Svg>
-            <View style={styles.ringCenter}>
-              <Text style={styles.remainingText}>{formatClock(remaining)}</Text>
-              <Text style={styles.restingLabel}>
-                {isRestTimerPaused ? "PAUSED" : isReady ? "READY" : "RESTING"}
-              </Text>
-            </View>
-          </View>
-
-          {/* ±15s buttons */}
-          <View style={styles.adjustRow}>
-            <Pressable onPress={() => adjustTimer(-15)} style={styles.adjustBtn}>
-              <Text style={styles.adjustBtnText}>− 15s</Text>
-            </Pressable>
-            <Pressable onPress={() => adjustTimer(15)} style={styles.adjustBtn}>
-              <Text style={styles.adjustBtnText}>+ 15s</Text>
-            </Pressable>
-          </View>
-
-          {/* Up next card */}
-          <Pressable
-            accessibilityRole={onSwitchExercise ? "button" : undefined}
-            accessibilityLabel={
-              onSwitchExercise
-                ? `Up next: ${exerciseName}. ${
-                    showRecommendedWeight
-                      ? `Recommended ${nextSetLabel}`
-                      : nextSetLabel
-                  }. Tap to swap exercise.`
-                : undefined
-            }
-            disabled={!onSwitchExercise}
-            onPress={onSwitchExercise}
-            style={({ pressed }) => [
-              styles.upNextCard,
-              onSwitchExercise ? styles.upNextCardInteractive : null,
-              pressed && onSwitchExercise ? styles.upNextCardPressed : null,
-            ]}
-          >
-            <Text style={styles.upNextLabel}>UP NEXT</Text>
-            <Text style={styles.upNextExercise}>{exerciseName}</Text>
-            {showRecommendedWeight ? (
-              <Text style={styles.upNextRecommended}>{nextSetLabel}</Text>
-            ) : (
-              <Text style={styles.upNextSet}>{nextSetLabel}</Text>
-            )}
-            {onSwitchExercise ? (
-              <View style={styles.swapRow}>
-                <Ionicons color={C.primaryBright} name="swap-horizontal" size={15} />
-                <Text style={styles.swapRowText}>Swap exercise</Text>
+      <View style={styles.body}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={styles.scroll}
+        >
+          {/* Center content */}
+          <View style={styles.center}>
+            {/* SVG ring */}
+            <View style={styles.ringContainer}>
+              <Svg width={RING * 2} height={RING * 2} style={styles.ring}>
+                {/* Track */}
+                <Circle
+                  cx={RING}
+                  cy={RING}
+                  r={R}
+                  fill="none"
+                  stroke={C.surfaceMuted}
+                  strokeWidth={STROKE}
+                />
+                {/* Progress arc */}
+                <Circle
+                  cx={RING}
+                  cy={RING}
+                  r={R}
+                  fill="none"
+                  stroke={C.primary}
+                  strokeWidth={STROKE}
+                  strokeLinecap="round"
+                  strokeDasharray={CIRCUMFERENCE}
+                  strokeDashoffset={dashOffset}
+                />
+              </Svg>
+              <View style={styles.ringCenter}>
+                <Text style={styles.remainingText}>{formatClock(remaining)}</Text>
+                <Text style={styles.restingLabel}>
+                  {isRestTimerPaused ? "PAUSED" : isReady ? "READY" : "RESTING"}
+                </Text>
               </View>
-            ) : null}
-          </Pressable>
-        </View>
+            </View>
 
-        <RestCreatorScrollFeed />
+            {/* ±15s buttons */}
+            <View style={styles.adjustRow}>
+              <Pressable onPress={() => adjustTimer(-15)} style={styles.adjustBtn}>
+                <Text style={styles.adjustBtnText}>− 15s</Text>
+              </Pressable>
+              <Pressable onPress={() => adjustTimer(15)} style={styles.adjustBtn}>
+                <Text style={styles.adjustBtnText}>+ 15s</Text>
+              </Pressable>
+            </View>
 
-        {restCoachTip ? (
-          <View style={styles.tipWrap}>
-            <RestCoachTipCard tip={restCoachTip} onJoin={onRestTipJoin} />
+            {/* Up next card */}
+            <Pressable
+              accessibilityRole={onSwitchExercise ? "button" : undefined}
+              accessibilityLabel={
+                onSwitchExercise
+                  ? `Up next: ${exerciseName}. ${
+                      showRecommendedWeight
+                        ? `Recommended ${nextSetLabel}`
+                        : nextSetLabel
+                    }. Tap to swap exercise.`
+                  : undefined
+              }
+              disabled={!onSwitchExercise}
+              onPress={onSwitchExercise}
+              style={({ pressed }) => [
+                styles.upNextCard,
+                onSwitchExercise ? styles.upNextCardInteractive : null,
+                pressed && onSwitchExercise ? styles.upNextCardPressed : null,
+              ]}
+            >
+              <Text style={styles.upNextLabel}>UP NEXT</Text>
+              <Text style={styles.upNextExercise}>{exerciseName}</Text>
+              {showRecommendedWeight ? (
+                <Text style={styles.upNextRecommended}>{nextSetLabel}</Text>
+              ) : (
+                <Text style={styles.upNextSet}>{nextSetLabel}</Text>
+              )}
+              {onSwitchExercise ? (
+                <View style={styles.swapRow}>
+                  <Ionicons color={C.primaryBright} name="swap-horizontal" size={15} />
+                  <Text style={styles.swapRowText}>Swap exercise</Text>
+                </View>
+              ) : null}
+            </Pressable>
           </View>
-        ) : null}
-      </ScrollView>
+
+          {restCoachTip ? (
+            <View style={styles.tipWrap}>
+              <RestCoachTipCard tip={restCoachTip} onJoin={onRestTipJoin} />
+            </View>
+          ) : null}
+        </ScrollView>
+
+        {/* Sibling of ScrollView so vertical paging doesn't fight the timer scroll. */}
+        <View style={styles.feedWrap}>
+          <RestCreatorScrollFeed />
+        </View>
+      </View>
 
       {/* Continue button */}
       <Pressable onPress={onDone} style={styles.continueBtn}>
@@ -296,12 +301,23 @@ const styles = StyleSheet.create({
     zIndex: 90,
     paddingHorizontal: 24,
   },
-  scroll: {
+  body: {
     flex: 1,
+    gap: 14,
+    minHeight: 0,
+  },
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: 0,
   },
   scrollContent: {
-    gap: 20,
-    paddingBottom: 12,
+    gap: 16,
+    paddingBottom: 4,
+  },
+  feedWrap: {
+    flexGrow: 0,
+    flexShrink: 0,
   },
   headerRow: {
     flexDirection: "row",

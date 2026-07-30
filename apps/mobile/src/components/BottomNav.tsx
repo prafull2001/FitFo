@@ -9,6 +9,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Text } from "./LocalizedText";
+import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 import type { AppTab } from "../types";
 
@@ -17,6 +19,12 @@ interface BottomNavProps {
   onChangeTab: (tab: AppTab) => void;
   onImportWorkout: () => void;
   themeMode?: ThemeMode;
+  /**
+   * Per-tab unread signal. A number > 0 shows a numbered badge (capped at
+   * "9+"); `true` shows a plain dot (no count available). Keyed by tab so
+   * any tab can grow a badge later without another props change.
+   */
+  badges?: Partial<Record<AppTab, number | boolean>>;
 }
 
 type TabConfig = {
@@ -34,6 +42,14 @@ const tabs: TabConfig[] = [
     activeIcon: "barbell",
   },
   {
+    // Same glyph as the retired CommunityFab ("planet-outline") so the tab
+    // reads as a continuation of that entry point, not a brand-new icon.
+    key: "feed",
+    label: "Feed",
+    icon: "planet-outline",
+    activeIcon: "planet",
+  },
+  {
     key: "coaching",
     label: "Coaching",
     icon: "people-outline",
@@ -46,6 +62,7 @@ export function BottomNav({
   onChangeTab,
   onImportWorkout: _onImportWorkout,
   themeMode = "light",
+  badges,
 }: BottomNavProps) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -64,10 +81,20 @@ export function BottomNav({
       {tabs.map((tab) => {
         const isActive = tab.key === activeTab;
         const iconColor = isActive ? activeColor : inactiveColor;
+        const badgeValue = badges?.[tab.key];
+        const badgeCount =
+          typeof badgeValue === "number" && badgeValue > 0 ? badgeValue : 0;
+        const showBadgeDot = badgeCount === 0 && badgeValue === true;
+        const accessibilityLabel =
+          badgeCount > 0
+            ? `${tab.label}, ${badgeCount} new update${badgeCount === 1 ? "" : "s"}`
+            : showBadgeDot
+              ? `${tab.label}, new activity`
+              : tab.label;
         return (
           <Pressable
             key={tab.key}
-            accessibilityLabel={tab.label}
+            accessibilityLabel={accessibilityLabel}
             accessibilityRole="button"
             accessibilityState={{ selected: isActive }}
             testID={`bottom-nav-${tab.key}`}
@@ -89,6 +116,15 @@ export function BottomNav({
                 name={isActive ? tab.activeIcon : tab.icon}
                 size={isActive ? 25 : 23}
               />
+              {badgeCount > 0 ? (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText} numberOfLines={1} translate={false}>
+                    {badgeCount > 9 ? "9+" : String(badgeCount)}
+                  </Text>
+                </View>
+              ) : showBadgeDot ? (
+                <View style={styles.badgeDot} />
+              ) : null}
             </View>
           </Pressable>
         );
@@ -185,7 +221,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       width: 52,
       height: 44,
       borderRadius: 14,
-      overflow: "hidden",
+      // Was "hidden" — switched to "visible" so the unread badge (positioned
+      // just outside the wrap's own bounds) doesn't get clipped. Views clip
+      // their own backgroundColor to borderRadius regardless, so the active
+      // pill's rounded corners are unaffected.
+      overflow: "visible",
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: "transparent",
@@ -200,6 +240,39 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
             borderColor: "rgba(255, 255, 255, 0.10)",
           }
         : null),
+    },
+    badge: {
+      position: "absolute",
+      top: -2,
+      right: 2,
+      minWidth: 17,
+      height: 17,
+      paddingHorizontal: 4,
+      borderRadius: 9,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.primary,
+      borderWidth: 2,
+      borderColor: pillFill,
+      zIndex: 2,
+    },
+    badgeText: {
+      color: "#FFFFFF",
+      fontFamily: F.bold,
+      fontSize: 10,
+      lineHeight: 12,
+    },
+    badgeDot: {
+      position: "absolute",
+      top: 1,
+      right: 6,
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: theme.colors.primary,
+      borderWidth: 2,
+      borderColor: pillFill,
+      zIndex: 2,
     },
   });
 };

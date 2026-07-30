@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 
 from app.services import app_version as app_version_service
 from app.services import jwt_auth
+from app.services.schema_migrations import is_missing_table_error
 from app.services.supabase_db import get_supabase
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,39 @@ def upsert_user_app_activity(
         ).execute()
     except Exception:
         logger.debug("user_app_activity upsert failed", exc_info=True)
+
+    _touch_daily_activity(uid, now_iso)
+
+
+def _touch_daily_activity(uid: str, now_iso: str) -> None:
+    """Record one row/day in user_daily_activity for DAU/MAU.
+
+    Gated by the same ~15-minute throttle as the snapshot upsert above (this
+    is only reached when `_should_touch` already said yes) so this never adds
+    a second write on every request. UTC calendar date is used for bucketing
+    — timezone-correct (per-user-local-day) DAU is a refinement for later;
+    the DAU/MAU *ratio* is what matters for growth tracking, and that ratio
+    is stable under a single consistent bucketing choice.
+
+    first_seen_at is deliberately omitted from the payload: the column
+    default (now()) sets it on insert, and because it is absent from the
+    upsert body, PostgREST's ON CONFLICT DO UPDATE leaves it untouched on
+    later throttled writes the same day.
+    """
+    activity_date = time.strftime("%Y-%m-%d", time.gmtime())
+    daily_payload = {
+        "user_id": uid,
+        "activity_date": activity_date,
+        "last_seen_at": now_iso,
+    }
+    try:
+        get_supabase().table("user_daily_activity").upsert(
+            daily_payload, on_conflict="user_id,activity_date"
+        ).execute()
+    except Exception as exc:
+        # Migration 212 may not be applied yet — stay silent, not a 500.
+        if not is_missing_table_error(exc, "user_daily_activity"):
+            logger.debug("user_daily_activity upsert failed", exc_info=True)
 
 
 def maybe_record_from_headers(

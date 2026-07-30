@@ -3322,10 +3322,39 @@ export async function declineChallenge(
 export async function fetchPublicChallenges(
   accessToken: string,
 ): Promise<PublicChallengeListResponse> {
-  return request<PublicChallengeListResponse>("/challenges/public", {
-    method: "GET",
-    accessToken,
-  });
+  // `/challenges/public` is shadowed by `/{challenge_id}` on some deployed
+  // API builds (Postgres: invalid uuid "public"). Prefer shadow-safe URLs.
+  const attempts = [
+    "/challenges/browse/public",
+    "/challenges?browse=public",
+    "/challenges/public",
+  ] as const;
+
+  let lastError: unknown;
+  for (const path of attempts) {
+    try {
+      return await request<PublicChallengeListResponse>(path, {
+        method: "GET",
+        accessToken,
+      });
+    } catch (err) {
+      lastError = err;
+      const message = err instanceof Error ? err.message : "";
+      const shadowed =
+        message.includes('"public"') ||
+        message.includes("invalid input syntax for type uuid");
+      if (shadowed) {
+        continue;
+      }
+      if (err instanceof ApiError && err.status === 404) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Failed to load challenges.");
 }
 
 export async function fetchPublicChallengeDetail(

@@ -10,7 +10,7 @@ import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const MENU_ITEMS = [
   { label: "Help", href: "/support" },
-  { label: "Apply", href: "/coaching/apply" },
+  { label: "Apply", href: "/coaching/applications" },
   { label: "Sign in", href: "/coaching/dashboard" },
 ] as const;
 

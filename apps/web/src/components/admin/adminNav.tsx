@@ -4,6 +4,7 @@ import {
   Briefcase,
   Code2,
   Filter,
+  Gauge,
   KeyRound,
   Mail,
   Network,
@@ -36,6 +37,14 @@ export const ADMIN_NAV_CATEGORIES: AdminNavCategory[] = [
 
 /** Single source of truth for the admin sidebar + the /admin landing grid. */
 export const ADMIN_NAV: AdminNavItem[] = [
+  {
+    label: "Data board",
+    href: "/admin/board",
+    icon: Gauge,
+    description:
+      "The whole company on one page: growth, retention, screen-by-screen usage, coaching, money — every metric with its delta and definition.",
+    category: "Users & insights",
+  },
   {
     label: "Data",
     href: "/admin/data",

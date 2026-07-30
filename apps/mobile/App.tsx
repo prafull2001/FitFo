@@ -1493,6 +1493,9 @@ export default function App() {
   >(null);
   const [communityFabExpanded, setCommunityFabExpanded] = useState(false);
   const [communityUnreadCount, setCommunityUnreadCount] = useState(0);
+  /** Post to focus/highlight when Community mounts on the Feed tab (deep link). */
+  const [pendingCommunityFocusPostId, setPendingCommunityFocusPostId] =
+    useState<string | null>(null);
   const communityImpressionRef = useRef(false);
   // Which soft gate opened the upgrade sheet, so the paywall can lead with
   // context ("You've hit your free limit") instead of a generic pitch.
@@ -1599,7 +1602,7 @@ export default function App() {
       if (!id) continue;
       byId.set(id, {
         id,
-        name: coach.name,
+        name: coach.name?.trim() || coach.handle?.trim() || "Coach",
         handle: coach.handle ?? null,
         avatarUrl: coach.avatarUrl ?? null,
       });
@@ -2540,7 +2543,11 @@ export default function App() {
   }, [accessToken, currentUser?.id]);
 
   useEffect(() => {
-    if (!accessToken || !currentUser?.id || activeTab !== "saved") {
+    if (
+      !accessToken ||
+      !currentUser?.id ||
+      (activeTab !== "saved" && activeTab !== "feed")
+    ) {
       return;
     }
     void refreshCommunityUnread();
@@ -2549,6 +2556,19 @@ export default function App() {
     }, 60_000);
     return () => clearInterval(timer);
   }, [accessToken, activeTab, currentUser?.id, refreshCommunityUnread]);
+
+  // Feed tab becomes active → clear its badge, same as the FAB's
+  // handleOpenCommunity did. Keyed on activeTab so this fires whether the
+  // tab was reached by tapping it directly or via a notification deep link
+  // (handleInboxNotificationAction sets activeTab without going through
+  // handleSelectMainTab).
+  useEffect(() => {
+    if (activeTab !== "feed") {
+      return;
+    }
+    setCommunityUnreadCount(0);
+    void markCommunityFeedSeen().catch(() => undefined);
+  }, [activeTab]);
 
   const handleCloseCommunity = useCallback(() => {
     setIsCommunityVisible(false);
@@ -2752,7 +2772,7 @@ export default function App() {
       }
       posthog.capture("notification_opened", {
         kind,
-        promo_code: promoCode || undefined,
+        promo_code: promoCode || null,
       });
       if (isPro || isProEntitlementLoading) {
         return;
@@ -3487,6 +3507,14 @@ export default function App() {
           setActiveTab("saved");
           setIsCreatorWorkoutsVisible(true);
           setSelectedCreator(null);
+          return;
+        case "community_post":
+          // Direct setActiveTab (not handleSelectMainTab, which is declared
+          // later in this component and isn't safe to reference from a
+          // callback created up here) — matches the existing "tab"/"coaching"
+          // cases just above.
+          setPendingCommunityFocusPostId(action.postId);
+          setActiveTab("feed");
           return;
         case "leaderboard":
           openLeaderboardFromNotification();
@@ -11406,6 +11434,27 @@ export default function App() {
       );
     }
 
+    if (tab === "feed") {
+      if (!currentUser) {
+        return null;
+      }
+      // No `onClose` — Community renders embedded (no chevron, tab-bar-aware
+      // scroll padding). `focusPostId` deep-links a tapped "community_post"
+      // inbox notification straight to that post (see
+      // handleInboxNotificationAction above).
+      return (
+        <CommunityScreen
+          accessToken={accessToken}
+          coachInbox={communityCoachInbox}
+          focusPostId={pendingCommunityFocusPostId}
+          themeMode={themeMode}
+          viewerUserId={currentUser.id}
+          onOpenPaywall={handleOpenCommunityUpgrade}
+          onStartWorkout={handleStartCommunityWorkout}
+        />
+      );
+    }
+
     if (tab === "charts") {
       return currentUser ? (
         <ProgressChartsScreen
@@ -12017,7 +12066,7 @@ export default function App() {
     !isCoachingConnectionVisible &&
     !selectedSavedRoutine &&
     !selectedCompletedWorkout &&
-    (["saved", "coaching"] as AppTab[]).includes(activeTab);
+    (["saved", "feed", "coaching"] as AppTab[]).includes(activeTab);
 
   // Keep the pager mounted for shell overlays (settings, logs, etc.) so back
   // navigation is instant instead of remounting three tab pages. Hub immersive
@@ -12026,7 +12075,7 @@ export default function App() {
   // destroy the modal the moment it opens.
   const mainTabPagerMounted =
     hasAppAccess &&
-    (["saved", "coaching", "logs", "coach"] as AppTab[]).includes(
+    (["saved", "feed", "coaching", "logs", "coach"] as AppTab[]).includes(
       activeTab === "profile" ? "saved" : activeTab,
     ) &&
     !(activeSession && isActiveWorkoutVisible) &&
@@ -12355,7 +12404,17 @@ export default function App() {
             <>
               <View style={styles.screenArea}>
                 {mainTabScreen}
-                {activeTab === "saved" &&
+                {/*
+                  Feed is now a first-class BottomNav tab (see BottomNav.tsx
+                  "feed"), which carries its own unread badge — the quiet FAB
+                  is a duplicate entry point now, so it's retired here via the
+                  `false &&` gate instead of deleting the block. The FitFoModal
+                  + handleOpenCommunity/isCommunityVisible wiring right below
+                  stays fully intact: openCoachChatThread still deep-links a
+                  coach DM through this same modal from any tab.
+                */}
+                {false &&
+                activeTab === "saved" &&
                 currentUser &&
                 !hubSubpage &&
                 !isCommunityVisible &&
@@ -12540,6 +12599,7 @@ export default function App() {
               {isBottomNavVisible ? (
                 <BottomNav
                   activeTab={bottomNavActiveTab}
+                  badges={{ feed: communityFabUnreadCount }}
                   onChangeTab={handleSelectMainTab}
                   onImportWorkout={() => {
                     setIsFitnessProfileVisible(false);

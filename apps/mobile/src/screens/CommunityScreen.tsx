@@ -20,7 +20,6 @@ import {
 } from "../components/CommunityCoachInbox";
 import { Text } from "../components/LocalizedText";
 import { ComposePostSheet } from "../components/community/ComposePostSheet";
-import { NearbyPanel } from "../components/community/NearbyPanel";
 import { PostCommentsSheet } from "../components/community/PostCommentsSheet";
 import { ReactionBar } from "../components/community/ReactionBar";
 import { PublicChallengeDetailModal } from "../components/challenges/PublicChallengeDetailModal";
@@ -61,7 +60,14 @@ import {
   resolvePrChip,
   splitWinsFeedWithTopPrs,
 } from "../lib/communityTopPrs";
+import {
+  trackFeedCommentPosted,
+  trackFeedOpened,
+  trackFeedPostCreated,
+  trackFeedReactionGiven,
+} from "../lib/communityGrowthAnalytics";
 import { F } from "../lib/fonts";
+import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { WorkoutSummaryScreen } from "./WorkoutSummaryScreen";
 import { getTheme, type ThemeMode } from "../theme";
 import type { CompletedWorkoutRecord } from "../types";
@@ -74,13 +80,14 @@ import type { CompletedWorkoutRecord } from "../types";
 export type CommunityTab =
   | "feed"
   | "challenges"
-  | "nearby"
   | "chat"
   | "wins"
-  | "coach";
+  | "coach"
+  /** @deprecated Legacy alias — opens Feed. Nearby is no longer a top tab. */
+  | "nearby";
 
-/** The four real tabs, in bar order. */
-type ResolvedTab = "feed" | "challenges" | "nearby" | "chat";
+/** The three real tabs, in bar order. */
+type ResolvedTab = "chat" | "feed" | "challenges";
 
 /** Conversation surfaces inside the Chat tab. */
 type ChatSurface = "room" | "friends" | "coaches";
@@ -95,9 +102,10 @@ function resolveTab(tab: CommunityTab | null | undefined): ResolvedTab | null {
       return "chat";
     case "feed":
     case "challenges":
-    case "nearby":
     case "chat":
       return tab;
+    case "nearby":
+      return "feed";
     default:
       return null;
   }
@@ -107,7 +115,15 @@ interface CommunityScreenProps {
   accessToken: string | null;
   themeMode?: ThemeMode;
   viewerUserId?: string | null;
-  onClose: () => void;
+  /**
+   * Close affordance for the modal presentation (chevron in the header). Omit
+   * when Community is mounted directly as the Feed bottom-nav tab — there is
+   * nothing to "close" back to, so the header renders without it. We treat
+   * `onClose === undefined` as the signal for "running embedded as a tab"
+   * (see `embedded` below) rather than adding a second boolean that could
+   * drift out of sync with this one.
+   */
+  onClose?: () => void;
   /** Route to the paid coaching upgrade (contextual CTAs). */
   onOpenPaywall?: () => void;
   /** Start a tappable Wins / WOD workout from a feed card. */
@@ -130,6 +146,12 @@ interface CommunityScreenProps {
    * the empty DM inbox — you can't message anyone until you have friends.
    */
   onOpenFriends?: () => void;
+  /**
+   * Scroll the feed to this post and briefly highlight it (e.g. a tapped
+   * "community_post" inbox notification). Degrades silently if the post
+   * isn't in the currently loaded page — never throws.
+   */
+  focusPostId?: string | null;
 }
 
 /** Paid benefits shown in the contextual upgrade sheet. */
@@ -183,12 +205,17 @@ export function CommunityScreen({
   initialDmUserId = null,
   initialTab = null,
   onOpenFriends,
+  focusPostId = null,
 }: CommunityScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
   const insets = useSafeAreaInsets();
   const screenTopInset = useScreenTopInset(4);
   const screenBottomInset = useScreenBottomInset(12);
+  // No `onClose` means Community is mounted directly as the Feed tab rather
+  // than presented as a modal over another tab — see the prop doc comment.
+  const embedded = onClose === undefined;
+  const tabBarScrollPadding = useTabBarScrollPadding();
 
   // Coach outreach threads stay available for signed-in members (even with zero
   // threads yet) so outreach DMs don't disappear after joining a coaching plan.
@@ -196,10 +223,9 @@ export function CommunityScreen({
 
   const communityTabs: { key: ResolvedTab; name: string }[] = useMemo(
     () => [
+      { key: "chat", name: "Chat" },
       { key: "feed", name: "Feed" },
       { key: "challenges", name: "Challenges" },
-      { key: "nearby", name: "Nearby" },
-      { key: "chat", name: "Chat" },
     ],
     [],
   );
@@ -252,6 +278,11 @@ export function CommunityScreen({
   const [dmUnread, setDmUnread] = useState(0);
   /** A DM thread is open — hide chrome so the thread owns safe-area margins. */
   const [dmThreadActive, setDmThreadActive] = useState(false);
+  /** Post to scroll to + briefly highlight, driven by the `focusPostId` prop. */
+  const [highlightedPostId, setHighlightedPostId] = useState<string | null>(
+    null,
+  );
+  const feedListRef = useRef<FlatList<CommunityPost>>(null);
 
   const {
     challenges: publicChallenges,
@@ -343,6 +374,11 @@ export function CommunityScreen({
   }, [viewerUserId]);
 
   const loadFeed = useCallback(async () => {
+    if (!accessToken) {
+      setPosts([]);
+      setFeedError(null);
+      return;
+    }
     setFeedError(null);
     try {
       // "home" is the blended stream: member posts from the Feed channel plus
@@ -372,6 +408,16 @@ export function CommunityScreen({
     async (post: CommunityPost, kind: ReactionKind) => {
       if (!accessToken) return;
       const had = post.my_reactions.includes(kind);
+      if (!had) {
+        // Only the "give a reaction" transition, not the un-react toggle.
+        trackFeedReactionGiven({
+          postId: post.id,
+          kind,
+          isOwnPost: Boolean(
+            viewerUserId && post.author.profile_id === viewerUserId,
+          ),
+        });
+      }
       // Flip locally first so the tap feels instant, then reconcile with the
       // server's authoritative counts (or roll back if the call fails).
       patchPost(post.id, {
@@ -399,19 +445,31 @@ export function CommunityScreen({
         });
       }
     },
-    [accessToken, patchPost],
+    [accessToken, patchPost, viewerUserId],
   );
 
   const handleCommentCountChange = useCallback(
     (postId: string, count: number) => {
+      if (commentsPost?.id === postId && count > commentsPost.comment_count) {
+        // PostCommentsSheet's onCommentCountChange callback doesn't currently
+        // distinguish a top-level comment from a reply, so `isReply` can't
+        // be determined from here — defaults to false until that sheet
+        // exposes it.
+        trackFeedCommentPosted({ postId, isReply: false });
+      }
       patchPost(postId, { comment_count: count });
     },
-    [patchPost],
+    [commentsPost, patchPost],
   );
 
   /** A new post lands at the top of the feed without a full refetch. */
   const handlePosted = useCallback((post: CommunityPost) => {
     setPosts((current) => [post, ...current.filter((p) => p.id !== post.id)]);
+    trackFeedPostCreated({
+      kind: post.kind,
+      hasMedia: (post.media_urls?.length ?? 0) > 0,
+      hasPlace: Boolean(post.place),
+    });
   }, []);
 
   /** Jump to the Messages surface with a thread open for this member. */
@@ -478,6 +536,9 @@ export function CommunityScreen({
       if (!didOpenTrack.current) {
         didOpenTrack.current = true;
         trackCommunity(accessToken, "community_opened", {});
+        trackFeedOpened({
+          source: embedded ? (focusPostId ? "notification" : "tab") : "fab",
+        });
       }
     })();
     return () => {
@@ -524,6 +585,45 @@ export function CommunityScreen({
     return { topPrs: split.topPrs, feedPosts: split.feed };
   }, [posts]);
 
+  // Scroll to and briefly highlight a post deep-linked from a notification
+  // (e.g. "community_post" inbox action). If the post isn't in the currently
+  // loaded page this quietly does nothing rather than crash — a later pull
+  // to refresh (or the post simply not appearing) is an acceptable fallback.
+  // The consumed ref keeps a feed reload (which produces a fresh feedPosts
+  // array) from re-scrolling to the same post for the rest of the session,
+  // since the focusPostId prop itself is never cleared upstream — same
+  // pattern as DirectMessagesPanel's resolvedInitialUserId.
+  const consumedFocusPostIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusPostId || consumedFocusPostIdRef.current === focusPostId) {
+      return;
+    }
+    const index = feedPosts.findIndex((p) => p.id === focusPostId);
+    if (index < 0) {
+      return;
+    }
+    consumedFocusPostIdRef.current = focusPostId;
+    setActiveTab("feed");
+    setHighlightedPostId(focusPostId);
+    // Let the Feed sub-tab mount/settle before asking the list to scroll.
+    const scrollTimer = setTimeout(() => {
+      feedListRef.current?.scrollToIndex({
+        index,
+        animated: true,
+        viewPosition: 0.25,
+      });
+    }, 80);
+    const highlightTimer = setTimeout(() => {
+      setHighlightedPostId((current) =>
+        current === focusPostId ? null : current,
+      );
+    }, 2500);
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(highlightTimer);
+    };
+  }, [focusPostId, feedPosts]);
+
   const renderPost = useCallback(
     ({ item }: { item: CommunityPost }) => (
       <PostCard
@@ -538,11 +638,13 @@ export function CommunityScreen({
         onStartWorkout={onStartWorkout}
         onViewWorkout={openWinWorkout}
         openingWorkout={openingWorkoutPostId === item.id}
+        highlighted={item.id === highlightedPostId}
         isWinsFeed
       />
     ),
     [
       handleReact,
+      highlightedPostId,
       onStartWorkout,
       openAuthorProfile,
       openWinWorkout,
@@ -601,15 +703,21 @@ export function CommunityScreen({
         <>
           {/* Header — single status-bar inset (modal uses reserveSystemChrome={false}). */}
           <View style={[styles.header, { paddingTop: screenTopInset }]}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close community"
-              hitSlop={10}
-              onPress={onClose}
-              style={styles.headerBtn}
-            >
-              <Ionicons name="chevron-down" size={22} color={theme.colors.textPrimary} />
-            </Pressable>
+            {onClose ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close community"
+                hitSlop={10}
+                onPress={onClose}
+                style={styles.headerBtn}
+              >
+                <Ionicons name="chevron-down" size={22} color={theme.colors.textPrimary} />
+              </Pressable>
+            ) : (
+              // Tab presentation has no "close" affordance — keep the header
+              // balanced (title stays centered against the right spacer).
+              <View style={styles.headerBtn} />
+            )}
             <View style={styles.headerCenter}>
               <Text style={styles.headerTitle}>Community</Text>
               {memberCount != null ? (
@@ -645,27 +753,20 @@ export function CommunityScreen({
         </>
       ) : null}
 
-      {activeTab === "challenges" ? (
-        <PublicChallengesPanel
-          challenges={publicChallenges}
-          error={publicChallengesError}
-          isLoading={publicChallengesLoading}
-          isMutating={publicChallengesMutating}
-          onJoin={handleJoinPublicChallenge}
-          onOpenChallenge={setPublicChallengeId}
-          onRefresh={() => void refreshPublicChallenges()}
-          themeMode={themeMode}
-        />
-      ) : activeTab === "nearby" ? (
-        <NearbyPanel
-          accessToken={accessToken}
-          onMessage={openDmWith}
-          onOpenProfile={setProfileUserId}
-          themeMode={themeMode}
-          viewerUserId={viewerUserId}
-        />
-      ) : activeTab === "chat" ? (
-        <View style={styles.conversationWrap}>
+      {activeTab === "chat" ? (
+        <View
+          style={[
+            styles.conversationWrap,
+            // Room / Friends / Coaches all nest inside this wrap, so one
+            // change covers the "chat" and "coach" sub-tab panels the FAB
+            // never had to think about. An open thread owns its own
+            // safe-area margins already (see `threadActive` above), so skip
+            // it there rather than double-padding.
+            embedded && !threadActive
+              ? { paddingBottom: tabBarScrollPadding }
+              : null,
+          ]}
+        >
           {!dmThreadActive && !coachThreadActive ? (
             <View style={styles.segmentRow}>
               {chatSurfaces.map((surface) => {
@@ -730,6 +831,17 @@ export function CommunityScreen({
             />
           )}
         </View>
+      ) : activeTab === "challenges" ? (
+        <PublicChallengesPanel
+          challenges={publicChallenges}
+          error={publicChallengesError}
+          isLoading={publicChallengesLoading}
+          isMutating={publicChallengesMutating}
+          onJoin={handleJoinPublicChallenge}
+          onOpenChallenge={setPublicChallengeId}
+          onRefresh={() => void refreshPublicChallenges()}
+          themeMode={themeMode}
+        />
       ) : loading ? (
         <View style={styles.loading}>
           <ActivityIndicator color={theme.colors.primary} size="large" />
@@ -746,6 +858,7 @@ export function CommunityScreen({
             />
           ) : null}
           <FlatList
+            ref={feedListRef}
             style={styles.feedList}
             data={feedPosts}
             keyExtractor={(p) => p.id}
@@ -757,7 +870,14 @@ export function CommunityScreen({
               feedPosts.length === 0 && topPrs.length === 0
                 ? styles.feedEmpty
                 : null,
-              { paddingBottom: Math.max(insets.bottom, 16) + 76 },
+              // Modal presentation has no bottom nav underneath it, so it
+              // only needs the safe-area inset; as a tab, the floating
+              // BottomNav pill would otherwise overlap the last posts.
+              {
+                paddingBottom: embedded
+                  ? tabBarScrollPadding
+                  : Math.max(insets.bottom, 16) + 76,
+              },
             ]}
             ListEmptyComponent={
               topPrs.length > 0 ? null : (
@@ -778,6 +898,17 @@ export function CommunityScreen({
                 tintColor={theme.colors.primary}
               />
             }
+            onScrollToIndexFailed={(info) => {
+              // Item not measured yet (still virtualized offscreen) — one
+              // best-effort retry at the estimated offset, then give up
+              // quietly. Never let a deep-linked post crash the feed.
+              requestAnimationFrame(() => {
+                feedListRef.current?.scrollToOffset({
+                  offset: info.averageItemLength * info.index,
+                  animated: true,
+                });
+              });
+            }}
           />
           <Pressable
             accessibilityLabel="Create a post"
@@ -785,7 +916,14 @@ export function CommunityScreen({
             onPress={() => setComposeOpen(true)}
             style={({ pressed }) => [
               styles.composeFab,
-              { bottom: Math.max(insets.bottom, 12) + 8 },
+              // Same clearance reasoning as the feed list above — lift the
+              // compose button clear of the floating BottomNav pill when
+              // Community is embedded as the Feed tab.
+              {
+                bottom: embedded
+                  ? tabBarScrollPadding
+                  : Math.max(insets.bottom, 12) + 8,
+              },
               pressed ? styles.pressed : null,
             ]}
           >
@@ -935,6 +1073,7 @@ function PostCard({
   onViewWorkout,
   openingWorkout = false,
   isWinsFeed = false,
+  highlighted = false,
 }: {
   post: CommunityPost;
   theme: ReturnType<typeof getTheme>;
@@ -952,6 +1091,8 @@ function PostCard({
   openingWorkout?: boolean;
   /** Wins feed: celebrate the finish and show full lift history. */
   isWinsFeed?: boolean;
+  /** Briefly tinted after a notification deep-links straight to this post. */
+  highlighted?: boolean;
 }) {
   const w = post.workout_summary;
   const workoutId = (w?.completed_workout_id || "").trim() || null;
@@ -1122,7 +1263,13 @@ function PostCard({
   ) : null;
 
   return (
-    <View style={[styles.card, post.pinned && styles.cardPinned]}>
+    <View
+      style={[
+        styles.card,
+        post.pinned && styles.cardPinned,
+        highlighted && styles.cardHighlighted,
+      ]}
+    >
       <View style={styles.cardHead}>
         <Pressable
           accessibilityRole={canOpenProfile ? "button" : undefined}
@@ -1570,9 +1717,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     tabText: {
       color: theme.colors.textMuted,
       fontFamily: F.semiBold,
-      // Four tabs share the bar, so this sits a hair under the old 13.5 to keep
-      // "Challenges" on one line at narrow widths.
-      fontSize: 12.5,
+      fontSize: 13.5,
       textAlign: "center",
       letterSpacing: -0.3,
     },
@@ -1776,6 +1921,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderLeftWidth: 2,
       borderLeftColor: theme.colors.primary,
       paddingLeft: 14,
+    },
+    // Brief tint for a notification-deep-linked post — same accent-soft
+    // token used elsewhere (getting-started icon, workout badges) so it
+    // reads as "highlighted", not "different card type".
+    cardHighlighted: {
+      backgroundColor: theme.colors.coachAccentSoft,
     },
     cardHead: {
       flexDirection: "row",

@@ -596,6 +596,203 @@ async def submit_coach_partner_application(
     return {"ok": True, "id": row.get("id")}
 
 
+class CoachApplicationRequest(BaseModel):
+    """Public coach application — new shorter form at /coaching/applications.
+
+    Writes to the same `public.coach_partner_applications` table as
+    `/coach-partner-application` above, extended with new columns in
+    apps/api/sql/225_coach_application_questions.sql.
+    """
+
+    full_name: str = Field(..., min_length=1, max_length=200)
+    email: str = Field(..., min_length=3, max_length=320)
+    phone: Optional[str] = Field(None, max_length=60)
+    handle: str = Field(..., min_length=2, max_length=200)
+    other_handles: Optional[str] = Field(None, max_length=500)
+    combined_following: str = Field(..., min_length=1, max_length=120)
+    interest_level: str = Field(..., min_length=1, max_length=120)
+    monthly_estimate: str = Field(..., min_length=1, max_length=120)
+    plans_offered: str = Field(..., min_length=20, max_length=4000)
+    unique_value: str = Field(..., min_length=20, max_length=4000)
+    anything_else: Optional[str] = Field(None, max_length=4000)
+    agree_terms: bool = Field(...)
+
+
+def _is_unknown_column_error(exc: Exception) -> bool:
+    """True when `exc` looks like a "column doesn't exist yet" error.
+
+    Requires a strong marker (PostgREST's PGRST204, Postgres' 42703, or
+    PostgREST's "could not find the ... column" message) together with the
+    word "column", so unrelated failures (network errors, RLS denials,
+    check-constraint violations) are never mistaken for a missing-migration
+    error and swallowed.
+    """
+    text = str(exc).lower()
+    if "column" not in text:
+        return False
+    return any(
+        marker in text for marker in ("pgrst204", "42703", "could not find the")
+    )
+
+
+def _compose_legacy_anything_else(
+    *,
+    handle: str,
+    other_handles: Optional[str],
+    combined_following: str,
+    interest_level: str,
+    monthly_estimate: str,
+    anything_else: Optional[str],
+) -> Optional[str]:
+    """Fold the new form's fields into one note for the legacy schema.
+
+    Used only when migration 225 has not been applied yet and the new
+    dedicated columns (handle, other_handles, combined_following,
+    interest_level, monthly_estimate) don't exist. Nothing the applicant
+    typed is lost — it lands in `anything_else` instead.
+    """
+    lines: list[str] = []
+    handle_clean = (handle or "").strip()
+    if handle_clean:
+        lines.append(f"Handle: @{handle_clean.lstrip('@')}")
+    other_clean = (other_handles or "").strip()
+    if other_clean:
+        lines.append(f"Other handles: {other_clean}")
+    following_clean = (combined_following or "").strip()
+    if following_clean:
+        lines.append(f"Combined following: {following_clean}")
+    interest_clean = (interest_level or "").strip()
+    if interest_clean:
+        lines.append(f"Interest: {interest_clean}")
+    estimate_clean = (monthly_estimate or "").strip()
+    if estimate_clean:
+        lines.append(f"Est. people/month: {estimate_clean}")
+    extra_clean = (anything_else or "").strip()
+    if extra_clean:
+        if lines:
+            lines.append("")
+        lines.append(f"Anything else: {extra_clean}")
+    composed = "\n".join(lines).strip()
+    return composed[:4000] or None
+
+
+@router.post("/coach-application")
+async def submit_coach_application(
+    body: CoachApplicationRequest, request: Request
+) -> dict[str, Any]:
+    """Store one coach application from the new /coaching/applications form.
+
+    Mirrors `submit_coach_partner_application` above (same duplicate check,
+    same table), but never 500s just because migration 225 (the new columns)
+    has not been applied to Supabase yet: on a missing-column error the
+    insert is retried once with a legacy-shaped payload that preserves every
+    answer, so submissions keep working while the migration lags.
+    """
+    if not body.agree_terms:
+        raise HTTPException(
+            status_code=422,
+            detail="You must agree to be contacted about your application.",
+        )
+
+    email = body.email.strip().lower()
+    at_index = email.find("@")
+    if at_index <= 0 or "." not in email[at_index + 1 :]:
+        raise HTTPException(status_code=422, detail="Enter a valid email address.")
+
+    duplicate = _find_recent_coach_partner_application(email)
+    if duplicate:
+        raise HTTPException(
+            status_code=409,
+            detail="We already have your application on file. Our team will reach out if it's a fit.",
+        )
+
+    phone = (body.phone or "").strip() or None
+    handle = body.handle.strip()
+    other_handles = (body.other_handles or "").strip() or None
+    combined_following = body.combined_following.strip()
+    interest_level = body.interest_level.strip()
+    monthly_estimate = body.monthly_estimate.strip()
+    plans_offered = body.plans_offered.strip()
+    unique_value = body.unique_value.strip()
+    anything_else = (body.anything_else or "").strip() or None
+    user_agent = (request.headers.get("user-agent") or "")[:500] or None
+
+    payload = {
+        "full_name": body.full_name.strip(),
+        "email": email,
+        "phone": phone,
+        "handle": handle,
+        "other_handles": other_handles,
+        "combined_following": combined_following,
+        "interest_level": interest_level,
+        "monthly_estimate": monthly_estimate,
+        "plans_offered": plans_offered,
+        "unique_value": unique_value,
+        "anything_else": anything_else,
+        "source": "applications_v2",
+        "agree_terms": True,
+        "user_agent": user_agent,
+    }
+
+    supa = get_supabase()
+    try:
+        result = supa.table("coach_partner_applications").insert(payload).execute()
+    except Exception as exc:  # noqa: BLE001
+        if not _is_unknown_column_error(exc):
+            _log.exception("coach application insert failed")
+            raise HTTPException(
+                status_code=500,
+                detail="Could not submit right now. Please try again.",
+            ) from exc
+
+        _log.warning(
+            "coach_partner_applications is missing the new application "
+            "columns; falling back to the legacy insert shape. Run "
+            "apps/api/sql/225_coach_application_questions.sql in the "
+            "Supabase SQL editor. error=%s",
+            exc,
+        )
+        legacy_payload = {
+            "full_name": body.full_name.strip(),
+            "email": email,
+            "phone": phone,
+            "instagram": handle,
+            "tiktok": None,
+            "youtube": None,
+            "website_url": None,
+            "niche": "Not specified",
+            "community_size": combined_following,
+            "current_monetization": None,
+            "why_fitfo": unique_value,
+            "community_plan": plans_offered,
+            "anything_else": _compose_legacy_anything_else(
+                handle=handle,
+                other_handles=other_handles,
+                combined_following=combined_following,
+                interest_level=interest_level,
+                monthly_estimate=monthly_estimate,
+                anything_else=anything_else,
+            ),
+            "agree_terms": True,
+            "user_agent": user_agent,
+        }
+        try:
+            result = (
+                supa.table("coach_partner_applications")
+                .insert(legacy_payload)
+                .execute()
+            )
+        except Exception as fallback_exc:  # noqa: BLE001
+            _log.exception("coach application legacy-shape insert failed")
+            raise HTTPException(
+                status_code=500,
+                detail="Could not submit right now. Please try again.",
+            ) from fallback_exc
+
+    row = (result.data or [{}])[0] if result.data else {}
+    return {"ok": True, "id": row.get("id")}
+
+
 _DEVELOPER_APPLICATION_DEFAULT_DEADLINE = "2026-07-24T23:59:00-04:00"
 _DEVELOPER_APPLICATION_BUCKET = (
     os.environ.get("SUPABASE_DEVELOPER_APPLICATIONS_BUCKET")

@@ -36,6 +36,16 @@ _STAFF_ROLES = {"creator", "coach", "staff", "moderator"}
 # without permanently outranking fresh member activity. 4 hours.
 _STAFF_BOOST_SECONDS = 4 * 3600
 
+# The "validation floor": a known member's post that still has zero reactions
+# after a little time gets lifted near the top of the feed. Nobody reacting to
+# your first post is a top reason casual posters churn, so we guarantee a
+# baseline shot at social validation instead of letting it get buried by newer
+# activity. Floor window is [30 minutes, 24 hours) old — long enough that a
+# post has plausibly been seen and skipped, short enough that we don't
+# resurrect something stale.
+_FLOOR_MIN_AGE_SECONDS = 30 * 60
+_FLOOR_MAX_AGE_SECONDS = 24 * 3600
+
 # The reaction palette — three kinds, in display order: hype, respect,
 # encouragement. Kept deliberately small so the feed reads clean and all three
 # fit inline on a card without a picker. Keep in sync with the check constraint
@@ -246,6 +256,25 @@ HOME_FEED_CHANNELS = ("general", "wins")
 HOME_FEED_KEY = "home"
 
 
+def _known_people(profile_id: str) -> set:
+    """Everyone the viewer "knows" for validation-floor purposes.
+
+    Friendship is directional in this schema (`user_friends.user_id` added
+    `friend_user_id`), so we union both sides: people who added the viewer
+    and people the viewer added. A friends-lookup failure must never break
+    the feed, so any exception here just yields an empty set.
+    """
+    try:
+        followers = supabase_db.list_friend_follower_ids(profile_id)
+        added = supabase_db.list_user_friends(profile_id)
+    except Exception:  # noqa: BLE001 — feed must still render
+        _LOG.info("community: known-people lookup failed", exc_info=True)
+        return set()
+    known = {str(pid) for pid in (followers or []) if pid}
+    known.update(str(f["user_id"]) for f in (added or []) if f.get("user_id"))
+    return known
+
+
 def get_feed(
     profile_id: str, channel_key: str, *, limit: int = 40
 ) -> List[Dict[str, Any]]:
@@ -278,12 +307,41 @@ def get_feed(
     )
 
     my_reactions = _reactions_for(profile_id, [r["id"] for r in rows])
-    posts = [_serialize_post(r, my_reactions.get(r["id"], {})) for r in rows]
+    posts: List[Dict[str, Any]] = []
+    for row in rows:
+        try:
+            posts.append(_serialize_post(row, my_reactions.get(row["id"], {})))
+        except Exception:  # noqa: BLE001 — one bad row must not 500 the feed
+            _LOG.info(
+                "community: skipping unreadable feed row %s",
+                row.get("id"),
+                exc_info=True,
+            )
     _attach_missing_lifts(posts)
+
+    # Fetch the viewer's known-people set once per call, not once per post —
+    # and skip it entirely when there's nothing to rank.
+    known_people = _known_people(profile_id) if posts else set()
+    now_ts = _now().timestamp()
 
     def sort_key(p: Dict[str, Any]):
         boost = _STAFF_BOOST_SECONDS if p["author"]["verified"] else 0
-        return (p["pinned"], _parse_ts(p["created_at"]) + boost)
+        created_ts = _parse_ts(p["created_at"])
+        effective_ts = created_ts + boost
+        age_seconds = now_ts - created_ts
+        author_id = p["author"]["profile_id"]
+        needs_floor = (
+            not p["pinned"]
+            and p["reaction_count"] == 0
+            and author_id is not None
+            and str(author_id) != str(profile_id)
+            and str(author_id) in known_people
+            and _FLOOR_MIN_AGE_SECONDS <= age_seconds <= _FLOOR_MAX_AGE_SECONDS
+        )
+        p["needs_validation"] = needs_floor
+        # Pinned still wins outright; the floor only decides ordering among
+        # everything else.
+        return (p["pinned"], needs_floor, effective_ts)
 
     posts.sort(key=sort_key, reverse=True)
     return posts
@@ -415,14 +473,14 @@ def _place_columns(place: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 def _serialize_place(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The post's location pin, or None when the author didn't add one."""
     label = str(row.get("place_label") or "").strip()
-    lat = row.get("place_lat")
-    lng = row.get("place_lng")
-    if not label and lat is None:
+    lat = geo.to_float(row.get("place_lat"))
+    lng = geo.to_float(row.get("place_lng"))
+    if not label and lat is None and lng is None:
         return None
     return {
         "label": label or None,
-        "lat": float(lat) if lat is not None else None,
-        "lng": float(lng) if lng is not None else None,
+        "lat": lat,
+        "lng": lng,
     }
 
 
@@ -579,18 +637,10 @@ _POST_KINDS = {
 def toggle_reaction(profile_id: str, post_id: str, kind: str) -> Dict[str, Any]:
     if kind not in _REACTION_KINDS:
         kind = _DEFAULT_REACTION
-    post = (
-        _supa()
-        .table("community_posts")
-        .select("id")
-        .eq("id", post_id)
-        .limit(1)
-        .execute()
-        .data
-        or []
-    )
-    if not post:
-        raise PostNotFound(post_id)
+    # Reuse the shared lookup (raises PostNotFound the same way a bare id-only
+    # select did) so we also get author_profile_id for the notify decision
+    # below without a second query.
+    post = _get_post_or_raise(post_id)
 
     existing = (
         _supa()
@@ -625,12 +675,22 @@ def toggle_reaction(profile_id: str, post_id: str, kind: str) -> Dict[str, Any]:
     except Exception:  # noqa: BLE001
         _LOG.debug("community: reaction_count sync failed", exc_info=True)
 
+    post_author_id = post.get("author_profile_id")
+    # Notify only on a fresh add, never on un-react, and never when the poster
+    # reacted to their own post. The router (not this service) owns the actual
+    # background dispatch — see routers/community.py.
+    notify = bool(
+        reacted and post_author_id and str(post_author_id) != str(profile_id)
+    )
+
     return {
         "post_id": post_id,
         "reacted": reacted,
         "reaction_counts": counts,
         "reaction_count": total,
         "my_reactions": reactions.get("mine") or [],
+        "post_author_id": post_author_id,
+        "notify": notify,
     }
 
 
@@ -776,23 +836,40 @@ def list_comments(
     truncated reply thread reads as broken.
     """
     _get_post_or_raise(post_id)
-    rows = (
+    tops = (
         _supa()
         .table("community_post_comments")
         .select("*")
         .eq("post_id", post_id)
         .eq("status", "visible")
+        .is_("parent_comment_id", "null")
         .order("created_at", desc=True)
         .limit(max(1, min(limit, _COMMENT_PAGE_LIMIT)))
         .execute()
         .data
         or []
     )
+    # Replies are fetched separately, keyed to the page of parents above —
+    # a single flat limit over tops+replies would drop a fresh reply whose
+    # old parent ages out of the window.
+    replies_rows: List[Dict[str, Any]] = []
+    if tops:
+        replies_rows = (
+            _supa()
+            .table("community_post_comments")
+            .select("*")
+            .eq("post_id", post_id)
+            .eq("status", "visible")
+            .in_("parent_comment_id", [str(t["id"]) for t in tops])
+            .execute()
+            .data
+            or []
+        )
 
+    rows = tops + replies_rows
     my_reactions = _comment_reactions_for(profile_id, [r["id"] for r in rows])
-    tops = [r for r in rows if not r.get("parent_comment_id")]
     by_parent: Dict[str, List[Dict[str, Any]]] = {}
-    for r in rows:
+    for r in replies_rows:
         parent = r.get("parent_comment_id")
         if parent:
             by_parent.setdefault(str(parent), []).append(r)
@@ -866,10 +943,16 @@ def create_comment(
 
     # Replies are one level deep: replying to a reply attaches to its parent.
     parent_id: Optional[str] = None
+    parent_author_id: Optional[str] = None
     if parent_comment_id:
         parent = _get_comment_or_raise(str(parent_comment_id).strip())
         if str(parent.get("post_id")) != str(post_id):
             raise CommentValidation("That comment isn't on this post.")
+        # Capture the IMMEDIATE parent's author before re-parenting below — that
+        # is who the user actually hit "reply" on, and who should be notified.
+        # A reply-to-a-reply gets re-attached to the top-level comment for
+        # display, but the notification still targets the person replied to.
+        parent_author_id = parent.get("author_profile_id")
         parent_id = str(parent.get("parent_comment_id") or parent["id"])
 
     profile = supabase_db.get_profile_by_id(profile_id) or {}
@@ -895,9 +978,16 @@ def create_comment(
         _bump_reply_count(parent_id)
     comment_count = _sync_comment_count(post_id)
     track(profile_id, "engaged", {"action": "comment", "post_id": post_id})
+    # The router decides what to actually push: when parent_author_id and
+    # post_author_id are the same person (you replied on your own post), only
+    # one notification should go out — the reply one, not a duplicate
+    # "commented on your post" push.
     return {
         "comment": _serialize_comment(created, {}, viewer_id=profile_id),
         "comment_count": comment_count,
+        "post_author_id": post.get("author_profile_id"),
+        "parent_author_id": parent_author_id,
+        "comment_id": created["id"],
     }
 
 
@@ -993,12 +1083,21 @@ def toggle_comment_reaction(
     except Exception:  # noqa: BLE001
         _LOG.debug("community: comment reaction_count sync failed", exc_info=True)
 
+    comment_author_id = comment.get("author_profile_id")
+    # Same notify rule as toggle_reaction: fresh add only, never self-react.
+    notify = bool(
+        reacted and comment_author_id and str(comment_author_id) != str(profile_id)
+    )
+
     return {
         "comment_id": comment_id,
         "reacted": reacted,
         "reaction_counts": counts,
         "reaction_count": total,
         "my_reactions": reactions.get("mine") or [],
+        "comment_author_id": comment_author_id,
+        "post_id": comment.get("post_id"),
+        "notify": notify,
     }
 
 

@@ -11,6 +11,7 @@ from app.services.admin_stripe_metrics import get_stripe_business_metrics
 from app.services.coaching_2on1_blast import list_leads as list_2on1_leads
 from app.services.coaching_db import fetch_all_rows, get_coaching_supabase
 from app.services.coaching_public import is_live_rsvp_source
+from app.services.community_growth_metrics import get_community_growth_metrics
 
 LEAD_MRR_CENTS = 10_000  # $100/mo per lead (launch offer)
 _JACOB_NUNO_SOURCE = "jacob-and-nuno"
@@ -627,6 +628,7 @@ def get_business_overview() -> Dict[str, Any]:
     return {
         "lead_mrr_cents": LEAD_MRR_CENTS,
         "app_metrics": get_app_usage_metrics(),
+        "community_growth": get_community_growth_metrics(),
         "stripe_metrics": get_stripe_business_metrics(),
         "revenuecat_metrics": get_revenuecat_business_metrics(),
         "totals": {
