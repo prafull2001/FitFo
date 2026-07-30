@@ -177,6 +177,7 @@ class CheckinRequest(BaseModel):
 
 
 class IntakeSubmissionRequest(BaseModel):
+    preferred_name: Optional[str] = Field(default=None, max_length=80)
     primary_goal: str = Field(..., min_length=1, max_length=120)
     goal_detail: str = Field(..., min_length=1, max_length=2000)
     goal_timeframe: str = Field(..., min_length=1, max_length=120)
@@ -271,6 +272,10 @@ class NutritionMealRerollRequest(BaseModel):
     day: str = Field(..., min_length=3, max_length=3)
     meal_id: Optional[str] = Field(default=None, max_length=240)
     slot: Optional[str] = Field(default=None, max_length=40)
+
+
+class NutritionGenerateRecipeRequest(BaseModel):
+    prompt: str = Field(..., min_length=2, max_length=500)
 
 
 @router.get("/me")
@@ -879,6 +884,28 @@ def create_saved_meal(
         raise HTTPException(status_code=400, detail=f"Could not save meal: {exc}") from exc
 
 
+@router.put("/nutrition/saved-meals/{meal_id}")
+def update_saved_meal(
+    meal_id: str,
+    body: NutritionSavedMealRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    client = _require_linked_client(profile_id)
+    try:
+        meal = coaching_nutrition_service.update_saved_meal(
+            str(client["id"]), meal_id, body.model_dump(exclude_none=True)
+        )
+        if not meal:
+            raise HTTPException(status_code=404, detail="meal_not_found")
+        return {"ok": True, "meal": meal}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update saved meal: {exc}") from exc
+
+
 @router.delete("/nutrition/saved-meals/{meal_id}")
 def delete_saved_meal(
     meal_id: str,
@@ -1220,6 +1247,36 @@ def reroll_nutrition_meal(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not reroll meal: {exc}") from exc
+
+
+@router.post("/nutrition/generate-recipe")
+def generate_nutrition_recipe(
+    body: NutritionGenerateRecipeRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Generate one cookable recipe from a description or ingredient list."""
+    try:
+        client = _require_linked_client(profile_id)
+        result = coaching_nutrition_service.generate_client_recipe(
+            str(client["id"]),
+            prompt=body.prompt,
+        )
+        return {
+            "status": result.get("status"),
+            "meal": result.get("meal"),
+        }
+    except HTTPException:
+        raise
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not generate recipe: {exc}") from exc
 
 
 def _await_and_store_meal_plan(client_id: str, job_id: str) -> None:

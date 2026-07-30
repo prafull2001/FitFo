@@ -19,15 +19,15 @@ export function buildRestCompleteNotificationCopy(args: {
   nextExerciseName?: string | null;
 }): { title: string; body: string } | null {
   const name = args.nextExerciseName?.trim();
-  if (!name) {
-    return null;
-  }
-  if (/^workout complete$/i.test(name)) {
+  if (name && /^workout complete$/i.test(name)) {
+    // Nothing left to do — a "rest's up" ping would be noise.
     return null;
   }
 
   return {
     title: "Rest's up",
-    body: `Ready for ${name}.`,
+    // A blank name (mid-swap races, custom exercises) must not silently
+    // drop the ping — fall back to generic copy instead.
+    body: name ? `Ready for ${name}.` : "Ready for your next set.",
   };
 }

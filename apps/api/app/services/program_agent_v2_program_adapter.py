@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from app.services.program_agent_v2_adaptation_contracts import AdaptedWeekTwo
 from app.services.program_agent_v2_exercise_catalog import get_v2_exercise
@@ -24,6 +24,86 @@ def _rep_range_label(rep_range: Any) -> str:
     return text.replace("_", "-")
 
 
+def _exercise_review_warnings(
+    review_reasons: Sequence[str],
+) -> dict[tuple[str, str, str], str]:
+    """Map selected-exercise pain warnings to coach-editor rows."""
+    out: dict[tuple[str, str, str], str] = {}
+    prefix = "candidate_warning: "
+    marker = "pain_region_overlap:"
+    for reason in review_reasons:
+        if not isinstance(reason, str) or not reason.startswith(prefix):
+            continue
+        payload = reason[len(prefix) :]
+        if ": " not in payload:
+            continue
+        location, warning = payload.split(": ", 1)
+        if not warning.startswith(marker):
+            continue
+        parts = location.split("/")
+        if len(parts) != 3 or not all(parts):
+            continue
+        region = warning[len(marker) :].strip().replace("_", " ")
+        if not region:
+            continue
+        out[(parts[0], parts[1], parts[2])] = (
+            f"{region.title()} pain needs review for this exercise — "
+            "substitute it if it aggravates the client."
+        )
+    return out
+
+
+def _append_pain_limited_placeholders(
+    workouts: list[dict[str, Any]],
+    *,
+    reviewed: ReviewedInitialWeek,
+    review_reasons: Sequence[str],
+    lifecycle_program_id: str,
+    week_revision_id: str,
+    week_number: int,
+) -> None:
+    """Add coach-only blank rows for omitted pain-limited slots."""
+    role_by_slot: dict[str, str] = {}
+    prefix = "pain_limited_role_unavailable: "
+    for reason in review_reasons:
+        if not isinstance(reason, str) or not reason.startswith(prefix):
+            continue
+        parts = reason[len(prefix) :].split("/", 1)
+        if len(parts) == 2 and all(parts):
+            role_by_slot[parts[0]] = parts[1]
+
+    workouts_by_id = {
+        str(workout.get("workout_id") or ""): workout for workout in workouts
+    }
+    for key in reviewed.assembled.provenance.omitted_slot_ids:
+        if "/" not in key:
+            continue
+        workout_id, slot_id = key.split("/", 1)
+        role_id = role_by_slot.get(slot_id)
+        workout = workouts_by_id.get(workout_id)
+        if not role_id or workout is None:
+            continue
+        workout.setdefault("exercises", []).append(
+            {
+                "name": "",
+                "sets": "",
+                "reps": "",
+                "notes": "",
+                "slot_id": slot_id,
+                "role_id": role_id,
+                "program_agent_version": 2,
+                "lifecycle_program_id": lifecycle_program_id,
+                "week_revision_id": week_revision_id,
+                "week_number": week_number,
+                "workout_id": workout_id,
+                "coach_review_warning": (
+                    "No pain-safe catalog match for this slot — choose a "
+                    "substitute manually or leave it blank."
+                ),
+            }
+        )
+
+
 def _slot_to_exercise(
     slot: Any,
     *,
@@ -32,6 +112,7 @@ def _slot_to_exercise(
     week_revision_id: str,
     week_number: int,
     client_safe: bool,
+    coach_review_warning: str | None = None,
 ) -> dict[str, Any]:
     exercise_id = str(slot.exercise_id)
     role_id = getattr(slot.role_id, "value", slot.role_id)
@@ -53,6 +134,8 @@ def _slot_to_exercise(
         reason = getattr(slot, "selection_reason", None) or getattr(slot, "rationale", None)
         if reason:
             row["selection_reason"] = str(reason)
+        if coach_review_warning:
+            row["coach_review_warning"] = coach_review_warning
     return row
 
 
@@ -63,6 +146,7 @@ def _workout_to_view(
     week_revision_id: str,
     week_number: int,
     client_safe: bool,
+    exercise_review_warnings: Mapping[tuple[str, str, str], str] | None = None,
 ) -> dict[str, Any]:
     workout_id = str(workout.workout_id)
     exercises = tuple(getattr(workout, "exercises", ()) or ())
@@ -85,6 +169,15 @@ def _workout_to_view(
                 week_revision_id=week_revision_id,
                 week_number=week_number,
                 client_safe=client_safe,
+                coach_review_warning=(
+                    (exercise_review_warnings or {}).get(
+                        (
+                            workout_id,
+                            str(slot.slot_id),
+                            str(slot.exercise_id),
+                        )
+                    )
+                ),
             )
             for slot in exercises
         ],
@@ -102,6 +195,7 @@ def reviewed_week_to_coach_program_view(
 ) -> dict[str, Any]:
     proposal = reviewed.assembled.proposal
     week_number = 1
+    exercise_warnings = _exercise_review_warnings(review_reasons)
     workouts = [
         _workout_to_view(
             w,
@@ -109,9 +203,18 @@ def reviewed_week_to_coach_program_view(
             week_revision_id=week_revision_id,
             week_number=week_number,
             client_safe=False,
+            exercise_review_warnings=exercise_warnings,
         )
         for w in proposal.week.workouts
     ]
+    _append_pain_limited_placeholders(
+        workouts,
+        reviewed=reviewed,
+        review_reasons=review_reasons,
+        lifecycle_program_id=lifecycle_program_id,
+        week_revision_id=week_revision_id,
+        week_number=week_number,
+    )
     warnings = list(proposal.warnings or ())
     if requires_coach_review:
         warnings.extend(review_reasons)
@@ -150,6 +253,7 @@ def adapted_week_to_coach_program_view(
 ) -> dict[str, Any]:
     proposal = adapted.proposal
     week_number = int(proposal.week_number)
+    exercise_warnings = _exercise_review_warnings(review_reasons)
     workouts = [
         _workout_to_view(
             w,
@@ -157,6 +261,7 @@ def adapted_week_to_coach_program_view(
             week_revision_id=week_revision_id,
             week_number=week_number,
             client_safe=False,
+            exercise_review_warnings=exercise_warnings,
         )
         for w in proposal.workouts
     ]
@@ -248,6 +353,7 @@ def strip_internal_fields(view: Mapping[str, Any]) -> dict[str, Any]:
         "compiled_results",
         "source_context",
         "selection_reason",
+        "coach_review_warning",
     }
     out = {k: v for k, v in dict(view).items() if k not in blocked}
     weeks = []
@@ -261,6 +367,10 @@ def strip_internal_fields(view: Mapping[str, Any]) -> dict[str, Any]:
             exercises = []
             for ex in workout.get("exercises") or []:
                 if not isinstance(ex, dict):
+                    continue
+                if not str(ex.get("name") or "").strip() and ex.get(
+                    "coach_review_warning"
+                ):
                     continue
                 exercises.append({k: v for k, v in ex.items() if k not in blocked})
             workouts.append({**workout, "exercises": exercises, "note": None})

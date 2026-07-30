@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 
-// Unlisted page: not in Nav, Footer, or sitemap.ts, and not linked from any
-// other page. `robots: noindex` keeps it out of search results even if a
-// crawler ever finds the URL. Used to confirm team identity for vendors
+// Linked from the site footer. `robots: noindex` keeps it out of search results
+// even if a crawler finds the URL. Used to confirm team identity for vendors
 // (e.g. Twilio) who need a public link to verify a requester acts for Fitfo.
 export const metadata: Metadata = {
   title: "Team",
@@ -46,8 +45,13 @@ const TEAM = [
   },
   {
     name: "Ethan Wolk",
-    role: "Head of Influencer Outreach",
-    bio: "Leads outreach and influencer contact.",
+    role: "Chief GTM Officer",
+    bio: "Leads go-to-market strategy and growth.",
+  },
+  {
+    name: "Onkare Gore",
+    role: "Head of Media",
+    bio: "Leads media production and content.",
   },
 ];
 

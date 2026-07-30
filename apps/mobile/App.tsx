@@ -340,6 +340,7 @@ import {
 import { shouldPresentProIntroTrial } from "./src/lib/proTrial";
 import { LiveWorkoutActivity } from "./src/lib/liveWorkoutActivity";
 import { getWorkoutHubFreezeReferenceMs } from "./src/lib/workoutTimer";
+import { monotonicToWallMs } from "./src/lib/monotonicClock";
 import {
   buildWorkoutEnergySummary,
   type WorkoutEnergySummary,
@@ -388,6 +389,8 @@ import {
 import {
   buildCardioCompletedWorkoutRequest,
   buildCardioExercises,
+  buildRecentCardioSessions,
+  cardioPriorLongestMi,
   createOptimisticCardioCompletedWorkout,
 } from "./src/lib/cardio/cardioCompletedWorkout";
 import { normalizeModalityKey } from "./src/lib/cardio/cardioMetrics";
@@ -607,7 +610,10 @@ import {
   markCommunityFeedSeen,
   trackCommunity,
 } from "./src/lib/community";
-import { shareSessionWinsToCommunity } from "./src/lib/communityWins";
+import {
+  shareCardioWinToCommunity,
+  shareSessionWinsToCommunity,
+} from "./src/lib/communityWins";
 import { refreshLeaderboardAfterWorkout, refreshLeaderboardCaches, refreshStreakLeaderboard, getCachedLeaderboard } from "./src/hooks/useLeaderboard";
 import { resolveCurrentUserStreakDays } from "./src/lib/currentUserStreak";
 import { refetchCoachingCoaches } from "./src/hooks/useCoachingCoaches";
@@ -1487,7 +1493,14 @@ export default function App() {
   const [pendingCommunityCoachDmId, setPendingCommunityCoachDmId] = useState<
     string | null
   >(null);
+  /** Member to open a friend DM with when Community mounts. */
+  const [pendingCommunityDmUserId, setPendingCommunityDmUserId] = useState<
+    string | null
+  >(null);
   const [communityUnreadCount, setCommunityUnreadCount] = useState(0);
+  /** Post to focus/highlight when Community mounts on the Feed tab (deep link). */
+  const [pendingCommunityFocusPostId, setPendingCommunityFocusPostId] =
+    useState<string | null>(null);
   const communityImpressionRef = useRef(false);
   // Which soft gate opened the upgrade sheet, so the paywall can lead with
   // context ("You've hit your free limit") instead of a generic pitch.
@@ -1594,7 +1607,7 @@ export default function App() {
       if (!id) continue;
       byId.set(id, {
         id,
-        name: coach.name,
+        name: coach.name?.trim() || coach.handle?.trim() || "Coach",
         handle: coach.handle ?? null,
         avatarUrl: coach.avatarUrl ?? null,
       });
@@ -2532,7 +2545,11 @@ export default function App() {
   }, [accessToken, currentUser?.id]);
 
   useEffect(() => {
-    if (!accessToken || !currentUser?.id || activeTab !== "saved") {
+    if (
+      !accessToken ||
+      !currentUser?.id ||
+      (activeTab !== "saved" && activeTab !== "feed")
+    ) {
       return;
     }
     void refreshCommunityUnread();
@@ -2542,10 +2559,50 @@ export default function App() {
     return () => clearInterval(timer);
   }, [accessToken, activeTab, currentUser?.id, refreshCommunityUnread]);
 
+  // Feed tab becomes active → clear its badge, same as the FAB's
+  // handleOpenCommunity did. Keyed on activeTab so this fires whether the
+  // tab was reached by tapping it directly or via a notification deep link
+  // (handleInboxNotificationAction sets activeTab without going through
+  // handleSelectMainTab).
+  useEffect(() => {
+    if (activeTab !== "feed") {
+      return;
+    }
+    setCommunityUnreadCount(0);
+    void markCommunityFeedSeen().catch(() => undefined);
+  }, [activeTab]);
+
   const handleCloseCommunity = useCallback(() => {
     setIsCommunityVisible(false);
     setCommunityInitialTab(null);
     setPendingCommunityCoachDmId(null);
+    setPendingCommunityDmUserId(null);
+  }, []);
+
+  /**
+   * Community → empty DM inbox → "Find friends". Friend discovery lives in the
+   * Leaderboard hub page, so close Community and route there; the leaderboard
+   * only renders on the Workouts tab, so switch tabs first.
+   */
+  const handleOpenFriendsFromCommunity = useCallback(() => {
+    setIsCommunityVisible(false);
+    setCommunityInitialTab(null);
+    setPendingCommunityCoachDmId(null);
+    setPendingCommunityDmUserId(null);
+    setActiveTab("saved");
+    setHubSubpage("leaderboard");
+  }, []);
+
+  /**
+   * Leaderboard → member profile → "Message". Friend DMs live in Community →
+   * Chat → Friends, so close the hub page and overlay Community there.
+   */
+  const handleMessageMember = useCallback((memberId: string) => {
+    setHubSubpage(null);
+    setPendingCommunityCoachDmId(null);
+    setPendingCommunityDmUserId(memberId);
+    setCommunityInitialTab("chat");
+    setIsCommunityVisible(true);
   }, []);
 
   const openCoachChatThread = useCallback(
@@ -2711,7 +2768,7 @@ export default function App() {
       }
       posthog.capture("notification_opened", {
         kind,
-        promo_code: promoCode || undefined,
+        promo_code: promoCode || null,
       });
       if (isPro || isProEntitlementLoading) {
         return;
@@ -2899,13 +2956,24 @@ export default function App() {
       // mid-rest. If this session is genuinely still resting, ActiveWorkoutScreen
       // re-schedules it on mount, so only cancel when nothing is actively resting.
       const restEndAtMs = restored?.restEndAtMs ?? null;
-      const stillResting = restEndAtMs != null && restEndAtMs > Date.now();
+      // restEndAtMs lives in the monotonic domain — convert before comparing
+      // against the wall clock (identity in a fresh process, where the
+      // monotonic clock re-anchored to wall time at load).
+      const stillResting =
+        restEndAtMs != null && monotonicToWallMs(restEndAtMs) > Date.now();
       if (!stillResting) {
         void cancelRestCompleteCue();
       }
       if (!restored) {
         // Empty disk must not wipe a live in-memory session (race with auth
         // re-apply mid-workout). Only hydrate when storage has data.
+        //
+        // ActivityKit activities outlive the process: with no session on disk
+        // AND none in memory, any surviving Live Activity is an orphan from a
+        // force-quit workout — end it or it haunts the Lock Screen for hours.
+        if (activeSessionRef.current == null) {
+          void LiveWorkoutActivity.end();
+        }
         return;
       }
       setActiveSession({
@@ -3446,6 +3514,14 @@ export default function App() {
           setActiveTab("saved");
           setIsCreatorWorkoutsVisible(true);
           setSelectedCreator(null);
+          return;
+        case "community_post":
+          // Direct setActiveTab (not handleSelectMainTab, which is declared
+          // later in this component and isn't safe to reference from a
+          // callback created up here) — matches the existing "tab"/"coaching"
+          // cases just above.
+          setPendingCommunityFocusPostId(action.postId);
+          setActiveTab("feed");
           return;
         case "leaderboard":
           openLeaderboardFromNotification();
@@ -7525,6 +7601,12 @@ export default function App() {
     ],
   );
 
+  /** One-tap repeat chips for the cardio quick-log setup. */
+  const recentCardioSessions = useMemo(
+    () => buildRecentCardioSessions(completedWorkouts),
+    [completedWorkouts],
+  );
+
   const handleCardioSessionComplete = useCallback(
     async (result: CardioSessionResult) => {
       if (!accessToken || !currentUser?.id) {
@@ -7571,7 +7653,8 @@ export default function App() {
       const durationSec = Math.max(5, result.activeSeconds);
       const exercises = buildCardioExercises(result);
       const workoutPlan = {
-        title: exercises[0]?.name ?? "Cardio",
+        // Prefer the athlete's own title ("Morning Row") over the modality label.
+        title: result.title?.trim() || exercises[0]?.name || "Cardio",
         workout_type: "cardio",
         equipment: [] as string[],
         blocks: [],
@@ -7693,6 +7776,32 @@ export default function App() {
             }
           : prev,
       );
+
+      // Cardio belongs in the Wins feed exactly like lifting sessions do —
+      // best-effort, never blocks the save/celebration path.
+      const distanceMi =
+        result.distance != null && result.distance > 0
+          ? result.distanceUnit === "km"
+            ? result.distance / 1.609344
+            : result.distance
+          : null;
+      const cardioModalityKey = normalizeModalityKey(result.modality);
+      void shareCardioWinToCommunity({
+        accessToken,
+        userId: currentUser.id,
+        completedWorkoutId: completed.id,
+        title: workoutPlan.title,
+        modality: cardioModalityKey,
+        durationSec,
+        distanceMi,
+        streakDays: streak.streakDays,
+        source: result.source,
+        priorLongestMi: cardioPriorLongestMi(
+          completedWorkouts,
+          cardioModalityKey,
+          completed.id,
+        ),
+      });
 
       void scheduleNextWorkoutNudgeIfNeeded({
         rows: scheduledWorkoutsRef.current,
@@ -7836,10 +7945,15 @@ export default function App() {
       // athlete connected it in Settings; runs alongside the backend save so
       // a failure on either side never blocks the other.
       const healthFinishedAtMs = finishedAtMs;
+      // workoutPausedAtWallMs is a monotonic-domain stamp; convert before
+      // differencing against the wall-clock finish time.
       const healthPausedMs =
         (session.workoutPausedAccumulatorMs ?? 0) +
         (session.workoutPausedAtWallMs != null
-          ? Math.max(0, healthFinishedAtMs - session.workoutPausedAtWallMs)
+          ? Math.max(
+              0,
+              healthFinishedAtMs - monotonicToWallMs(session.workoutPausedAtWallMs),
+            )
           : 0);
       const activeDurationSeconds = Math.max(
         0,
@@ -9994,7 +10108,9 @@ export default function App() {
         activeSession.workoutPausedAtWallMs != null &&
         Number.isFinite(activeSession.workoutPausedAtWallMs)
       ) {
-        pausedMs += Date.now() - activeSession.workoutPausedAtWallMs;
+        // Monotonic-domain stamp — convert before differencing against wall.
+        pausedMs +=
+          Date.now() - monotonicToWallMs(activeSession.workoutPausedAtWallMs);
       }
       const endMs = activeSession.hubTimerFrozenWallMs ?? Date.now();
       const durationSeconds = Math.max(
@@ -11369,6 +11485,27 @@ export default function App() {
       );
     }
 
+    if (tab === "feed") {
+      if (!currentUser) {
+        return null;
+      }
+      // No `onClose` — Community renders embedded (no chevron, tab-bar-aware
+      // scroll padding). `focusPostId` deep-links a tapped "community_post"
+      // inbox notification straight to that post (see
+      // handleInboxNotificationAction above).
+      return (
+        <CommunityScreen
+          accessToken={accessToken}
+          coachInbox={communityCoachInbox}
+          focusPostId={pendingCommunityFocusPostId}
+          themeMode={themeMode}
+          viewerUserId={currentUser.id}
+          onOpenPaywall={handleOpenCommunityUpgrade}
+          onStartWorkout={handleStartCommunityWorkout}
+        />
+      );
+    }
+
     if (tab === "charts") {
       return currentUser ? (
         <ProgressChartsScreen
@@ -11980,7 +12117,7 @@ export default function App() {
     !isCoachingConnectionVisible &&
     !selectedSavedRoutine &&
     !selectedCompletedWorkout &&
-    (["saved", "coaching"] as AppTab[]).includes(activeTab);
+    (["saved", "feed", "coaching"] as AppTab[]).includes(activeTab);
 
   // Keep the pager mounted for shell overlays (settings, logs, etc.) so back
   // navigation is instant instead of remounting three tab pages. Hub immersive
@@ -11989,7 +12126,7 @@ export default function App() {
   // destroy the modal the moment it opens.
   const mainTabPagerMounted =
     hasAppAccess &&
-    (["saved", "coaching", "logs", "coach"] as AppTab[]).includes(
+    (["saved", "feed", "coaching", "logs", "coach"] as AppTab[]).includes(
       activeTab === "profile" ? "saved" : activeTab,
     ) &&
     !(activeSession && isActiveWorkoutVisible) &&
@@ -12092,9 +12229,17 @@ export default function App() {
       <DeviceInsetsProvider>
       <SafeAreaView
         edges={
-          Platform.OS === "android"
-            ? ["top", "left", "right", "bottom"]
-            : ["left", "right"]
+          // Welcome landing is edge-to-edge under the status bar (video hero).
+          !currentUser &&
+          !coachSession &&
+          !coachAuthVisible &&
+          !coachingCodeEntryVisible &&
+          authMode !== "otp" &&
+          authLandingIndex === 0
+            ? ["left", "right"]
+            : Platform.OS === "android"
+              ? ["top", "left", "right", "bottom"]
+              : ["left", "right"]
         }
         style={styles.safeArea}
       >
@@ -12329,10 +12474,12 @@ export default function App() {
                     accessToken={accessToken}
                     coachInbox={communityCoachInbox}
                     initialCoachDmId={pendingCommunityCoachDmId}
+                    initialDmUserId={pendingCommunityDmUserId}
                     initialTab={communityInitialTab}
                     themeMode={themeMode}
                     viewerUserId={currentUser.id}
                     onClose={handleCloseCommunity}
+                    onOpenFriends={handleOpenFriendsFromCommunity}
                     onOpenPaywall={handleOpenCommunityUpgrade}
                     onStartWorkout={handleStartCommunityWorkout}
                   />
@@ -12489,6 +12636,7 @@ export default function App() {
               {isBottomNavVisible ? (
                 <BottomNav
                   activeTab={bottomNavActiveTab}
+                  badges={{ feed: communityFabUnreadCount }}
                   onChangeTab={handleSelectMainTab}
                   onImportWorkout={() => {
                     setIsFitnessProfileVisible(false);
@@ -13010,6 +13158,7 @@ export default function App() {
           completedWorkouts={completedWorkouts}
           onClose={() => setHubSubpage(null)}
           onHopInWorkout={handleHopInFromLive}
+          onMessageMember={handleMessageMember}
           themeMode={themeMode}
           userId={currentUser?.id ?? null}
         />
@@ -13307,6 +13456,7 @@ export default function App() {
           <LogCardioModal
             themeMode={themeMode}
             bodyWeightLbs={resolveAthleteWeightLbs(currentUser, bodyWeightEntries).weightLbs}
+            recentSessions={recentCardioSessions}
             visible={hasAppAccess && isLogCardioVisible}
             onClose={() => setIsLogCardioVisible(false)}
             onComplete={handleCardioSessionComplete}

@@ -18,9 +18,11 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     UploadFile,
     status,
 )
+from fastapi.responses import JSONResponse
 
 from app.routers.deps import require_profile_id
 from app.schemas.challenges import (
@@ -40,12 +42,38 @@ from app.services import (
     challenge_engine,
     freemium_limits,
     friend_notifications,
+    public_challenges,
     supabase_db,
+)
+from app.services.schema_migrations import (
+    is_missing_table_error,
+    missing_table_http_detail,
 )
 
 router = APIRouter(prefix="/challenges", tags=["challenges"])
 
 _MAX_PROOF_BYTES = supabase_db.CHALLENGE_MEDIA_MAX_BYTES
+
+# Furthest a scheduled challenge start can sit in the future.
+MAX_SCHEDULED_START_DAYS_AHEAD = 30
+
+_SOCIAL_MIGRATION_FILE = "210_viral_social_feed.sql"
+
+
+def _public_guard(exc: Exception) -> None:
+    """Turn 'column missing' into a clean 503 pointing at the migration.
+
+    The public-challenge columns (join_policy, is_official, participant_count)
+    arrive in 210; without it, browsing would otherwise 500 opaquely.
+    """
+    for column in ("join_policy", "is_official", "participant_count", "cover_emoji"):
+        if is_missing_table_error(exc, column):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=missing_table_http_detail(
+                    f"challenges.{column}", _SOCIAL_MIGRATION_FILE
+                ),
+            ) from exc
 
 
 # --- serialization ---------------------------------------------------------
@@ -181,12 +209,32 @@ def _require_participant(challenge_id: str, profile_id: str) -> Dict[str, Any]:
     return participant
 
 
+def _load_public_challenges_response(
+    profile_id: str, *, limit: int = 40
+) -> Dict[str, Any]:
+    try:
+        return public_challenges.list_public_challenges(profile_id, limit=limit)
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _public_guard(exc)
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load challenges: {exc}"
+        ) from exc
+
+
 # --- endpoints -------------------------------------------------------------
 
 @router.get("", response_model=ChallengeListResponse)
 def list_challenges(
     profile_id: str = Depends(require_profile_id),
-) -> ChallengeListResponse:
+    browse: Optional[str] = Query(
+        None,
+        description='Set to "public" for the open-challenge shelf (shadow-safe fallback).',
+    ),
+) -> Any:
+    if browse == "public":
+        return JSONResponse(content=_load_public_challenges_response(profile_id))
     try:
         challenge_engine.recompute_user_challenges(profile_id)
         rows = supabase_db.list_challenges_for_user(profile_id)
@@ -229,7 +277,10 @@ def create_challenge(
     try:
         freemium_limits.assert_can_create_challenge(profile_id)
 
-        if body.metric_type in {"exercise_pr", "total_volume"} and body.target_value is None:
+        if (
+            body.metric_type in {"exercise_pr", "total_volume", "total_reps"}
+            and body.target_value is None
+        ):
             raise HTTPException(status_code=400, detail="Set a target value.")
 
         # workout_count never tracks exercises; empty list = any/all otherwise.
@@ -239,7 +290,30 @@ def create_challenge(
             else [e.strip() for e in body.target_exercises if e and e.strip()][:20]
         )
 
-        now_iso = challenge_engine._utc_now().isoformat()
+        now = challenge_engine._utc_now()
+        now_iso = now.isoformat()
+        # Scheduled starts: a future start_at makes this a visible upcoming
+        # challenge (status pending; the engine activates it when the window
+        # opens). Anything unparseable, past, or absurdly far out starts now.
+        start_iso = now_iso
+        initial_status = "active"
+        start_dt = challenge_engine._parse_dt(body.start_at)
+        if start_dt is not None and start_dt > now:
+            if (start_dt - now).days > MAX_SCHEDULED_START_DAYS_AHEAD:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Challenges can be scheduled at most "
+                        f"{MAX_SCHEDULED_START_DAYS_AHEAD} days ahead."
+                    ),
+                )
+            end_dt = challenge_engine._parse_dt(body.end_at)
+            if end_dt is not None and end_dt <= start_dt:
+                raise HTTPException(
+                    status_code=400, detail="The challenge must end after it starts."
+                )
+            start_iso = start_dt.isoformat()
+            initial_status = "pending"
         payload = {
             "host_id": profile_id,
             "title": body.title.strip(),
@@ -247,9 +321,9 @@ def create_challenge(
             "metric_type": body.metric_type,
             "target_exercises": exercises,
             "target_value": body.target_value,
-            "start_at": now_iso,
+            "start_at": start_iso,
             "end_at": body.end_at,
-            "status": "active",
+            "status": initial_status,
             "verification_rules": {
                 "is_required": bool(body.verification_required),
                 "mod_type": "peer",
@@ -319,6 +393,104 @@ def create_challenge(
         ) from exc
 
 
+# --- open public challenges ------------------------------------------------
+#
+# Registered before the `/{challenge_id}` routes below so literal path segments
+# win the match instead of being read as a challenge id.
+#
+# IMPORTANT: `GET /challenges/public` is ambiguous on deployments where
+# `GET /{challenge_id}` was registered first — FastAPI treats "public" as the
+# id and Postgres throws `invalid input syntax for type uuid: "public"`. The
+# canonical browse path is therefore `/browse/public` (two segments, never
+# shadowed). `/public` remains as a backward-compatible alias.
+#
+# Joining a public challenge is deliberately NOT metered against the freemium
+# join cap (freemium_limits.FREE_CHALLENGE_JOINS). That cap exists to bound
+# private friend challenges; public challenges are the discovery surface, and
+# gating them would throttle the thing that brings people in.
+
+
+@router.get("/browse/public")
+def browse_public_challenges(
+    profile_id: str = Depends(require_profile_id),
+    limit: int = 40,
+) -> Dict[str, Any]:
+    """Canonical shelf URL — safe even when `/{challenge_id}` shadowed `/public`."""
+    return _load_public_challenges_response(profile_id, limit=limit)
+
+
+@router.get("/public")
+def list_public_challenges_route(
+    profile_id: str = Depends(require_profile_id),
+    limit: int = 40,
+) -> Dict[str, Any]:
+    """Backward-compatible alias for `/browse/public`."""
+    return _load_public_challenges_response(profile_id, limit=limit)
+
+
+@router.get("/public/{challenge_id}")
+def get_public_challenge(
+    challenge_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Detail + leaderboard. Readable before joining so people can browse in."""
+    try:
+        return public_challenges.get_public_challenge(
+            profile_id, challenge_id.strip()
+        )
+    except public_challenges.ChallengeNotFound as exc:
+        raise HTTPException(status_code=404, detail="Challenge not found.") from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _public_guard(exc)
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load challenge: {exc}"
+        ) from exc
+
+
+@router.put("/public/{challenge_id}/join")
+def join_public_challenge(
+    challenge_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return public_challenges.join_public_challenge(
+            profile_id, challenge_id.strip()
+        )
+    except public_challenges.ChallengeNotFound as exc:
+        raise HTTPException(status_code=404, detail="Challenge not found.") from exc
+    except public_challenges.NotJoinable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _public_guard(exc)
+        raise HTTPException(
+            status_code=500, detail=f"Failed to join challenge: {exc}"
+        ) from exc
+
+
+@router.put("/public/{challenge_id}/leave")
+def leave_public_challenge(
+    challenge_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return public_challenges.leave_public_challenge(
+            profile_id, challenge_id.strip()
+        )
+    except public_challenges.ChallengeNotFound as exc:
+        raise HTTPException(status_code=404, detail="Challenge not found.") from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _public_guard(exc)
+        raise HTTPException(
+            status_code=500, detail=f"Failed to leave challenge: {exc}"
+        ) from exc
+
+
 def _build_detail(challenge_id: str, *, viewer_id: str) -> ChallengeDetailResponse:
     challenge = supabase_db.get_challenge(challenge_id)
     if challenge is None:
@@ -347,6 +519,11 @@ def get_challenge_detail(
 ) -> ChallengeDetailResponse:
     try:
         challenge_id = challenge_id.strip()
+        if challenge_id in {"public", "browse"}:
+            raise HTTPException(
+                status_code=404,
+                detail="Use GET /challenges/browse/public for the open-challenge shelf.",
+            )
         _require_participant(challenge_id, profile_id)
         challenge = supabase_db.get_challenge(challenge_id)
         if challenge is None:

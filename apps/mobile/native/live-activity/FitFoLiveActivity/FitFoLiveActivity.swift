@@ -17,7 +17,10 @@ struct FitFoLiveActivityBundle: WidgetBundle {
 struct FitFoWorkoutLiveActivity: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: FitFoWorkoutAttributes.self) { context in
-      LockScreenView(state: context.state)
+      // `isStale` flips at the content's staleDate — set to the rest deadline
+      // by the host app — so the widget itself swaps a finished countdown for
+      // "rest over" copy even while the app is suspended in the background.
+      LockScreenView(state: context.state, isStale: context.isStale)
         .activityBackgroundTint(Color.black.opacity(0.85))
         .activitySystemActionForegroundColor(.white)
     } dynamicIsland: { context in
@@ -29,12 +32,12 @@ struct FitFoWorkoutLiveActivity: Widget {
           ExpandedTrailing(state: context.state)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          ExpandedBottom(state: context.state)
+          ExpandedBottom(state: context.state, isStale: context.isStale)
         }
       } compactLeading: {
         FitFoLogoMark(size: 18)
       } compactTrailing: {
-        CompactTrailing(state: context.state)
+        CompactTrailing(state: context.state, isStale: context.isStale)
       } minimal: {
         FitFoLogoMark(size: 18)
       }
@@ -62,6 +65,9 @@ private struct FitFoLogoMark: View {
 @available(iOS 16.2, *)
 private struct LockScreenView: View {
   let state: FitFoWorkoutAttributes.ContentState
+  let isStale: Bool
+
+  private var restEnded: Bool { state.phase == "rest" && isStale }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -76,7 +82,7 @@ private struct LockScreenView: View {
       }
 
       if state.phase == "rest" {
-        Text("Up next")
+        Text(restEnded ? "Rest over" : "Up next")
           .font(.system(size: 11, weight: .heavy))
           .foregroundColor(.orange)
           .textCase(.uppercase)
@@ -88,7 +94,15 @@ private struct LockScreenView: View {
         .lineLimit(2)
         .minimumScaleFactor(0.85)
 
-      if state.phase == "rest", let endsAt = state.restEndAt {
+      if restEnded {
+        HStack(spacing: 8) {
+          Image(systemName: "bolt.fill")
+            .foregroundColor(.orange)
+          Text(nextSetCallout(state))
+            .font(.system(size: 14, weight: .bold))
+            .foregroundColor(.white)
+        }
+      } else if state.phase == "rest", let endsAt = state.restEndAt {
         RestCountdownBlock(endsAt: endsAt, nextSet: state.nextSet, totalSets: state.totalSets)
       } else {
         Text(callout(for: state))
@@ -150,9 +164,14 @@ private struct SetPill: View {
 @available(iOS 16.2, *)
 private struct CompactTrailing: View {
   let state: FitFoWorkoutAttributes.ContentState
+  let isStale: Bool
 
   var body: some View {
-    if state.phase == "rest", let endsAt = state.restEndAt {
+    if state.phase == "rest", isStale {
+      Text("GO")
+        .font(.system(size: 13, weight: .heavy, design: .rounded))
+        .foregroundColor(.orange)
+    } else if state.phase == "rest", let endsAt = state.restEndAt {
       Text(timerInterval: safeTimerInterval(endingAt: endsAt), countsDown: true)
         .monospacedDigit()
         .frame(width: 52)
@@ -208,9 +227,20 @@ private struct ExpandedTrailing: View {
 @available(iOS 16.2, *)
 private struct ExpandedBottom: View {
   let state: FitFoWorkoutAttributes.ContentState
+  let isStale: Bool
 
   var body: some View {
-    if state.phase == "rest", let endsAt = state.restEndAt {
+    if state.phase == "rest", isStale {
+      HStack(spacing: 8) {
+        Image(systemName: "bolt.fill")
+          .foregroundColor(.orange)
+        Text(nextSetCallout(state))
+          .font(.system(size: 13, weight: .bold))
+          .foregroundColor(.white)
+        Spacer()
+      }
+      .padding(.horizontal, 4)
+    } else if state.phase == "rest", let endsAt = state.restEndAt {
       HStack(spacing: 10) {
         Text("Rest")
           .font(.system(size: 12, weight: .heavy))
@@ -248,6 +278,13 @@ private func callout(for state: FitFoWorkoutAttributes.ContentState) -> String {
   default:
     return "Log your set in Fitfo to start the rest timer."
   }
+}
+
+private func nextSetCallout(_ state: FitFoWorkoutAttributes.ContentState) -> String {
+  if let next = state.nextSet {
+    return "Set \(next)/\(max(state.totalSets, next, 1)) is waiting — go."
+  }
+  return "Back to your set."
 }
 
 /// A widget can be rendered after its deadline has passed. Constructing

@@ -21,7 +21,7 @@ export function buildLlmsTxt(): string {
     `- [Home](${SITE_URL}/): Product overview and download links`,
     `- [Support & FAQ](${SITE_URL}/support): Help center and billing support`,
     `- [Status](${SITE_URL}/status): Service status`,
-    `- [Coach applications](${SITE_URL}/coaching/apply): Apply to coach on FitFo`,
+    `- [Coach applications](${SITE_URL}/coaching/applications): Apply to coach on FitFo`,
     `- [Community moderator program](${SITE_URL}/community-moderator): Moderator applications`,
     "",
     "## Download",

@@ -13,6 +13,11 @@ from app.services.supabase_db import (
     list_completed_workouts,
 )
 
+# Owned by app/services/streak_freeze.py, defined here (not there) so that
+# module can import it without creating a circular import (streak_freeze
+# already imports timezone helpers from this module).
+STREAK_FREEZE_TAG = "streak_freeze"
+
 REST_DAY_TAG = "rest_day"
 REST_DAY_TITLE = "Rest day"
 REST_DAY_WORKOUT_PLAN = {
@@ -85,12 +90,12 @@ def is_rest_day_row(row: dict[str, Any]) -> bool:
 
 def is_real_workout_row(row: dict[str, Any]) -> bool:
     tags = _tags_list(row)
-    if REST_DAY_TAG in tags or ADMIN_STREAK_TAG in tags:
+    if REST_DAY_TAG in tags or ADMIN_STREAK_TAG in tags or STREAK_FREEZE_TAG in tags:
         return False
     plan = row.get("workout_plan") or {}
     if isinstance(plan, dict):
         wtype = plan.get("workout_type")
-        if wtype in ("rest_day", "admin_streak_restore"):
+        if wtype in ("rest_day", "admin_streak_restore", STREAK_FREEZE_TAG):
             return False
     return True
 

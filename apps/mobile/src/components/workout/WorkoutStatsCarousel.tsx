@@ -42,6 +42,7 @@ interface WorkoutStatsCarouselProps {
   energySummary?: WorkoutEnergySummary | null;
   recoveryPlan?: PostWorkoutRecoveryPlan | null;
   onSeePersonalizedTips?: () => void;
+  onOpenRecovery?: () => void;
   showPersonalizedTipsLock?: boolean;
   appleHealthSync?: AppleHealthWorkoutSyncResult | null;
   themeMode?: ThemeMode;
@@ -56,6 +57,7 @@ export function WorkoutStatsCarousel({
   energySummary = null,
   recoveryPlan = null,
   onSeePersonalizedTips,
+  onOpenRecovery,
   showPersonalizedTipsLock = false,
   appleHealthSync = null,
   themeMode = "dark",
@@ -154,6 +156,7 @@ export function WorkoutStatsCarousel({
                 <WorkoutRecoveryCarouselCard
                   fullWidth
                   inCarousel
+                  onOpenRecoveryHub={onOpenRecovery}
                   onSeePersonalizedTips={onSeePersonalizedTips}
                   plan={recoveryPlan!}
                   showPersonalizedTipsLock={showPersonalizedTipsLock}

@@ -576,6 +576,22 @@ export async function join2on1Presale(input: {
   });
 }
 
+/** Soft-save JN apply progress (basics / struggle / why / commitment / plan) before payment. */
+export async function save2on1ApplyProgress(input: {
+  name?: string;
+  phone: string;
+  email?: string;
+  source?: string;
+  stage: "basics" | "struggle" | "why" | "commitment" | "plan" | "checkout";
+  tier?: "starter" | "coaching" | "bundle";
+  audience_quiz?: PresaleAudienceQuizAnswers;
+}): Promise<{ ok: boolean; apply_stage?: string }> {
+  return request<{ ok: boolean; apply_stage?: string }>("/2on1-presale/apply-progress", {
+    method: "POST",
+    body: input,
+  });
+}
+
 export type TwoOnOnePresaleStats = {
   count: number;
   max: number;
@@ -1343,12 +1359,31 @@ export function getClientProgramNotes(clientId: string): Promise<ProgramMessageN
   );
 }
 
+/** Creator video a distilled rule was traced back to. */
+export interface CreatorBrainRuleSource {
+  video_id: string;
+  url: string;
+  quote?: string | null;
+}
+
+/** One rule with optional linked TikTok sources. */
+export interface CreatorBrainRule {
+  text: string;
+  sources: CreatorBrainRuleSource[];
+  quote?: string | null;
+}
+
 export interface CreatorBrainSection {
   title: string;
   /** The coach's own summary when they wrote one, else the distilled summary. */
   summary: string;
   /** Distilled points followed by any the coach added by hand. */
   points: string[];
+  /**
+   * Structured rules with linked creator videos. Prefer this over `points`
+   * when rendering the Brain UI so each claim can open its source clip.
+   */
+  rules?: CreatorBrainRule[];
   evidence: string[];
   confidence: "high" | "medium" | "low";
   /** The coach-authored subset of `points`, editable in the dashboard. */
@@ -1543,6 +1578,8 @@ export function runCreatorBrainDataPass(options?: {
       limit: options?.limit,
       dry_run: options?.dryRun || undefined,
     },
+    // Dry-run still waits on Apify for the next feed window.
+    timeoutMs: options?.dryRun ? 90_000 : 30_000,
   });
 }
 
@@ -2685,6 +2722,27 @@ export function checkHandleAvailability(handle: string): Promise<HandleAvailabil
   return request<HandleAvailability>(
     `/handle-available?handle=${encodeURIComponent(handle)}`,
   );
+}
+
+/** Claim a username during the public coach application flow. */
+export async function applicantCoachSignup(
+  handle: string,
+): Promise<{ coach: CoachProfile; handle: string }> {
+  const res = await fetch("/api/coaching/applicant-signup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ handle }),
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    token?: string;
+    coach?: CoachProfile;
+    detail?: string;
+  };
+  if (!res.ok || !json.token || !json.coach) {
+    throw new CoachingApiError(res.status, json.detail || "signup_failed");
+  }
+  await persistCoachSession(json.token);
+  return { coach: json.coach, handle: json.coach.handle ?? handle };
 }
 
 /** Claim a username, create the coach shell, and store the session token so the
@@ -4437,6 +4495,8 @@ export interface ProgramExercise {
   sets?: string;
   reps?: string;
   notes?: string;
+  /** Coach-only warning attached to a generated exercise; never sent to clients. */
+  coach_review_warning?: string;
   /** Links to a row in the shared app exercise catalog (`/exercises`). */
   exercise_id?: string;
   /** Cached demo poster URL so clients can show a thumbnail without re-resolving. */

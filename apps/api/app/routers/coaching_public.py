@@ -162,6 +162,27 @@ def list_coaches() -> JSONResponse:
     return cached_json_response({"coaches": coaches}, cache_control=CACHE_COACHES)
 
 
+@router.get("/rest-clips")
+def rest_browse_clips(
+    handles: str = Query(
+        "",
+        max_length=200,
+        description="Comma-separated creator handles, e.g. 'nunoliftz,jesse_wilson7'.",
+    ),
+    limit: int = Query(30, ge=1, le=60),
+) -> Dict[str, Any]:
+    """Real creator TikTok posts for the in-workout rest browse feed."""
+    from app.services import rest_browse_clips as clips_service
+
+    parsed = [part for part in (handles or "").split(",") if part.strip()]
+    try:
+        clips = clips_service.list_rest_browse_clips(parsed, limit=limit)
+    except Exception:  # noqa: BLE001 — never break the rest overlay
+        _LOG.exception("rest-clips failed")
+        clips = []
+    return {"clips": clips}
+
+
 @router.get("/rest-tip")
 def rest_coach_tip(
     rest_seed: Optional[str] = Query(default=None, max_length=80),
@@ -322,6 +343,38 @@ class TwoOnOnePresaleCheckoutRequest(BaseModel):
     tier: Optional[str] = Field(default=None, max_length=40)
     discount_code: Optional[str] = Field(default=None, max_length=40)
     audience_quiz: Optional[Dict[str, str]] = None
+
+
+class TwoOnOneApplyProgressRequest(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=200)
+    phone: str = Field(..., min_length=7, max_length=32)
+    email: Optional[str] = Field(default=None, max_length=320)
+    source: Optional[str] = Field(default=None, max_length=80)
+    stage: str = Field(..., min_length=2, max_length=40)
+    tier: Optional[str] = Field(default=None, max_length=40)
+    audience_quiz: Optional[Dict[str, str]] = None
+
+
+@router.post("/2on1-presale/apply-progress")
+def save_2on1_apply_progress(body: TwoOnOneApplyProgressRequest) -> JSONResponse:
+    """Soft-capture JN apply steps (basics / why / struggle / plan) before pay."""
+    try:
+        result = coaching_public.upsert_2on1_apply_progress(
+            name=body.name,
+            phone=body.phone,
+            email=body.email,
+            source=body.source,
+            stage=body.stage,
+            audience_quiz=body.audience_quiz,
+            tier=body.tier,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        return JSONResponse({"error": "apply_progress_failed"}, status_code=500)
+    return JSONResponse(result, status_code=200)
 
 
 @router.get("/presale/stats/{handle}")

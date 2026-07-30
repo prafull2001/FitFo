@@ -1,0 +1,18 @@
+---
+description: Never use em dashes or en dashes in user-facing copy
+alwaysApply: true
+---
+
+# No em dashes
+
+Never use em dashes (`—`, U+2014) or en dashes (`–`, U+2013) in user-facing strings.
+
+Use commas, periods, or a plain hyphen with spaces (` - `) instead.
+
+Examples:
+- Bad: `75 lb × 9 reps — up from 70 lb.`
+- Good: `75 lb × 9 reps, up from 70 lb.`
+
+Empty placeholders that used `—` should be `-`.
+
+Mobile UI already scrubs dashes via `replaceEmDashes` in `LocalizedText`, but still write clean source copy. Do not introduce new em/en dashes in alerts, feed bodies, emails, push copy, admin UI, or API responses shown to users.

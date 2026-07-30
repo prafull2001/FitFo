@@ -1059,12 +1059,19 @@ function SectionDetail({
   // switching sections remounts it, and after a save the refreshed props match
   // the draft, which clears `dirty` on its own.
 
-  // Points the distillation found, minus anything the coach also wrote, so the
-  // two lists never show the same rule twice.
+  // Rules the distillation found, minus anything the coach also wrote, so the
+  // two lists never show the same rule twice. Prefer structured `rules` (with
+  // linked videos) and fall back to plain `points` for older brains.
   const distilled = useMemo(() => {
     const mine = new Set(manualPoints.map((p) => p.trim().toLowerCase()));
-    return section.points.filter((p) => !mine.has(p.trim().toLowerCase()));
-  }, [manualPoints, section.points]);
+    const structured = Array.isArray(section.rules) ? section.rules : [];
+    if (structured.length) {
+      return structured.filter((rule) => !mine.has((rule.text || "").trim().toLowerCase()));
+    }
+    return section.points
+      .filter((p) => !mine.has(p.trim().toLowerCase()))
+      .map((text) => ({ text, sources: [] as { video_id: string; url: string; quote?: string | null }[] }));
+  }, [manualPoints, section.points, section.rules]);
 
   const dirty =
     draftSummary.trim() !== manualSummary.trim() ||
@@ -1074,7 +1081,7 @@ function SectionDetail({
   const addPoint = () => {
     const text = newPoint.trim();
     if (!text) return;
-    setDraftPoints((prev) => [...prev, text].slice(0, 12));
+    setDraftPoints((prev) => [...prev, text]);
     setNewPoint("");
   };
 
@@ -1118,15 +1125,54 @@ function SectionDetail({
             <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
               Rules we extracted
             </p>
-            <ol className="mt-3 space-y-3">
-              {distilled.map((point, index) => (
-                <li key={point} className="flex gap-3 text-[14px] leading-snug text-text-primary">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-muted text-[11px] font-bold text-text-muted">
-                    {index + 1}
-                  </span>
-                  <span className="pt-0.5">{point}</span>
-                </li>
-              ))}
+            <ol className="mt-3 space-y-4">
+              {distilled.map((rule, index) => {
+                const sources = (rule.sources || []).filter((s) => s.url || s.video_id);
+                return (
+                  <li
+                    key={`${rule.text}-${index}`}
+                    className="flex gap-3 text-[14px] leading-snug text-text-primary"
+                  >
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-muted text-[11px] font-bold text-text-muted">
+                      {index + 1}
+                    </span>
+                    <div className="min-w-0 flex-1 pt-0.5">
+                      <p>{rule.text}</p>
+                      {sources.length ? (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {sources.map((source) => {
+                            const href =
+                              source.url ||
+                              (source.video_id
+                                ? `https://www.tiktok.com/video/${source.video_id}`
+                                : "");
+                            if (!href) return null;
+                            const label = source.video_id
+                              ? `Video · ${source.video_id.slice(-6)}`
+                              : "Source video";
+                            return (
+                              <a
+                                key={`${href}-${label}`}
+                                href={href}
+                                target="_blank"
+                                rel="noreferrer"
+                                title={source.quote || undefined}
+                                className="inline-flex items-center gap-1 rounded-full border border-border-soft bg-surface-muted/60 px-2.5 py-1 text-[11px] font-semibold text-primary transition hover:border-primary/40 hover:bg-primary/10"
+                              >
+                                {label}
+                              </a>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="mt-1.5 text-[11px] text-text-muted">
+                          No linked video yet — re-run Learn more to cite sources.
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
           </div>
         ) : (
@@ -1222,10 +1268,7 @@ function ManualSectionEditor({
   setDraftSummary: (value: string) => void;
   setNewPoint: (value: string) => void;
 }) {
-  const atLimit = draftPoints.length >= 12;
-  const inputPlaceholder = atLimit
-    ? "12 rules max. Remove one to add another"
-    : placeholder;
+  const inputPlaceholder = placeholder;
   const inputClassName =
     "w-full rounded-lg border border-border-soft bg-surface px-3 py-2 text-[14px] text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/50 disabled:opacity-60";
 
@@ -1279,7 +1322,6 @@ function ManualSectionEditor({
         {exercisePicker ? (
           <ExerciseCombobox
             value={newPoint}
-            disabled={atLimit}
             wrapperClassName="flex-1"
             placeholder={inputPlaceholder}
             className={inputClassName}
@@ -1290,7 +1332,6 @@ function ManualSectionEditor({
         ) : (
           <input
             value={newPoint}
-            disabled={atLimit}
             placeholder={inputPlaceholder}
             className={`flex-1 ${inputClassName}`}
             onChange={(e) => setNewPoint(e.target.value)}
@@ -1305,7 +1346,7 @@ function ManualSectionEditor({
         <button
           type="button"
           onClick={addPoint}
-          disabled={atLimit || !newPoint.trim()}
+          disabled={!newPoint.trim()}
           aria-label="Add rule"
           className="shrink-0 rounded-lg border border-border-soft px-3 text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-40"
         >
@@ -1391,11 +1432,11 @@ function ActivePhase({
     <div className="w-full space-y-4">
       {stillBuilding ? <SyncProgressCard brain={brain} /> : null}
       {!stillBuilding && showDebugPanel ? <DebugProcessPanel brain={brain} /> : null}
-      <div className="flex w-full flex-col gap-4 rounded-2xl border border-border-soft bg-surface px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div className="min-w-0 flex-1 space-y-1.5">
+      <div className="grid w-full grid-cols-1 gap-4 rounded-2xl border border-border-soft bg-surface px-4 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)] sm:items-center sm:px-5">
+        <div className="min-w-0 w-full space-y-1.5">
           <p className="text-[11px] font-bold uppercase tracking-wide text-primary">I&apos;m live</p>
           {brain.source_handle ? (
-            <p className="break-all text-[15px] font-semibold text-text-primary">
+            <p className="break-words text-[15px] font-semibold text-text-primary">
               @{brain.source_handle}
             </p>
           ) : null}
@@ -1416,11 +1457,7 @@ function ActivePhase({
             I only learn when you ask. Each pass digests up to {batchSize} more videos.
           </p>
         </div>
-        <div
-          className={`flex w-full flex-col items-stretch gap-2 ${
-            scrapeBusy ? "sm:max-w-none" : "sm:max-w-xs sm:shrink-0"
-          }`}
-        >
+        <div className="flex w-full min-w-0 flex-col items-stretch gap-2">
           {onLearnMore ? (
             <button
               type="button"
@@ -1531,18 +1568,12 @@ function ActivePhase({
   );
 }
 
-function DataPhase({
-  onDebugOne,
-  canDebug,
-  debugging,
-}: {
-  onDebugOne?: () => void;
-  canDebug?: boolean;
-  debugging?: boolean;
-}) {
+function DataPhase() {
   const [data, setData] = useState<CreatorBrainDataStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [debugging, setDebugging] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
 
@@ -1551,8 +1582,10 @@ function DataPhase({
       const next = await getCreatorBrainData();
       setData(next);
       setError(null);
+      return next;
     } catch (e) {
       setError(e instanceof CoachingApiError ? e.message : "Couldn't load data status.");
+      return null;
     } finally {
       setLoading(false);
     }
@@ -1563,10 +1596,10 @@ function DataPhase({
   }, [refresh]);
 
   useEffect(() => {
-    if (!data?.running && !data?.enabled) return;
+    if (!data?.running && !data?.enabled && !debugging) return;
     const id = window.setInterval(() => void refresh(), 4000);
     return () => window.clearInterval(id);
-  }, [data?.enabled, data?.running, refresh]);
+  }, [data?.enabled, data?.running, debugging, refresh]);
 
   const toggleCron = async (enabled: boolean) => {
     setBusy(true);
@@ -1581,21 +1614,32 @@ function DataPhase({
     }
   };
 
-  const runPass = async (dryRun: boolean) => {
+  const runPass = async (options?: { dryRun?: boolean; limit?: number; debug?: boolean }) => {
+    const dryRun = Boolean(options?.dryRun);
+    const debug = Boolean(options?.debug);
     setBusy(true);
+    if (dryRun) setPreviewing(true);
+    if (debug) setDebugging(true);
     setError(null);
     try {
       const res = await runCreatorBrainDataPass({
-        limit: dryRun ? 5 : undefined,
+        limit: options?.limit ?? (dryRun ? 5 : undefined),
         dryRun,
       });
       if (dryRun && res.result) setPreview(res.result);
       else setPreview(null);
-      await refresh();
+      // Poll until the queued pass finishes so URL history refreshes in place.
+      let next = await refresh();
+      for (let i = 0; i < 45 && next?.running; i += 1) {
+        await new Promise((r) => window.setTimeout(r, 2000));
+        next = await refresh();
+      }
     } catch (e) {
       setError(e instanceof CoachingApiError ? e.message : "Couldn't run data pass.");
     } finally {
       setBusy(false);
+      setPreviewing(false);
+      setDebugging(false);
     }
   };
 
@@ -1628,15 +1672,15 @@ function DataPhase({
               TikTok scrape pipeline
             </h2>
             <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-text-secondary">
-              Same pattern as VC outreach: debug 1 video end-to-end, then cron continues from the
-              last scraped URL up to {cap}/day. History is tracked by URL under{" "}
-              <code className="text-text-muted">apps/api/data/</code>.
+              Same pattern as VC outreach: debug 1 video end-to-end, then the cron keeps going from
+              the last scraped URL up to {cap}/day automatically for every connected handle.
             </p>
           </div>
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void toggleCron(!data?.enabled)}
+            disabled={busy || Boolean(data?.enabled)}
+            onClick={() => void toggleCron(true)}
+            title="Creator scrape cron runs automatically when a TikTok handle is connected."
             className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[12px] font-semibold transition disabled:opacity-50 ${
               data?.enabled
                 ? "border border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
@@ -1644,7 +1688,7 @@ function DataPhase({
             }`}
           >
             {busy ? <Loader2 className="animate-spin" size={14} /> : null}
-            {data?.enabled ? "Cron on" : "Cron off"}
+            {data?.enabled ? "Cron on" : "Turn cron on"}
           </button>
         </div>
 
@@ -1706,8 +1750,8 @@ function DataPhase({
         <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={busy || !canDebug}
-            onClick={onDebugOne}
+            disabled={busy}
+            onClick={() => void runPass({ limit: 1, debug: true })}
             aria-busy={debugging}
             className={`creator-brain-debug-btn inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold transition disabled:opacity-40 sm:flex-none ${
               debugging
@@ -1721,18 +1765,28 @@ function DataPhase({
           <button
             type="button"
             disabled={busy}
-            onClick={() => void runPass(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-border-soft px-3.5 py-2 text-[12px] font-semibold text-text-secondary transition hover:text-text-primary disabled:opacity-40"
+            aria-busy={previewing}
+            onClick={() => void runPass({ dryRun: true, limit: 5 })}
+            className={`inline-flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold transition disabled:opacity-40 ${
+              previewing
+                ? "border-primary/40 bg-primary/10 text-primary"
+                : "border-border-soft text-text-secondary hover:text-text-primary"
+            }`}
           >
-            Preview next 5
+            {previewing ? <Loader2 className="animate-spin" size={14} /> : null}
+            {previewing ? "Loading preview…" : "Preview next 5"}
           </button>
           <button
             type="button"
             disabled={busy || remaining <= 0}
-            onClick={() => void runPass(false)}
+            onClick={() => void runPass()}
             className="inline-flex items-center gap-2 rounded-xl bg-primary px-3.5 py-2 text-[12px] font-semibold text-black transition hover:bg-primary-bright disabled:opacity-40"
           >
-            {busy ? <Loader2 className="animate-spin" size={14} /> : <Sparkles size={14} />}
+            {busy && !debugging && !previewing ? (
+              <Loader2 className="animate-spin" size={14} />
+            ) : (
+              <Sparkles size={14} />
+            )}
             Run pass now
           </button>
         </div>
@@ -1802,7 +1856,8 @@ function DataPhase({
           </ul>
         ) : (
           <p className="mt-3 text-[13px] text-text-muted">
-            No URLs yet. Run Debug scrape 1, then turn the cron on.
+            No URLs yet. If Brain already learned videos, refresh this tab. Otherwise run Debug
+            scrape 1 — the cron runs automatically every 30 minutes.
           </p>
         )}
       </div>
@@ -2039,13 +2094,7 @@ export function CreatorBrainPanel() {
         </div>
       ) : null}
 
-      {tab === "data" ? (
-        <DataPhase
-          canDebug={Boolean(handle.trim() || brain?.source_handle) && !running && !starting}
-          debugging={debugging}
-          onDebugOne={() => void startBuild({ debug: true, batchSize: 1 })}
-        />
-      ) : null}
+      {tab === "data" ? <DataPhase /> : null}
 
       {tab === "voice" ? (
         <section className="w-full space-y-5 rounded-2xl border border-border-soft bg-surface px-5 py-6 sm:px-8 sm:py-7">

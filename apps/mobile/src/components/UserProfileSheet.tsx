@@ -40,6 +40,8 @@ interface UserProfileSheetProps {
   onClose: () => void;
   /** Opens the friend challenge composer for this profile. */
   onChallengePress?: () => void;
+  /** Opens a DM thread with this member. Button is hidden when omitted. */
+  onMessagePress?: (userId: string) => void;
   /** Temporarily hide Add/Accept friend request actions (e.g. community). */
   hideFriendActions?: boolean;
 }
@@ -102,6 +104,7 @@ export function UserProfileSheet({
   viewerUserId = null,
   themeMode = "dark",
   onClose,
+  onMessagePress,
 }: UserProfileSheetProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -270,6 +273,25 @@ export function UserProfileSheet({
                   />
                 </Pressable>
               </View>
+
+              {onMessagePress && profile.is_friend && !isSelf && userId ? (
+                <Pressable
+                  accessibilityLabel={`Message ${profileDisplayName(profile)}`}
+                  accessibilityRole="button"
+                  onPress={() => onMessagePress(userId)}
+                  style={({ pressed }) => [
+                    styles.messageButton,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Ionicons
+                    color="#FFFFFF"
+                    name="chatbubble-ellipses-outline"
+                    size={16}
+                  />
+                  <Text style={styles.messageButtonText}>Message</Text>
+                </Pressable>
+              ) : null}
 
               {profile.total_workouts > 0 ? (
                 <>
@@ -494,6 +516,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
+    },
+    messageButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 7,
+      paddingVertical: 12,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+    },
+    messageButtonText: {
+      color: "#FFFFFF",
+      fontSize: 14.5,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
     },
     section: {
       gap: 10,

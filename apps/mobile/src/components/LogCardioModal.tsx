@@ -11,6 +11,7 @@ import { useCallback, useState } from "react";
 import { Alert } from "react-native";
 
 import { FitFoModal } from "../lib/appInsets";
+import type { RecentCardioSession } from "../lib/cardio/cardioCompletedWorkout";
 import {
   CardioSessionScreen,
   type CardioSessionResult,
@@ -21,6 +22,8 @@ interface LogCardioModalProps {
   visible: boolean;
   themeMode?: ThemeMode;
   bodyWeightLbs?: number | null;
+  /** Recent sessions for one-tap repeat in the quick-log setup. */
+  recentSessions?: RecentCardioSession[];
   onClose: () => void;
   onComplete: (result: CardioSessionResult) => Promise<void>;
 }
@@ -29,6 +32,7 @@ export function LogCardioModal({
   visible,
   themeMode = "dark",
   bodyWeightLbs = null,
+  recentSessions,
   onClose,
   onComplete,
 }: LogCardioModalProps) {
@@ -65,6 +69,7 @@ export function LogCardioModal({
           themeMode={themeMode}
           bodyWeightLbs={bodyWeightLbs}
           isSaving={isSaving}
+          recentSessions={recentSessions}
           onCancel={onClose}
           onFinish={(result) => void handleFinish(result)}
         />

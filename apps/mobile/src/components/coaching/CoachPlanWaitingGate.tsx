@@ -119,10 +119,17 @@ export function CoachPlanWaitingGate({
 
   if (!waiting) return null;
 
-  const title = coachWaitModalTitle(planDelivery, coachName, waitIdentity);
-  const body = coachWaitModalBody(planDelivery, coachName, waitIdentity);
   const isReview = planDelivery?.status === "pending_review";
   const coachLabel = displayName;
+  const title =
+    variant === "nutrition"
+      ? isReview
+        ? isDuo
+          ? "Your coaches are reviewing"
+          : "Your coach is reviewing"
+        : "Building your meal plan"
+      : coachWaitModalTitle(planDelivery, coachName, waitIdentity);
+  const body = coachWaitModalBody(planDelivery, coachName, waitIdentity);
 
   const steps =
     variant === "plan"
@@ -148,18 +155,18 @@ export function CoachPlanWaitingGate({
         ]
       : [
           {
-            icon: "nutrition-outline" as const,
-            label: "Your nutrition brief is in",
+            icon: "document-text-outline" as const,
+            label: "Your questionnaire is in",
           },
           {
-            icon: "construct-outline" as const,
+            icon: "restaurant-outline" as const,
             label: isDuo
-              ? `${coachLabel} are building your nutrition plan`
-              : `${coachLabel} is building your nutrition plan`,
+              ? `${coachLabel} are building your meal plan`
+              : `${coachLabel} is building your meal plan`,
           },
           {
             icon: "notifications-outline" as const,
-            label: "We'll notify you when it's ready",
+            label: "We'll notify you the moment it's ready",
           },
         ];
 
@@ -191,7 +198,7 @@ export function CoachPlanWaitingGate({
         <View style={s.footerBanner}>
           <Ionicons color={theme.colors.primary} name="hourglass-outline" size={16} />
           <Text style={s.footerBody} numberOfLines={2}>
-            Plan in progress — we&apos;ll notify you when it&apos;s ready.
+            Plan in progress. We&apos;ll notify you when it&apos;s ready.
           </Text>
         </View>
       </>

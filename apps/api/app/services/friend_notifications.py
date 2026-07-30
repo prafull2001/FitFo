@@ -24,6 +24,7 @@ FRIEND_PASSED_KIND = "friend-passed"
 FRIEND_CHALLENGE_KIND = "friend-challenge"
 FRIEND_WORKOUT_TOGETHER_KIND = "friend-workout-together"
 FRIEND_REQUEST_KIND = "friend-request"
+FRIEND_DM_KIND = "friend-dm"
 
 # Social pushes are real-time, so the window is wider than the 10:00–20:00
 # marketing one — but never wake anyone overnight.
@@ -311,6 +312,46 @@ def notify_friend_request_received(
     except Exception as exc:  # noqa: BLE001
         _LOG.info(
             "friend-request push skipped (%s -> %s): %s",
+            from_user_id,
+            recipient_user_id,
+            exc,
+        )
+
+
+def notify_direct_message(
+    recipient_user_id: str,
+    *,
+    from_user_id: str,
+    thread_id: str,
+    preview: str,
+) -> None:
+    """Push for a new DM.
+
+    Not claim-deduped like the live/passed pushes: every message is a distinct
+    event the recipient wants, and a real conversation must not be collapsed.
+    Quiet hours still apply — the message is waiting in the app either way.
+    """
+    try:
+        recipients = _filter_awake_recipients([recipient_user_id])
+        if not recipients:
+            return
+        body = (preview or "").strip().replace("\n", " ")
+        if len(body) > 120:
+            body = body[:117].rstrip() + "…"
+        _send_to_recipients(
+            recipients,
+            title=_friend_display_name(from_user_id),
+            body=body or "Sent you a message.",
+            data={
+                "kind": FRIEND_DM_KIND,
+                "friendUserId": from_user_id,
+                "threadId": thread_id,
+            },
+            log_label=f"friend-dm:{from_user_id}->{recipient_user_id}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info(
+            "friend-dm push skipped (%s -> %s): %s",
             from_user_id,
             recipient_user_id,
             exc,

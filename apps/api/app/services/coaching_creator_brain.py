@@ -4,7 +4,8 @@ Coach-driven batches (default 10 videos per click):
 
   1. First Connect scrapes/transcribes up to 10 videos and distills eight sections.
   2. After each batch finishes, the coach can click "Learn 10 more" for the next
-     unread posts — no infinite background scrape unless CREATOR_BRAIN_AUTO_SYNC=1.
+     unread posts — and background sync keeps learning on a schedule
+     (disable with CREATOR_BRAIN_AUTO_SYNC=0).
 
 The result lives in ``coaching_creator_brain`` (one row per coach).
 """
@@ -18,12 +19,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Set
 
-from app.services import (
-    apify_tiktok_profile,
-    creator_brain_dedupe,
-    llm_json,
-    transcribe_only,
-)
+from app.services import apify_tiktok_profile, llm_json, transcribe_only
 from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -61,10 +57,6 @@ SECTION_ORDER = [
 ]
 
 SECTION_TITLES = dict(SECTION_ORDER)
-
-# Coach-written points are allowed more room than distilled ones (8): the coach
-# is the source of truth for their own rules, so we don't force them to trim.
-_MANUAL_POINT_LIMIT = 12
 
 _SYSTEM_PROMPT = """You are building a fitness creator's "Creator Brain": the decision-making system behind their coaching, distilled from their own content (TikTok captions and video transcripts).
 
@@ -106,49 +98,41 @@ Return the FULL updated brain as JSON with exactly the same eight keys and shape
 points: max 8 per section. evidence: max 3 per section.
 """
 
-_SECTION_PROMPT = """You are extracting ONE section of a fitness creator's "Creator Brain" from TikTok captions and transcripts.
+_SECTION_PROMPT = """You are extracting ONE section of a fitness creator's "Creator Brain" from TikTok evidence.
 
 Section: {section_key} — {section_title}
 
-Extract ONLY what the source material supports for this section. Never invent rules.
+You are given EVIDENCE: numbered excerpts from this creator's own videos (captions /
+transcripts), each with an index and video id.
+
+Extract ONLY what the evidence supports. Never invent rules.
+Every rule MUST cite at least one evidence index so agents can open the source video.
+
 Return JSON with exactly one top-level key "{section_key}" whose value is:
-{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
-points: max 8, each a specific rule or preference. evidence: max 3 short verbatim quotes. summary: 1-2 sentences.
-If there is little support, return empty points and say so in the summary.
+{{
+  "summary": string,
+  "points": [{{"text": string, "evidence_indexes": [int], "quote": string}}],
+  "confidence": "high"|"medium"|"low"
+}}
+points: max 8. evidence_indexes: 0-based indexes into EVIDENCE. quote: short verbatim line.
+summary: 1-2 sentences. If little support, return empty points and say so in the summary.
 """
 
-_MERGE_SECTION_PROMPT = """You are updating ONE section of a fitness creator's existing "Creator Brain" with NEW TikTok content.
+_MERGE_SECTION_PROMPT = """You are updating ONE section of a fitness creator's existing "Creator Brain" with NEW TikTok evidence.
 
 Section: {section_key} — {section_title}
 
-You receive:
-- existing_points: every rule this section ALREADY has
-- new_video_captions / new_video_transcripts: material not seen before
-
-Your job is to find what the new material adds that existing_points does not
-already say.
-
-Return ONLY the NEW points in "points" — do NOT repeat existing_points back. The
-system appends your output to what's already there.
-
-A point is NEW only if it states something existing_points does not. These are
-the SAME rule and only one belongs in the brain:
-  "Train each muscle 2x/week"
-  "Hit every muscle group twice weekly"
-If your point is a rephrasing of an existing one, leave it out.
-
-If the new material genuinely adds nothing to THIS section, return an empty
-points list. That is a correct and expected answer — most clips are only relevant
-to one or two of the eight sections, and inventing a rule to look productive is
-the worst outcome here.
+You receive existing_brain_section plus EVIDENCE (new numbered excerpts with indexes).
+ADD new points supported by the new material; do not duplicate. Keep the creator's voice.
+Every NEW point MUST cite evidence_indexes from EVIDENCE.
 
 Return JSON with exactly one top-level key "{section_key}":
-{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
-
-points: up to {point_limit} NEW points only.
-evidence: up to {evidence_limit} short verbatim quotes from the NEW material.
-summary: rewrite the section summary to account for the new material, in the
-creator's voice. If nothing changed, return the existing summary unchanged.
+{{
+  "summary": string,
+  "points": [{{"text": string, "evidence_indexes": [int], "quote": string}}],
+  "confidence": "high"|"medium"|"low"
+}}
+Include the full updated point list for this section (existing + new). points: max 8.
 """
 
 
@@ -313,7 +297,7 @@ def _normalize_manual_section(value: Any) -> Dict[str, Any]:
         str(p).strip()[:300]
         for p in (value.get("points") if isinstance(value.get("points"), list) else [])
         if str(p).strip()
-    ][:_MANUAL_POINT_LIMIT]
+    ]
     return {
         "summary": str(value.get("summary") or "").strip()[:500],
         "points": points,
@@ -362,9 +346,12 @@ def _merge_manual_into_sections(
 
         if manual_points:
             seen = {p.strip().lower() for p in section["points"]}
-            section["points"] = section["points"] + [
-                p for p in manual_points if p.strip().lower() not in seen
-            ]
+            extra = [p for p in manual_points if p.strip().lower() not in seen]
+            section["points"] = list(section["points"]) + extra
+            rules = list(section.get("rules") or [])
+            # Keep rules aligned with points; coach-authored rules have no video.
+            rules.extend({"text": p, "sources": []} for p in extra)
+            section["rules"] = rules
         # The coach's own words win as the section summary when they wrote one.
         if manual_summary:
             section["summary"] = manual_summary
@@ -375,46 +362,6 @@ def _merge_manual_into_sections(
         else:
             section["has_manual"] = False
     return base
-
-
-def _stats_batch_size(stats: Optional[Mapping[str, Any]]) -> int:
-    """Batch size for this run (request override or env default)."""
-    if isinstance(stats, Mapping):
-        try:
-            raw = int(stats.get("batch_size") or 0)
-            if raw >= 1:
-                return max(1, min(30, raw))
-        except (TypeError, ValueError):
-            pass
-    return _process_batch_size()
-
-
-def _clamp_batch_size(value: Optional[int]) -> int:
-    if value is None:
-        return _process_batch_size()
-    try:
-        return max(1, min(30, int(value)))
-    except (TypeError, ValueError):
-        return _process_batch_size()
-
-
-def _append_debug_log(
-    coach_id: str,
-    event: str,
-    *,
-    detail: Optional[Mapping[str, Any]] = None,
-) -> None:
-    """Append a timestamped debug event (kept for scrape-1 debugging UI)."""
-    row = _row(coach_id) or {}
-    stats = row.get("source_stats") if isinstance(row.get("source_stats"), Mapping) else {}
-    if not stats.get("debug_mode"):
-        return
-    log = list(stats.get("debug_log") or [])
-    entry: Dict[str, Any] = {"at": _now_iso(), "event": event}
-    if detail:
-        entry["detail"] = dict(detail)
-    log.append(entry)
-    _patch_source_stats(coach_id, {"debug_log": log[-60:]})
 
 
 def serialize(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
@@ -448,8 +395,7 @@ def serialize(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
         "started_at": row.get("started_at"),
         "generated_at": row.get("generated_at"),
         "last_synced_at": row.get("last_synced_at"),
-        # Canonical Learn-more size (not the last debug/override pass).
-        "batch_size": _process_batch_size(),
+        "batch_size": _VIDEO_BATCH,
         "can_learn_more": status == "active" and bool(row.get("sections")),
     }
 
@@ -581,14 +527,8 @@ def _resolve_handle(coach: Mapping[str, Any], handle: Optional[str]) -> str:
     return cleaned
 
 
-def start_build(
-    coach: Mapping[str, Any],
-    handle: Optional[str],
-    *,
-    batch_size: Optional[int] = None,
-    debug: bool = False,
-) -> Dict[str, Any]:
-    """Start a learning batch (first connect, Learn N more, or debug scrape-1)."""
+def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, Any]:
+    """Start a 10-video learning batch (first connect or Learn 10 more)."""
     coach_id = str(coach["id"])
     cleaned = _resolve_handle(coach, handle)
     existing = _row(coach_id)
@@ -606,35 +546,20 @@ def start_build(
             return serialize(existing)
 
     initial = not bool(existing and existing.get("sections"))
-    resolved_batch = 1 if debug else _clamp_batch_size(batch_size)
-    source_stats: Dict[str, Any] = {
-        "stage": "scraping",
-        "sync_mode": "initial" if initial else "incremental",
-        "batch_size": resolved_batch,
-        "videos_found": 0,
-        "transcribed": 0,
-    }
-    if debug or resolved_batch == 1:
-        source_stats["debug_mode"] = True
-        source_stats["debug_log"] = [
-            {
-                "at": _now_iso(),
-                "event": "build_started",
-                "detail": {
-                    "batch_size": resolved_batch,
-                    "sync_mode": "initial" if initial else "incremental",
-                    "handle": cleaned,
-                },
-            }
-        ]
     row = _upsert(
         coach_id,
         {
-            # Manual batches only — background auto-sync is opt-in via env.
-            "sync_enabled": False,
+            # Background sync stays on for every connected Creator Brain.
+            "sync_enabled": True,
             "status": "running",
             "source_handle": cleaned,
-            "source_stats": source_stats,
+            "source_stats": {
+                "stage": "scraping",
+                "sync_mode": "initial" if initial else "incremental",
+                "batch_size": _VIDEO_BATCH,
+                "videos_found": 0,
+                "transcribed": 0,
+            },
             "error": None,
             "started_at": _now_iso(),
         },
@@ -816,19 +741,6 @@ async def _transcribe_urls(
     return transcripts, snippets, attempted
 
 
-def _debug_video_from_item(item: Mapping[str, Any]) -> Dict[str, Any]:
-    caption = apify_tiktok_profile.pick_caption(item) or ""
-    return {
-        "id": _video_key(item),
-        "url": apify_tiktok_profile.pick_video_url(item),
-        "play_count": _play_count(item),
-        "caption": caption[:1200],
-        "caption_chars": len(caption),
-        "transcript": None,
-        "transcript_chars": 0,
-    }
-
-
 async def _gather_new_material(
     coach_id: str,
     handle: str,
@@ -837,11 +749,7 @@ async def _gather_new_material(
     initial: bool,
     resume_stats: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    row_stats = (_row(coach_id) or {}).get("source_stats")
-    row_stats = row_stats if isinstance(row_stats, Mapping) else {}
-    batch_size = _stats_batch_size(resume_stats or row_stats)
-    debug_mode = bool((resume_stats or row_stats).get("debug_mode")) or batch_size == 1
-    target = min(_transcribe_target(initial=initial), batch_size)
+    target = _transcribe_target(initial=initial)
 
     if resume_stats and str(resume_stats.get("stage") or "") == "transcribing":
         saved = _corpus_from_stats(resume_stats)
@@ -856,7 +764,6 @@ async def _gather_new_material(
                     {
                         "stage": "transcribing",
                         "sync_mode": "initial" if initial else "incremental",
-                        "batch_size": batch_size,
                         "videos_found": saved["videos_found"],
                         "new_items": saved["new_items"],
                         "captions": len(resume_captions),
@@ -893,17 +800,13 @@ async def _gather_new_material(
             _persist_corpus_stats(coach_id, corpus)
             return corpus
 
-    _append_debug_log(
-        coach_id,
-        "scrape_started",
-        detail={"handle": handle, "batch_size": batch_size, "fetch_limit": _fetch_limit(initial=initial)},
-    )
-    scrape_limit = max(batch_size, _fetch_limit(initial=initial) if not initial else batch_size)
+    scrape_limit = _fetch_limit(initial=initial)
+    batch_size = _process_batch_size()
+    target = min(target, batch_size)
     videos = await apify_tiktok_profile.fetch_profile_videos(
         handle, results_per_page=scrape_limit
     )
     if not videos:
-        _append_debug_log(coach_id, "scrape_empty", detail={"handle": handle})
         if initial:
             raise CreatorBrainError("no_videos_found")
         return {
@@ -914,37 +817,14 @@ async def _gather_new_material(
             "new_video_ids": [],
         }
 
-    # Prefer durable URL history (data/) when present; fall back to ingested ids.
-    try:
-        from app.services import creator_brain_data
-
-        url_history = creator_brain_data.load_url_history()
-    except Exception:  # noqa: BLE001
-        creator_brain_data = None  # type: ignore[assignment]
-        url_history = {}
-
-    def _unseen(item: Mapping[str, Any]) -> bool:
-        vid = _video_key(item) or ""
-        if vid and vid in ingested:
-            return False
-        url = apify_tiktok_profile.pick_video_url(item)
-        if url and creator_brain_data and creator_brain_data.is_url_scraped(url, url_history):
-            return False
-        return True
-
     if initial:
-        pool = [item for item in videos if _unseen(item)][:batch_size]
-        if not pool:
-            pool = list(videos)[:batch_size]
+        pool = list(videos)[:batch_size]
     else:
-        pool = [item for item in videos if _unseen(item)][:batch_size]
+        pool = [item for item in videos if (_video_key(item) or "") not in ingested][
+            :batch_size
+        ]
 
     if not initial and not pool:
-        _append_debug_log(
-            coach_id,
-            "no_new_videos",
-            detail={"videos_found": len(videos), "already_ingested": len(ingested)},
-        )
         return {
             "videos_found": len(videos),
             "new_items": 0,
@@ -970,41 +850,20 @@ async def _gather_new_material(
         if vid and vid not in new_video_ids:
             new_video_ids.append(vid)
 
-    # Only claim a "video under test" when the batch really is one video.
-    # Transcripts come back from `_transcribe_urls` in completion order over a
-    # play-count-ranked queue, so with a multi-video pool `transcripts[0]` is not
-    # `pool[0]`'s transcript — pairing them positionally would show one video's
-    # caption above another video's words. `debug_mode` can be stale-true from an
-    # earlier 1-video run, so batch size is what decides this, not the flag.
-    debug_video = (
-        _debug_video_from_item(pool[0]) if debug_mode and len(pool) == 1 else None
-    )
     snippets: List[str] = []
-    scrape_patch: Dict[str, Any] = {
-        "stage": "transcribing",
-        "sync_mode": "initial" if initial else "incremental",
-        "batch_size": batch_size,
-        "debug_mode": debug_mode,
-        "videos_found": len(videos),
-        "new_items": len(pool),
-        "captions": len(captions),
-        "scraped_samples": captions[:_MAX_SCRAPED_SAMPLES],
-        "transcribe_target": target,
-        "transcribed": 0,
-        "recent_snippets": [],
-    }
-    if debug_video:
-        scrape_patch["debug_video"] = debug_video
-    _patch_source_stats(coach_id, scrape_patch)
-    _append_debug_log(
+    _patch_source_stats(
         coach_id,
-        "scrape_done",
-        detail={
+        {
+            "stage": "transcribing",
+            "sync_mode": "initial" if initial else "incremental",
+            "batch_size": batch_size,
             "videos_found": len(videos),
-            "pool": len(pool),
+            "new_items": len(pool),
             "captions": len(captions),
-            "video_id": (debug_video or {}).get("id"),
-            "play_count": (debug_video or {}).get("play_count"),
+            "scraped_samples": captions[:_MAX_SCRAPED_SAMPLES],
+            "transcribe_target": target,
+            "transcribed": 0,
+            "recent_snippets": [],
         },
     )
 
@@ -1014,13 +873,12 @@ async def _gather_new_material(
         url = apify_tiktok_profile.pick_video_url(item)
         if url:
             transcribe_queue.append(url)
-    transcribe_queue = transcribe_queue[: max(target * 2, 1)]
+    transcribe_queue = transcribe_queue[: target * 2]
     _patch_source_stats(
         coach_id,
         {
             "stage": "transcribing",
             "sync_mode": "initial" if initial else "incremental",
-            "batch_size": batch_size,
             "videos_found": len(videos),
             "new_items": len(pool),
             "captions": len(captions),
@@ -1032,11 +890,6 @@ async def _gather_new_material(
             "corpus_transcripts": [],
             "corpus_video_ids": new_video_ids,
         },
-    )
-    _append_debug_log(
-        coach_id,
-        "transcribe_started",
-        detail={"queue": len(transcribe_queue), "target": target},
     )
 
     transcripts, snippets, attempted = await _transcribe_urls(
@@ -1051,44 +904,6 @@ async def _gather_new_material(
         transcribe_queue=transcribe_queue,
         existing_snippets=snippets,
     )
-
-    # Same reasoning as above: attach the transcript only when there is exactly
-    # one video, so the caption and the transcript are guaranteed to be the same
-    # video's.
-    if debug_video and len(pool) == 1 and transcripts:
-        existing_debug = ((_row(coach_id) or {}).get("source_stats") or {}).get("debug_video")
-        debug_video_update = dict(existing_debug) if isinstance(existing_debug, Mapping) else {}
-        debug_video_update["transcript"] = transcripts[0]
-        debug_video_update["transcript_chars"] = len(transcripts[0])
-        _patch_source_stats(coach_id, {"debug_video": debug_video_update})
-    _append_debug_log(
-        coach_id,
-        "transcribe_done",
-        detail={
-            "transcribed": len(transcripts),
-            "attempted": attempted,
-            "transcript_chars": len(transcripts[0]) if transcripts else 0,
-        },
-    )
-
-    # Persist every URL we processed into data/ history (shared with the 100/day cron).
-    if creator_brain_data is not None:
-        for item in pool:
-            url = apify_tiktok_profile.pick_video_url(item)
-            if not url:
-                continue
-            caption = apify_tiktok_profile.pick_caption(item) or ""
-            creator_brain_data.record_scraped_url(
-                url,
-                handle=handle,
-                video_id=_video_key(item),
-                coach_id=coach_id,
-                status="debug" if debug_mode else "ingested",
-                transcript_chars=len(transcripts[0]) if transcripts and debug_mode else 0,
-                caption_chars=len(caption),
-                play_count=_play_count(item),
-                source="debug" if debug_mode else "learn",
-            )
 
     if initial and not transcripts and captions:
         _LOG.info(
@@ -1108,17 +923,20 @@ async def _gather_new_material(
     return corpus
 
 
-def _distilled_point_limit() -> int:
-    """Rules kept per section.
+def _distilled_point_limit() -> Optional[int]:
+    """Optional cap on rules kept per section.
 
-    Retrieval-backed generation sees far more of the creator's material than the
-    old stuff-everything prompt did, so it can support many more specific rules
-    without inventing any. Override with CREATOR_BRAIN_POINT_LIMIT.
+    Default is unlimited (None). Set CREATOR_BRAIN_POINT_LIMIT to a positive
+    integer to re-enable a hard cap. Values 0 / none / unlimited leave it open.
     """
+    raw = (os.environ.get("CREATOR_BRAIN_POINT_LIMIT") or "").strip().lower()
+    if not raw or raw in ("0", "none", "unlimited", "inf", "infinite"):
+        return None
     try:
-        return max(1, int((os.environ.get("CREATOR_BRAIN_POINT_LIMIT") or "").strip() or 20))
+        value = int(raw)
     except (TypeError, ValueError):
-        return 20
+        return None
+    return max(1, value) if value > 0 else None
 
 
 def _distilled_evidence_limit() -> int:
@@ -1128,18 +946,46 @@ def _distilled_evidence_limit() -> int:
         return 10
 
 
-def _normalize_one_section(key: str, title: str, value: Any) -> Dict[str, Any]:
+def _point_limit_prompt_text(point_limit: Optional[int]) -> str:
+    if point_limit is None:
+        return "as many concrete rules as the evidence supports (no hard cap)"
+    return f"up to {point_limit}"
+
+
+def _normalize_one_section(
+    key: str,
+    title: str,
+    value: Any,
+    *,
+    catalog: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     value = value if isinstance(value, Mapping) else {}
-    points = [
-        str(p).strip()[:300]
-        for p in (value.get("points") if isinstance(value.get("points"), list) else [])
-        if str(p).strip()
-    ][: _distilled_point_limit()]
+    rules: List[Dict[str, Any]] = []
+    # Prefer an already-resolved `rules` array (re-normalize / merge paths).
+    raw_rules = value.get("rules") if isinstance(value.get("rules"), list) else None
+    raw_points = value.get("points") if isinstance(value.get("points"), list) else []
+    source_list = raw_rules if raw_rules is not None else raw_points
+    for raw in source_list:
+        rule = _normalize_rule_entry(raw, catalog=catalog)
+        if rule:
+            rules.append(rule)
+    point_limit = _distilled_point_limit()
+    if point_limit is not None:
+        rules = rules[:point_limit]
+    points = [str(rule["text"]) for rule in rules]
+
     evidence = [
         str(q).strip()[:200]
         for q in (value.get("evidence") if isinstance(value.get("evidence"), list) else [])
         if str(q).strip()
-    ][: _distilled_evidence_limit()]
+    ]
+    # Prefer per-rule quotes when the model cited them.
+    for rule in rules:
+        quote = str(rule.get("quote") or "").strip()
+        if quote and quote not in evidence:
+            evidence.append(quote[:200])
+    evidence = evidence[: _distilled_evidence_limit()]
+
     confidence = str(value.get("confidence") or "low").strip().lower()
     if confidence not in ("high", "medium", "low"):
         confidence = "low"
@@ -1147,6 +993,7 @@ def _normalize_one_section(key: str, title: str, value: Any) -> Dict[str, Any]:
         "title": title,
         "summary": str(value.get("summary") or "").strip()[:500],
         "points": points,
+        "rules": rules,
         "evidence": evidence,
         "confidence": confidence,
     }
@@ -1175,13 +1022,9 @@ async def _distill_sections_incremental(
 
     total = len(SECTION_ORDER)
     start_index = max(0, min(start_index, total))
-    prior_stats = (_row(coach_id) or {}).get("source_stats")
-    prior_stats = prior_stats if isinstance(prior_stats, Mapping) else {}
-    batch_size = _stats_batch_size(prior_stats)
     base_stats = {
         "stage": "distilling",
         "sync_mode": "initial" if initial else "incremental",
-        "batch_size": batch_size,
         "videos_found": corpus["videos_found"],
         "new_items": corpus["new_items"],
         "captions": len(corpus["captions"]),
@@ -1197,34 +1040,17 @@ async def _distill_sections_incremental(
         },
     )
     _persist_corpus_stats(coach_id, corpus, extra=base_stats)
-    _append_debug_log(
-        coach_id,
-        "distill_started",
-        detail={"sections_total": total, "start_index": start_index},
-    )
 
-    total_added = 0
-    total_rejected = 0
-    sections_touched: List[str] = []
-    # Per-section contribution for this batch — debug UI shows all eight
-    # (tone, programming, never-recommends, …), not only the last key finished.
-    batch_section_previews: List[Dict[str, Any]] = []
-
+    evidence_catalog = _catalog_from_corpus(corpus, handle=handle)
     for index, (key, title) in enumerate(SECTION_ORDER):
         if index < start_index:
             continue
-        _append_debug_log(
-            coach_id,
-            "distill_section_started",
-            detail={"section_key": key, "index": index + 1, "total": total},
-        )
         if initial:
             payload = {
                 "creator_tiktok_handle": handle,
                 "section_key": key,
                 "section_title": title,
-                "video_captions": corpus["captions"],
-                "video_transcripts": corpus["transcripts"],
+                "evidence": evidence_catalog,
             }
             prompt = _SECTION_PROMPT.format(
                 section_key=key,
@@ -1236,18 +1062,12 @@ async def _distill_sections_incremental(
                 "creator_tiktok_handle": handle,
                 "section_key": key,
                 "section_title": title,
-                # The full existing rule list, so the model can tell what's
-                # actually new instead of guessing from a summary.
-                "existing_points": list((sections.get(key) or {}).get("points") or []),
-                "existing_summary": (sections.get(key) or {}).get("summary") or "",
-                "new_video_captions": corpus["captions"],
-                "new_video_transcripts": corpus["transcripts"],
+                "existing_brain_section": (existing_sections or {}).get(key),
+                "evidence": evidence_catalog,
             }
             prompt = _MERGE_SECTION_PROMPT.format(
                 section_key=key,
                 section_title=title,
-                point_limit=_distilled_point_limit(),
-                evidence_limit=_distilled_evidence_limit(),
             )
             label = "creator_brain_section_merge"
 
@@ -1256,127 +1076,26 @@ async def _distill_sections_incremental(
             payload,
             label=label,
             temperature=0.25 if initial else 0.2,
-            max_tokens=1800,
+            max_tokens=1600,
         )
         section_raw = raw.get(key) if isinstance(raw, Mapping) else {}
-        new_section = _normalize_one_section(key, title, section_raw)
-
-        prior_points = list((sections.get(key) or {}).get("points") or [])
-        duplicates: List[Dict[str, Any]] = []
-
-        if initial:
-            # First run: the model's points ARE the section. Still de-dupe within
-            # the batch so one video can't contribute three phrasings of a rule.
-            novelty = await creator_brain_dedupe.filter_novel(
-                new_section.get("points") or [], []
-            )
-            added_points = novelty.novel
-            duplicates = novelty.duplicates
-            new_section["points"] = added_points
-            carried_over = 0
-        else:
-            # The merge prompt returns ONLY new points. Gate them on semantic
-            # novelty against every existing rule, then append — a rephrasing of
-            # something the brain already says is not a contribution.
-            novelty = await creator_brain_dedupe.filter_novel(
-                new_section.get("points") or [], prior_points
-            )
-            added_points = novelty.novel
-            duplicates = novelty.duplicates
-            # merge_points guarantees new rules survive the cap; the old
-            # `(existing + new)[:limit]` silently dropped them once full.
-            new_section["points"] = creator_brain_dedupe.merge_points(
-                prior_points, added_points, limit=_distilled_point_limit()
-            )
-            carried_over = len(new_section["points"]) - len(added_points)
-            # An empty summary from the model must not blank an existing one.
-            if not new_section.get("summary"):
-                new_section["summary"] = (sections.get(key) or {}).get("summary") or ""
-
+        new_section = _normalize_one_section(
+            key, title, section_raw, catalog=evidence_catalog
+        )
         if initial or new_section["points"] or new_section["summary"]:
             sections[key] = new_section
-        section_preview: Dict[str, Any] = {
-            "section_key": key,
-            "section_title": title,
-            "summary": new_section.get("summary") or "",
-            "points": list(new_section.get("points") or [])[:4],
-            "confidence": new_section.get("confidence") or "low",
-            "evidence_count": len(new_section.get("evidence") or []),
-            # Provenance so the UI can separate "the brain so far" from
-            # "what this run added".
-            "cumulative": not initial,
-            "added_points": added_points[:6],
-            "added_count": len(added_points),
-            "carried_over_count": max(0, carried_over),
-            "batch_video_ids": list(corpus.get("new_video_ids") or [])[:5],
-            # Rules the model proposed that the brain already said. Surfaced
-            # so "0 new rules" is explainable rather than mysterious.
-            "rejected_duplicates": [
-                {
-                    "candidate": d["candidate"][:160],
-                    "duplicate_of": str(d.get("duplicate_of") or "")[:160],
-                    "similarity": d.get("similarity"),
-                }
-                for d in duplicates[:4]
-            ],
-            "rejected_count": len(duplicates),
-        }
-        batch_section_previews.append(section_preview)
-        section_patch = {
-            **base_stats,
-            "sections_done": index + 1,
-            "last_section_key": key,
-            "last_section_preview": section_preview,
-            "last_batch_section_previews": batch_section_previews,
-        }
         _upsert(
             coach_id,
             {
                 "sections": sections,
-                "source_stats": _merge_source_stats(coach_id, section_patch),
+                "source_stats": _merge_source_stats(
+                    coach_id,
+                    {**base_stats, "sections_done": index + 1},
+                ),
             },
         )
-        _persist_corpus_stats(coach_id, corpus, extra=section_patch)
-        _append_debug_log(
-            coach_id,
-            "distill_section_done",
-            detail={
-                "section_key": key,
-                "points": len(new_section.get("points") or []),
-                "added": len(added_points),
-                "rejected_duplicates": len(duplicates),
-                "carried_over": max(0, carried_over),
-                "confidence": new_section.get("confidence"),
-                "summary_chars": len(new_section.get("summary") or ""),
-            },
-        )
-        total_added += len(added_points)
-        total_rejected += len(duplicates)
-        if added_points:
-            sections_touched.append(key)
+        _persist_corpus_stats(coach_id, corpus, extra={**base_stats, "sections_done": index + 1})
 
-    # Did this batch teach the brain anything at all? A batch that adds nothing
-    # across all eight sections is either duplicate content or a pipeline problem,
-    # and either way it should be visible rather than silent.
-    _patch_source_stats(
-        coach_id,
-        {
-            "last_batch_added_rules": total_added,
-            "last_batch_rejected_duplicates": total_rejected,
-            "last_batch_sections_touched": sections_touched,
-            "last_batch_section_previews": batch_section_previews,
-        },
-    )
-    _append_debug_log(
-        coach_id,
-        "distill_done",
-        detail={
-            "sections": len(sections),
-            "rules_added": total_added,
-            "duplicates_rejected": total_rejected,
-            "sections_touched": sections_touched,
-        },
-    )
     return sections
 
 
@@ -1387,9 +1106,9 @@ _RETRIEVAL_SECTION_PROMPT = """You are extracting ONE section of a fitness creat
 Section: {section_key} — {section_title}
 
 You are given EVIDENCE: excerpts retrieved from this creator's own videos
-(captions and transcripts), each with a source id. These excerpts were selected
-by semantic search as the most relevant material for THIS section, drawn from
-across their whole catalogue.
+(captions and transcripts), each with an index, source id, and url. These
+excerpts were selected by semantic search as the most relevant material for
+THIS section, drawn from across their whole catalogue.
 
 Rules:
 - Use ONLY the evidence provided. Never invent a rule, preference, or opinion.
@@ -1397,14 +1116,20 @@ Rules:
 - Each point must be specific and self-contained — a rule an agent could act on,
   not a vague theme. "Trains chest twice a week" beats "believes in frequency".
 - Do not repeat the same rule in different words.
+- Every point MUST cite at least one evidence_indexes entry so the claim can be
+  traced back to a real video. Prefer the strongest supporting excerpt.
 - If the evidence genuinely does not cover this section, return empty points and
   say so in the summary. A missing rule is much better than a wrong one.
 
 Return JSON with exactly one top-level key "{section_key}" whose value is:
-{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
+{{
+  "summary": string,
+  "points": [{{"text": string, "evidence_indexes": [int], "quote": string}}],
+  "confidence": "high"|"medium"|"low"
+}}
 
-points: up to {point_limit}, ordered most-important first.
-evidence: up to {evidence_limit} SHORT verbatim quotes lifted from the evidence.
+points: {point_limit_text}, ordered most-important first.
+evidence_indexes: 0-based indexes into the EVIDENCE array. quote: short verbatim.
 summary: 2-3 sentences in the creator's register.
 confidence: "high" only when many independent excerpts agree.
 """
@@ -1413,7 +1138,7 @@ _TONE_SECTION_PROMPT = """You are building the VOICE MODEL for a fitness creator
 "Creator Brain" that lets an agent write as them without sounding like a
 generic assistant.
 
-You are given EVIDENCE: excerpts from their own videos.
+You are given EVIDENCE: numbered excerpts from their own videos (index + url).
 
 Capture how they actually talk, not what they talk about:
 - Vocabulary and slang they reach for repeatedly
@@ -1427,29 +1152,199 @@ Capture how they actually talk, not what they talk about:
 
 Each point must be an instruction an agent can follow when writing in their
 voice — "Opens with a blunt claim, then backs it with a number" is useful;
-"Is motivational" is not.
+"Is motivational" is not. Every point MUST cite evidence_indexes.
 
 Return JSON with exactly one top-level key "communication_tone" whose value is:
-{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
+{{
+  "summary": string,
+  "points": [{{"text": string, "evidence_indexes": [int], "quote": string}}],
+  "confidence": "high"|"medium"|"low"
+}}
 
-points: up to {point_limit} concrete voice instructions.
-evidence: up to {evidence_limit} verbatim phrases that are unmistakably theirs —
-these are the highest-value part of this section, so favour the most
-characteristic lines over the most informative ones.
+points: {point_limit_text} — each one a concrete voice instruction.
+evidence_indexes: 0-based indexes into EVIDENCE. quote: a characteristic line.
 summary: 2-3 sentences describing the voice.
 """
 
 
+def _tiktok_video_url(handle: Optional[str], video_id: Optional[str]) -> str:
+    vid = str(video_id or "").strip()
+    if not vid:
+        return ""
+    h = str(handle or "").lstrip("@").strip()
+    if h:
+        return f"https://www.tiktok.com/@{h}/video/{vid}"
+    return f"https://www.tiktok.com/video/{vid}"
+
+
 def _evidence_payload(chunks: List[Any]) -> List[Dict[str, Any]]:
     """Shape retrieved chunks for the prompt, keeping source ids for tracing."""
-    return [
-        {
-            "source": chunk.external_video_id or chunk.source_id,
-            "relevance": round(float(chunk.similarity), 3),
-            "text": chunk.text,
-        }
-        for chunk in chunks
+    out: List[Dict[str, Any]] = []
+    for index, chunk in enumerate(chunks):
+        video_id = str(getattr(chunk, "external_video_id", None) or "").strip() or None
+        url = str(getattr(chunk, "source_url", None) or "").strip() or None
+        out.append(
+            {
+                "index": index,
+                "source": video_id or getattr(chunk, "source_id", None),
+                "video_id": video_id,
+                "url": url,
+                "relevance": round(float(getattr(chunk, "similarity", 0) or 0), 3),
+                "text": getattr(chunk, "text", None) or "",
+            }
+        )
+    return out
+
+
+def _catalog_from_chunks(
+    chunks: List[Any], *, handle: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    catalog: List[Dict[str, Any]] = []
+    for index, chunk in enumerate(chunks):
+        video_id = str(getattr(chunk, "external_video_id", None) or "").strip()
+        url = str(getattr(chunk, "source_url", None) or "").strip()
+        if not url and video_id:
+            url = _tiktok_video_url(handle, video_id)
+        catalog.append(
+            {
+                "index": index,
+                "video_id": video_id,
+                "url": url,
+                "text": str(getattr(chunk, "text", None) or ""),
+            }
+        )
+    return catalog
+
+
+def _catalog_from_corpus(
+    corpus: Mapping[str, Any], *, handle: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    """Numbered evidence list for batch distill (captions + transcripts)."""
+    catalog: List[Dict[str, Any]] = []
+    vids = [
+        str(v).strip()
+        for v in (corpus.get("new_video_ids") or [])
+        if str(v).strip()
     ]
+    captions = [
+        str(c).strip()
+        for c in (corpus.get("captions") or [])
+        if str(c).strip()
+    ]
+    for i, caption in enumerate(captions):
+        video_id = vids[i] if i < len(vids) else ""
+        catalog.append(
+            {
+                "index": len(catalog),
+                "video_id": video_id,
+                "url": _tiktok_video_url(handle, video_id),
+                "text": caption,
+                "kind": "caption",
+            }
+        )
+    for transcript in corpus.get("transcripts") or []:
+        text = str(transcript or "").strip()
+        if not text:
+            continue
+        # Transcripts aren't guaranteed 1:1 with caption ids; still include them
+        # so the model can cite the clip text. Prefer remaining unmatched vids.
+        video_id = ""
+        if len(catalog) < len(vids):
+            used = {str(item.get("video_id") or "") for item in catalog}
+            for vid in vids:
+                if vid and vid not in used:
+                    video_id = vid
+                    break
+        catalog.append(
+            {
+                "index": len(catalog),
+                "video_id": video_id,
+                "url": _tiktok_video_url(handle, video_id),
+                "text": text[:1200],
+                "kind": "transcript",
+            }
+        )
+    return catalog
+
+
+def _resolve_rule_sources(
+    indexes: Any,
+    catalog: Optional[List[Dict[str, Any]]],
+    *,
+    quote: str = "",
+) -> List[Dict[str, Any]]:
+    if not catalog:
+        return []
+    resolved: List[Dict[str, Any]] = []
+    seen: Set[str] = set()
+    raw_indexes = indexes if isinstance(indexes, list) else []
+    for raw in raw_indexes:
+        try:
+            idx = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if idx < 0 or idx >= len(catalog):
+            continue
+        item = catalog[idx]
+        video_id = str(item.get("video_id") or "").strip()
+        url = str(item.get("url") or "").strip()
+        if not url and video_id:
+            url = _tiktok_video_url(None, video_id)
+        key = url or video_id
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        entry: Dict[str, Any] = {
+            "video_id": video_id,
+            "url": url,
+        }
+        if quote:
+            entry["quote"] = quote[:200]
+        resolved.append(entry)
+    return resolved
+
+
+def _normalize_rule_entry(
+    raw: Any,
+    *,
+    catalog: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[Dict[str, Any]]:
+    """One distilled rule — text plus linked creator videos."""
+    quote = ""
+    sources: List[Dict[str, Any]] = []
+    if isinstance(raw, Mapping):
+        text = str(raw.get("text") or raw.get("point") or "").strip()
+        quote = str(raw.get("quote") or "").strip()[:200]
+        existing = raw.get("sources")
+        if isinstance(existing, list) and existing:
+            for src in existing:
+                if not isinstance(src, Mapping):
+                    continue
+                video_id = str(src.get("video_id") or "").strip()
+                url = str(src.get("url") or "").strip()
+                if not url and video_id:
+                    url = _tiktok_video_url(None, video_id)
+                if not (video_id or url):
+                    continue
+                entry = {"video_id": video_id, "url": url}
+                src_quote = str(src.get("quote") or quote or "").strip()[:200]
+                if src_quote:
+                    entry["quote"] = src_quote
+                sources.append(entry)
+        else:
+            sources = _resolve_rule_sources(
+                raw.get("evidence_indexes") or raw.get("source_indexes"),
+                catalog,
+                quote=quote,
+            )
+    else:
+        text = str(raw or "").strip()
+    if not text:
+        return None
+    rule: Dict[str, Any] = {"text": text[:300], "sources": sources[:5]}
+    if quote:
+        rule["quote"] = quote
+    return rule
 
 
 async def generate_from_corpus(
@@ -1475,8 +1370,7 @@ async def generate_from_corpus(
     if not resolved_coach_id:
         raise CreatorBrainError("no_coach_for_creator")
 
-    point_limit = _distilled_point_limit()
-    evidence_limit = _distilled_evidence_limit()
+    point_limit_text = _point_limit_prompt_text(_distilled_point_limit())
 
     row = _row(resolved_coach_id) or {}
     sections: Dict[str, Any] = {}
@@ -1515,17 +1409,15 @@ async def generate_from_corpus(
         sections_with_evidence += 1
         is_tone = key == "communication_tone"
         prompt = (
-            _TONE_SECTION_PROMPT.format(
-                point_limit=point_limit, evidence_limit=evidence_limit
-            )
+            _TONE_SECTION_PROMPT.format(point_limit_text=point_limit_text)
             if is_tone
             else _RETRIEVAL_SECTION_PROMPT.format(
                 section_key=key,
                 section_title=title,
-                point_limit=point_limit,
-                evidence_limit=evidence_limit,
+                point_limit_text=point_limit_text,
             )
         )
+        catalog = _catalog_from_chunks(chunks, handle=handle)
         payload = {
             "creator_tiktok_handle": handle or "",
             "section_key": key,
@@ -1541,15 +1433,9 @@ async def generate_from_corpus(
             max_tokens=2400,
         )
         section_raw = raw.get(key) if isinstance(raw, Mapping) else {}
-        new_section = _normalize_one_section(key, title, section_raw)
-
-        # Same novelty gate as the merge path: a regenerate must not turn one
-        # rule into three phrasings of it.
-        novelty = await creator_brain_dedupe.filter_novel(
-            new_section.get("points") or [], []
+        new_section = _normalize_one_section(
+            key, title, section_raw, catalog=catalog
         )
-        new_section["points"] = novelty.novel
-
         if new_section["points"] or new_section["summary"]:
             sections[key] = new_section
 
@@ -1609,33 +1495,6 @@ async def generate_from_corpus(
     return sections
 
 
-def _debug_stats_carry(stats: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
-    """Keep scrape-1 debug fields after a run finishes so the UI can inspect them."""
-    if not isinstance(stats, Mapping) or not stats.get("debug_mode"):
-        return {}
-    carry: Dict[str, Any] = {"debug_mode": True}
-    for key in (
-        "debug_log",
-        "debug_video",
-        "batch_size",
-        "scraped_samples",
-        "recent_snippets",
-        "corpus_captions",
-        "corpus_transcripts",
-        "corpus_video_ids",
-        "transcribe_queue",
-        "last_section_key",
-        "last_section_preview",
-        "last_batch_section_previews",
-        "last_batch_added_rules",
-        "last_batch_rejected_duplicates",
-        "last_batch_sections_touched",
-    ):
-        if key in stats:
-            carry[key] = stats[key]
-    return carry
-
-
 async def run_build(coach_id: str, handle: str) -> None:
     """Run one ingestion pass (initial or incremental). Never raises."""
     await run_sync(coach_id, handle)
@@ -1692,20 +1551,6 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
                     list(corpus.get("new_video_ids") or []),
                 )
                 now = _now_iso()
-                live_stats = (_row(coach_id) or {}).get("source_stats")
-                done_stats = {
-                    "stage": "done",
-                    "sync_mode": str(stats.get("sync_mode") or ("initial" if initial else "incremental")),
-                    "batch_size": _stats_batch_size(stats),
-                    "videos_found": corpus["videos_found"],
-                    "new_items": corpus["new_items"],
-                    "captions": len(corpus["captions"]),
-                    "transcribed": len(corpus["transcripts"]),
-                    "total_ingested": next_ingestion["total_ingested"],
-                    **_debug_stats_carry(
-                        live_stats if isinstance(live_stats, Mapping) else stats
-                    ),
-                }
                 _upsert(
                     coach_id,
                     {
@@ -1715,13 +1560,16 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
                         "generated_at": now,
                         "last_synced_at": now,
                         "ingestion_state": next_ingestion,
-                        "source_stats": done_stats,
+                        "source_stats": {
+                            "stage": "done",
+                            "sync_mode": str(stats.get("sync_mode") or ("initial" if initial else "incremental")),
+                            "videos_found": corpus["videos_found"],
+                            "new_items": corpus["new_items"],
+                            "captions": len(corpus["captions"]),
+                            "transcribed": len(corpus["transcripts"]),
+                            "total_ingested": next_ingestion["total_ingested"],
+                        },
                     },
-                )
-                _append_debug_log(
-                    coach_id,
-                    "build_done",
-                    detail={"total_ingested": next_ingestion["total_ingested"], "resumed": True},
                 )
                 _LOG.info(
                     "creator brain resumed distill for coach %s (@%s) from section %d",
@@ -1741,7 +1589,6 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
         )
 
         if not initial and corpus["new_items"] == 0:
-            live_stats = (_row(coach_id) or {}).get("source_stats")
             _upsert(
                 coach_id,
                 {
@@ -1751,18 +1598,13 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
                     "source_stats": {
                         "stage": "done",
                         "sync_mode": "incremental",
-                        "batch_size": _stats_batch_size(stats),
                         "videos_found": corpus["videos_found"],
                         "new_items": 0,
                         "captions": 0,
                         "transcribed": 0,
-                        **_debug_stats_carry(
-                            live_stats if isinstance(live_stats, Mapping) else stats
-                        ),
                     },
                 },
             )
-            _append_debug_log(coach_id, "build_done", detail={"noop": True})
             _LOG.info("creator brain sync noop for coach %s (@%s)", coach_id, handle)
             return
 
@@ -1781,20 +1623,6 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
 
         next_ingestion = _merge_ingestion_state(ingestion_state, corpus["new_video_ids"])
         now = _now_iso()
-        live_stats = (_row(coach_id) or {}).get("source_stats")
-        done_stats = {
-            "stage": "done",
-            "sync_mode": "initial" if initial else "incremental",
-            "batch_size": _stats_batch_size(
-                live_stats if isinstance(live_stats, Mapping) else stats
-            ),
-            "videos_found": corpus["videos_found"],
-            "new_items": corpus["new_items"],
-            "captions": len(corpus["captions"]),
-            "transcribed": len(corpus["transcripts"]),
-            "total_ingested": next_ingestion["total_ingested"],
-            **_debug_stats_carry(live_stats if isinstance(live_stats, Mapping) else stats),
-        }
         _upsert(
             coach_id,
             {
@@ -1804,16 +1632,15 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
                 "generated_at": now,
                 "last_synced_at": now,
                 "ingestion_state": next_ingestion,
-                "source_stats": done_stats,
-            },
-        )
-        _append_debug_log(
-            coach_id,
-            "build_done",
-            detail={
-                "total_ingested": next_ingestion["total_ingested"],
-                "new_items": corpus["new_items"],
-                "transcripts": len(corpus["transcripts"]),
+                "source_stats": {
+                    "stage": "done",
+                    "sync_mode": "initial" if initial else "incremental",
+                    "videos_found": corpus["videos_found"],
+                    "new_items": corpus["new_items"],
+                    "captions": len(corpus["captions"]),
+                    "transcribed": len(corpus["transcripts"]),
+                    "total_ingested": next_ingestion["total_ingested"],
+                },
             },
         )
         _LOG.info(
@@ -1844,12 +1671,12 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
 
 
 def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
-    """Scheduler entry — disabled by default (manual Learn 10 more batches).
+    """Scheduler entry — auto-sync every connected Creator Brain.
 
-    Set CREATOR_BRAIN_AUTO_SYNC=1 to re-enable periodic background scrapes.
+    Opt out with CREATOR_BRAIN_AUTO_SYNC=0 (or false/off/no).
     """
-    flag = (os.environ.get("CREATOR_BRAIN_AUTO_SYNC") or "").strip().lower()
-    if flag not in ("1", "true", "yes", "on"):
+    flag = (os.environ.get("CREATOR_BRAIN_AUTO_SYNC") or "1").strip().lower()
+    if flag in ("0", "false", "no", "off"):
         return 0
 
     try:
@@ -1857,8 +1684,8 @@ def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
             get_coaching_supabase()
             .table(_TABLE)
             .select("coach_id, source_handle, status, sync_enabled, last_synced_at, generated_at, started_at")
-            .eq("sync_enabled", True)
-            .limit(50)
+            .in_("status", ["active", "failed"])
+            .limit(80)
             .execute()
             .data
             or []
@@ -1867,7 +1694,27 @@ def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
         _LOG.warning("creator brain sync tick: could not list rows: %s", exc)
         return 0
 
-    due = [row for row in rows if _sync_due(row)]
+    # Heal brains that were left with sync_enabled=false (old default).
+    healed: List[Dict[str, Any]] = []
+    for row in rows:
+        if not str(row.get("source_handle") or "").strip():
+            continue
+        if not row.get("sync_enabled"):
+            coach_id = str(row.get("coach_id") or "")
+            if coach_id:
+                try:
+                    _upsert(coach_id, {"sync_enabled": True})
+                    row = {**row, "sync_enabled": True}
+                except Exception:  # noqa: BLE001
+                    _LOG.debug(
+                        "creator brain auto sync_enabled heal failed %s",
+                        coach_id,
+                        exc_info=True,
+                    )
+                    continue
+        healed.append(row)
+
+    due = [row for row in healed if _sync_due(row)]
     processed = 0
     for row in due[: max(1, min(limit, 10))]:
         coach_id = str(row.get("coach_id") or "")
@@ -1875,6 +1722,11 @@ def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
         if not coach_id or not handle:
             continue
         fresh = _row(coach_id)
+        if fresh and not fresh.get("sync_enabled"):
+            try:
+                fresh = _upsert(coach_id, {"sync_enabled": True})
+            except Exception:  # noqa: BLE001
+                continue
         if not fresh or not _sync_due(fresh):
             continue
         _upsert(

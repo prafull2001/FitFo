@@ -218,6 +218,7 @@ export type AppTab =
   | "logs"
   | "coach"
   | "coaching"
+  | "feed"
   | "profile"
   | "charts"
   | "ai_coach";
@@ -339,6 +340,8 @@ export interface CoachingIntakePhoto {
 }
 
 export interface CoachingIntakeSubmission {
+  /** Real name for coaches (roster + notifications). */
+  preferred_name?: string;
   primary_goal: string;
   goal_detail: string;
   goal_timeframe: string;
@@ -1612,7 +1615,9 @@ export type ChallengeLogicMode = "competitive_race" | "collaborative_coop";
 export type ChallengeMetricType =
   | "workout_count"
   | "exercise_pr"
-  | "total_volume";
+  | "total_volume"
+  /** Total reps logged — the lifting analogue of a distance challenge. */
+  | "total_reps";
 export type ChallengeStatus = "pending" | "active" | "completed" | "archived";
 export type ChallengeInviteStatus =
   | "pending"
@@ -1717,4 +1722,81 @@ export interface ChallengeCreateRequest {
   verification_required?: boolean;
   consequence_text?: string | null;
   participant_user_ids?: string[];
+}
+
+// --- Open public challenges (Strava-style) ---
+//
+// Same engine as friend challenges, different social contract: no invite, no
+// host relationship. Anyone can browse the shelf, join, and land on a live
+// leaderboard with everyone else chasing the same number.
+
+export interface PublicChallengeUser {
+  user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  /** General location pin, when that member shares one. */
+  location_label?: string | null;
+}
+
+export interface PublicChallengeLeaderboardRow {
+  rank: number;
+  value: number;
+  hit_target: boolean;
+  is_me: boolean;
+  user: PublicChallengeUser;
+}
+
+export interface PublicChallengeMessage {
+  id: string;
+  user_id: string;
+  body: string;
+  created_at?: string | null;
+  user?: PublicChallengeUser | null;
+}
+
+/** Host / coach chip on a public challenge card. */
+export interface PublicChallengeCreator {
+  host_id?: string | null;
+  display_name: string;
+  handle?: string | null;
+  avatar_url?: string | null;
+  is_coach?: boolean;
+}
+
+/** Browse-card shape: enough to decide whether to join. */
+export interface PublicChallengeSummary {
+  id: string;
+  title: string;
+  description?: string | null;
+  cover_emoji: string;
+  logic_mode: ChallengeLogicMode;
+  metric_type: ChallengeMetricType;
+  target_exercises: string[];
+  target_value?: number | null;
+  start_at?: string | null;
+  end_at?: string | null;
+  status: ChallengeStatus;
+  /** FitFo-run, as opposed to member-created. */
+  is_official: boolean;
+  is_featured: boolean;
+  participant_count: number;
+  group_progress: number;
+  joined: boolean;
+  my_value: number;
+  /** Stable seed id for official creator challenges. */
+  seed_key?: string | null;
+  /** One challenge per creator on the browse shelf. */
+  creator?: PublicChallengeCreator | null;
+}
+
+export interface PublicChallengeDetail extends PublicChallengeSummary {
+  my_rank?: number | null;
+  leaderboard: PublicChallengeLeaderboardRow[];
+  /** The challenge's community — everyone chasing this goal, in one room. */
+  messages: PublicChallengeMessage[];
+}
+
+export interface PublicChallengeListResponse {
+  challenges: PublicChallengeSummary[];
 }

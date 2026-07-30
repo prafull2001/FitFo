@@ -44,6 +44,11 @@ Exercise selection:
 - when replacing, pick a different exercise from the candidate list
 - prefer higher-ranked candidates unless execution evidence or client feedback
   clearly supports a lower-ranked option
+- preserve an exercise that is progressing, comfortable, and executable; do
+  not replace it just to create variety or because it appeared on another day
+- when a replacement is required, preserve the prior movement function where
+  possible and cite the pain, equipment, limitation, recovery, stall, or
+  explicit client/coach evidence that justified it
 
 Progression:
 - for keep actions, set progression_directive from the allowed_directives for that slot
@@ -66,6 +71,7 @@ You must not:
 - change the split, schedule, or reorder workouts or slots
 - add future weeks or week numbers other than source 1 / target 2
 - retain an exercise that reported pain (replace or omit optional instead)
+- replace a progressing exercise without a clear evidence-backed reason
 - output sets, reps, effort, loads, or rest times
 - return status blocked (deterministic code owns blocking)
 - diagnose injuries

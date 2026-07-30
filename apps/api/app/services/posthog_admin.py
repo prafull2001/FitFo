@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -13,6 +14,9 @@ import httpx
 
 _MAX_EVENTS = 5_000
 _PAGE_SIZE = 100
+# Keep admin summaries inside serverless/proxy timeouts (PostHog pagination can be slow).
+_MAX_FETCH_SECONDS = 25.0
+_REQUEST_TIMEOUT_SECONDS = 10.0
 
 
 class PostHogAdminNotConfiguredError(RuntimeError):
@@ -136,8 +140,13 @@ def _fetch_autocapture_events(days: int) -> tuple[list[dict[str, Any]], bool]:
     events: list[dict[str, Any]] = []
     next_url: str | None = endpoint
 
-    with httpx.Client(timeout=15.0) as client:
+    started = time.monotonic()
+    truncated = False
+    with httpx.Client(timeout=_REQUEST_TIMEOUT_SECONDS) as client:
         while next_url and len(events) < _MAX_EVENTS:
+            if time.monotonic() - started > _MAX_FETCH_SECONDS:
+                truncated = True
+                break
             response = client.get(next_url, headers=headers, params=params)
             response.raise_for_status()
             payload = response.json()
@@ -156,7 +165,7 @@ def _fetch_autocapture_events(days: int) -> tuple[list[dict[str, Any]], bool]:
             next_url = candidate
             params = None
 
-    truncated = len(events) >= _MAX_EVENTS and next_url is not None
+    truncated = truncated or (len(events) >= _MAX_EVENTS and next_url is not None)
     return events[:_MAX_EVENTS], truncated
 
 
@@ -189,22 +198,29 @@ _FUNNEL_STEPS: list[dict[str, Any]] = [
     },
     {
         "event": "join_now_clicked",
-        "label": "“Join now” clicks",
-        "aliases": ["join_now_clicked", "checkout_cta_clicked"],
+        "label": "Apply / Join clicked",
+        "aliases": ["join_now_clicked", "checkout_cta_clicked", "apply_started"],
         "kind": "intent",
         "require_source": True,
     },
     {
         "event": "contact_captured",
-        "label": "Contact captured",
-        "aliases": ["contact_captured", "email_phone_captured"],
+        "label": "Basics / contact",
+        "aliases": ["contact_captured", "email_phone_captured", "apply_basics_completed"],
+        "kind": "ordered",
+        "require_source": True,
+    },
+    {
+        "event": "apply_application_completed",
+        "label": "Application completed",
+        "aliases": ["apply_application_completed", "presale_quiz_completed"],
         "kind": "ordered",
         "require_source": True,
     },
     {
         "event": "checkout_started",
         "label": "Checkout started",
-        "aliases": ["checkout_started"],
+        "aliases": ["checkout_started", "apply_plan_selected"],
         "kind": "ordered",
         "require_source": True,
     },
@@ -253,6 +269,31 @@ def _run_hogql(query: str) -> list[list[Any]]:
 
 def _quote_names(names: list[str]) -> str:
     return ", ".join(f"'{n}'" for n in names)
+
+
+def _landing_attribution_clause(safe_source: str) -> str:
+    """Match creator/JN events even when older clients only set ``handle``.
+
+    Live creator landings historically fired ``landing_page_opened`` /
+    ``checkout_started`` with ``handle=<slug>`` and a null ``source``. The
+    admin funnel used to require ``properties.source = slug``, which made
+    Jesse/Gabe/etc. show 0 views while drop-off rows (DB, coach_id) looked
+    healthy. Also accept handle matches when source is empty/null/same, but
+    ignore webinar/live RSVP rows that reuse the same handle.
+    """
+    return (
+        "("
+        f"properties.source = '{safe_source}' "
+        "OR ("
+        f"properties.handle = '{safe_source}' "
+        "AND ("
+        "properties.source IS NULL "
+        "OR properties.source = '' "
+        f"OR properties.source = '{safe_source}'"
+        ")"
+        ")"
+        ")"
+    )
 
 
 def _looks_like_email(value: Any) -> bool:
@@ -328,9 +369,10 @@ def get_2on1_funnel_summary(
         }
     )
 
+    attribution = _landing_attribution_clause(safe_source)
     sourced_where = (
         f"event IN ({_quote_names(sourced_aliases)}) "
-        f"AND properties.source = '{safe_source}' "
+        f"AND {attribution} "
         f"AND timestamp >= now() - INTERVAL {days_int} DAY"
     )
 
@@ -400,7 +442,7 @@ def get_2on1_funnel_summary(
             f"WITH trials AS ("
             f"  SELECT person_id, min(timestamp) AS t_trial FROM events "
             f"  WHERE event IN ({_quote_names(trial_aliases)}) "
-            f"  AND properties.source = '{safe_source}' "
+            f"  AND {attribution} "
             f"  AND timestamp >= now() - INTERVAL {days_int} DAY "
             f"  GROUP BY person_id"
             f"), signups AS ("
@@ -424,7 +466,7 @@ def get_2on1_funnel_summary(
             f"AND person_id IN ("
             f"  SELECT person_id FROM events "
             f"  WHERE event IN ({_quote_names(trial_aliases)}) "
-            f"  AND properties.source = '{safe_source}' "
+            f"  AND {attribution} "
             f"  AND timestamp >= now() - INTERVAL {days_int} DAY"
             f")"
         )
@@ -451,7 +493,7 @@ def get_2on1_funnel_summary(
         f"  any(distinct_id) AS distinct_id "
         f"FROM events "
         f"WHERE event IN ({_quote_names(sourced_ordered[trial_index]['aliases'])}) "
-        f"AND properties.source = '{safe_source}' "
+        f"AND {attribution} "
         f"AND timestamp >= now() - INTERVAL {days_int} DAY "
         f"GROUP BY person_id "
         f"ORDER BY last_at DESC "
@@ -486,7 +528,7 @@ def get_2on1_funnel_summary(
                 intent_rows = _run_hogql(
                     f"SELECT uniq(person_id) FROM events "
                     f"WHERE event IN ({_quote_names(aliases)}) "
-                    f"AND properties.source = '{safe_source}' "
+                    f"AND {attribution} "
                     f"AND timestamp >= now() - INTERVAL {days_int} DAY"
                 )
                 try:

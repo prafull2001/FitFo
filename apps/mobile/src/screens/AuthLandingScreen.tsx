@@ -41,7 +41,7 @@ import { AppleSignInButton } from "../components/AppleSignInButton";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { FindAccountPanel } from "../components/FindAccountPanel";
 import { PhoneNumberField } from "../components/PhoneNumberField";
-import { WelcomeLandingCopy } from "../components/WelcomeAppInfo";
+import { WelcomeCreatorsVideo } from "../components/WelcomeCreatorsVideo";
 import {
   GOAL_OPTIONS,
   OnboardingGoalsPicker,
@@ -1300,7 +1300,13 @@ export function AuthLandingScreen({
         style={[
           styles.root,
           {
-            paddingTop: Platform.OS === "ios" ? statusBarInset : 0,
+            // Welcome is edge-to-edge under the status bar; other slides keep the inset.
+            paddingTop:
+              activeIndex === 0
+                ? 0
+                : Platform.OS === "ios"
+                  ? statusBarInset
+                  : 0,
           },
         ]}
       >
@@ -1316,16 +1322,30 @@ export function AuthLandingScreen({
         showsHorizontalScrollIndicator={false}
         style={styles.carousel}
       >
-        {/* 00 / WELCOME — sovereign performance infrastructure */}
+        {/* 00 / WELCOME — community onboarding entry */}
         <View style={[styles.slide, { width }]}>
-          <LinearGradient
-            colors={colors.isDark ? ["#000000", "#070707", "#000000"] : [colors.background, colors.background]}
-            style={styles.welcome}
-          >
+          <View style={styles.welcome}>
+            <WelcomeCreatorsVideo active={activeIndex === 0} />
+            <LinearGradient
+              colors={[
+                "rgba(0,0,0,0.45)",
+                "rgba(0,0,0,0.05)",
+                "rgba(0,0,0,0.12)",
+                "rgba(0,0,0,0.55)",
+              ]}
+              locations={[0, 0.35, 0.65, 1]}
+              style={StyleSheet.absoluteFillObject}
+              pointerEvents="none"
+            />
+
             <View
               style={[
                 styles.welcomeHeader,
-                { paddingTop: compactWelcome ? 8 : 12 },
+                {
+                  paddingTop:
+                    (Platform.OS === "ios" ? statusBarInset : insets.top) +
+                    (compactWelcome ? 10 : 16),
+                },
               ]}
             >
               <View style={styles.wordmarkRow}>
@@ -1347,67 +1367,107 @@ export function AuthLandingScreen({
                 </Text>
               </View>
             </View>
-            <View
-              style={[
-                styles.welcomeBody,
-                compactWelcome ? styles.welcomeBodyCompact : null,
-              ]}
-            >
-              <WelcomeLandingCopy
-                compact={compactWelcome}
-                isDark={colors.isDark}
-              />
-            </View>
+
+            <View style={styles.welcomeBody} />
 
             <View
               style={[
-                styles.ctaSheet,
-                compactWelcome ? styles.ctaSheetCompact : null,
+                styles.welcomeGroundSheet,
+                compactWelcome ? styles.welcomeGroundSheetCompact : null,
                 {
-                  paddingBottom: Math.max(insets.bottom, 12) + 16,
+                  paddingBottom: Math.max(insets.bottom, 12) + 14,
                 },
               ]}
             >
+              <BlurView
+                intensity={Platform.OS === "ios" ? 42 : 28}
+                tint="dark"
+                style={StyleSheet.absoluteFillObject}
+              />
+              <View style={styles.welcomeGroundSheetTint} />
+
+              <View style={styles.welcomeHeroCopy}>
+                <Text
+                  style={[
+                    styles.welcomeHeroHeadline,
+                    compactWelcome ? styles.welcomeHeroHeadlineCompact : null,
+                  ]}
+                >
+                  Train with creators.
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                  style={[
+                    styles.welcomeHeroSub,
+                    compactWelcome ? styles.welcomeHeroSubCompact : null,
+                  ]}
+                >
+                  Join a coaching community or start without a code.
+                </Text>
+              </View>
+
               <View
                 style={[
                   styles.bottomStack,
                   compactWelcome ? styles.bottomStackCompact : null,
                 ]}
               >
-                <View style={styles.welcomeCtaRow}>
-                  <PrimaryButton label="Begin" onPress={handleGetStarted} />
-                  <SecondaryButton
-                    label="Log in"
-                    onPress={() => onSelectMode("login")}
-                    style={styles.welcomeCtaCol}
-                  />
-                </View>
                 {onSelectCoachingCode ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="I have a coaching code"
                     onPress={onSelectCoachingCode}
                     style={({ pressed }) => [
-                      styles.secondaryFullButton,
+                      styles.welcomePrimaryCta,
                       pressed && styles.pressed,
                     ]}
                   >
-                    <Ionicons
-                      color="#0A0A0A"
-                      name="pricetag-outline"
-                      size={18}
-                    />
-                    <Text style={styles.secondaryFullButtonText}>
+                    <Ionicons color="#0A0A0A" name="key-outline" size={18} />
+                    <Text style={styles.welcomePrimaryCtaText}>
                       I have a coaching code
                     </Text>
                   </Pressable>
-                ) : null}
+                ) : (
+                  <PrimaryButton label="I have a coaching code" onPress={handleGetStarted} />
+                )}
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="I don't have a coaching code"
+                  onPress={handleGetStarted}
+                  style={({ pressed }) => [
+                    styles.welcomeSecondaryCta,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.welcomeSecondaryCtaText}>
+                    I don't have a coaching code
+                  </Text>
+                </Pressable>
+
                 {onSelectCoach ? (
                   <CoachButton onPress={onSelectCoach} />
                 ) : null}
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Log in"
+                  onPress={() => onSelectMode("login")}
+                  style={({ pressed }) => [
+                    styles.welcomeLoginLink,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.welcomeLoginLinkText}>
+                    Already have an account?{" "}
+                    <Text style={styles.welcomeLoginLinkAccent}>Log in</Text>
+                  </Text>
+                </Pressable>
               </View>
             </View>
-          </LinearGradient>
+          </View>
         </View>
 
         {/* Login redirect — no account yet */}
@@ -3474,8 +3534,9 @@ function createAuthStyles(colors: AuthColors) {
     flex: 1,
   },
   welcome: {
-    backgroundColor: colors.isDark ? "#000000" : colors.welcomeBackground,
+    backgroundColor: "#000000",
     flex: 1,
+    overflow: "hidden",
     paddingHorizontal: 26,
   },
   welcomeHeader: {
@@ -3484,18 +3545,107 @@ function createAuthStyles(colors: AuthColors) {
     width: "100%",
   },
   welcomeBody: {
-    alignItems: "stretch",
     flex: 1,
-    flexShrink: 1,
-    justifyContent: "flex-start",
     minHeight: 0,
-    paddingBottom: 16,
-    paddingTop: 12,
     width: "100%",
   },
-  welcomeBodyCompact: {
-    paddingBottom: 10,
-    paddingTop: 8,
+  welcomeGroundSheet: {
+    alignSelf: "stretch",
+    backgroundColor: "transparent",
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    flexShrink: 0,
+    gap: 18,
+    marginHorizontal: -26,
+    marginTop: "auto",
+    overflow: "hidden",
+    paddingHorizontal: 26,
+    paddingTop: 26,
+  },
+  welcomeGroundSheetCompact: {
+    gap: 14,
+    paddingTop: 22,
+  },
+  welcomeGroundSheetTint: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(8,8,10,0.42)",
+  },
+  welcomeHeroCopy: {
+    gap: 6,
+    width: "100%",
+  },
+  welcomeHeroHeadline: {
+    color: "#FFFFFF",
+    fontFamily: F.display,
+    fontSize: 32,
+    letterSpacing: -0.9,
+    lineHeight: 36,
+  },
+  welcomeHeroHeadlineCompact: {
+    fontSize: 28,
+    lineHeight: 32,
+  },
+  welcomeHeroSub: {
+    color: "rgba(255,248,245,0.72)",
+    fontFamily: F.medium,
+    fontSize: 15,
+    lineHeight: 20,
+    width: "100%",
+  },
+  welcomeHeroSubCompact: {
+    fontSize: 14,
+    lineHeight: 18,
+  },
+  welcomePrimaryCta: {
+    alignItems: "center",
+    alignSelf: "stretch",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 4,
+    flexDirection: "row",
+    gap: 10,
+    justifyContent: "center",
+    minHeight: 54,
+    paddingHorizontal: 16,
+    width: "100%",
+  },
+  welcomePrimaryCtaText: {
+    color: "#0A0A0A",
+    fontFamily: F.bold,
+    fontSize: 16,
+  },
+  welcomeSecondaryCta: {
+    alignItems: "center",
+    alignSelf: "stretch",
+    backgroundColor: "rgba(255,255,255,0.06)",
+    borderColor: "rgba(255,255,245,0.22)",
+    borderRadius: 4,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 52,
+    paddingHorizontal: 16,
+    width: "100%",
+  },
+  welcomeSecondaryCtaText: {
+    color: "#FFF8F5",
+    fontFamily: F.bold,
+    fontSize: 15,
+  },
+  welcomeLoginLink: {
+    alignItems: "center",
+    alignSelf: "stretch",
+    justifyContent: "center",
+    minHeight: 36,
+    paddingVertical: 2,
+  },
+  welcomeLoginLinkText: {
+    color: "rgba(255,248,245,0.62)",
+    fontFamily: F.medium,
+    fontSize: 13,
+    textAlign: "center",
+  },
+  welcomeLoginLinkAccent: {
+    color: "#FFF8F5",
+    fontFamily: F.bold,
   },
   wordmarkRow: {
     alignItems: "center",
@@ -3624,7 +3774,7 @@ function createAuthStyles(colors: AuthColors) {
     paddingVertical: 4,
   },
   coachTextLinkLabel: {
-    color: colors.textMuted,
+    color: "rgba(255,248,245,0.72)",
     fontFamily: F.medium,
     fontSize: 14,
   },
@@ -5977,7 +6127,7 @@ function createAuthStyles(colors: AuthColors) {
     paddingBottom: 12,
   },
   tabActive: {
-    borderBottomColor: colors.textPrimary,
+    borderBottomColor: colors.text,
   },
   tabText: {
     color: colors.textMuted,
@@ -5985,7 +6135,7 @@ function createAuthStyles(colors: AuthColors) {
     fontSize: 14,
   },
   tabTextActive: {
-    color: colors.textPrimary,
+    color: colors.text,
   },
   authCard: {
     backgroundColor: "transparent",

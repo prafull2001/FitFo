@@ -8,29 +8,45 @@ import {
   useEffect,
   useRef,
   useState,
-  type CSSProperties,
-  type FormEvent,
   type ReactNode,
 } from "react";
 
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import {
   fetchCheckoutStatus,
+  save2on1ApplyProgress,
   start2on1PresaleCheckout,
   CoachingApiError,
 } from "@/lib/coachingApi";
 import {
   identifyCheckoutContact,
+  trackApplyApplicationCompleted,
+  trackApplyBasicsCompleted,
+  trackApplyPlanSelected,
   trackCheckoutStarted,
   trackCardHoldPaymentCompleted,
   trackEmailPhoneCaptured,
   trackJoinNowClicked,
   trackLandingPageOpened,
 } from "@/lib/analytics";
-import { InstagramIcon } from "@/app/[handle]/coachBrand";
-import { APP_STORE_URL, OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteUrls";
+import { APP_STORE_URL, OPEN_APP_WEB_PATH, buildRedeemAppUrl } from "@/lib/siteUrls";
 
-const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
+import "./jnCoaching.css";
+
+const DISPLAY_FONT = "var(--font-jn-black), var(--font-jn-archivo), sans-serif";
+
+const HERO_VIDEO_SRC = "/assets/jn/jn-bg.mp4";
+/** Cache-bust so browsers pick up the video-matched poster after deploys. */
+const HERO_POSTER_SRC = "/assets/jn/jn-bg-poster.jpg?v=2";
+
+const TRANSFORMATIONS = [
+  "/assets/jn/ig/tf1.jpg",
+  "/assets/jn/ig/tf2.jpg",
+  "/assets/jn/ig/tf3.jpg",
+  "/assets/jn/ig/tf4.jpg",
+  "/assets/jn/ig/tf5.jpg",
+  "/assets/jn/ig/tf6.jpg",
+] as const;
 
 // Every plan starts with a 3-day free trial. Keep in sync with the backend
 // TWOON1_FREE_TRIAL_DAYS. Card is saved at checkout, $0 today, full price bills
@@ -38,23 +54,40 @@ const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 const FREE_TRIAL_DAYS = 3;
 const CHECKOUT_CONTACT_KEY = "fitfo:2on1:checkout-contact";
 
-const MODAL_FIELD =
-  "h-12 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 text-left text-[15px] text-[#f5f5f4] outline-none transition placeholder:text-[#71717a] focus:border-primary/60 focus:bg-white/[0.06]";
+/** Application quiz screens before personal-coaching billing. */
+const APPLY_STEPS = 4;
+const FLOW_STEPS = 4;
+const STRUGGLE_OPTIONS = ["Consistency", "Workout Programming", "Diet"] as const;
+const WHY_OPTIONS = [
+  "I want to look and feel my best",
+  "I'm tired of starting over",
+  "I need real accountability",
+  "A big event or deadline is coming up",
+  "I finally want lasting results",
+] as const;
+const COMMITMENT_OPTIONS = ["Yes", "No"] as const;
 
-const COACHES = [
+const COACH_CARDS = [
   {
-    name: "Jacob",
+    name: "Jacobo & Nuno",
+    handle: "Every plan is built and watched by both of us.",
+    href: null as string | null,
+    src: "/assets/jn/ig/coaches-gym.jpg",
+    alt: "Jacobo and Nuno in the gym",
+  },
+  {
+    name: "Jacob Oestreicher",
     handle: "@jacoboestreichercoaching",
-    src: "/assets/team/jacob1.jpeg",
-    alt: "Jacob, competitive physique coach",
-    objectPosition: "center 12%",
+    href: "https://www.instagram.com/jacoboestreichercoaching/",
+    src: "/assets/jn/ig/jacobo-stage.jpg",
+    alt: "Jacob Oestreicher on stage",
   },
   {
     name: "Nuno",
     handle: "@nunoliftz",
-    src: "/assets/team/nuno1.jpeg",
-    alt: "Nuno, hypertrophy & physique coach",
-    objectPosition: "38% 20%",
+    href: "https://www.instagram.com/nunoliftz/",
+    src: "/assets/jn/ig/nuno-solo.jpg",
+    alt: "Nuno training",
   },
 ] as const;
 
@@ -146,11 +179,6 @@ function tierById(id: TierId): Tier {
   return TIERS.find((t) => t.id === id) ?? TIERS[1]!;
 }
 
-function priceToNumber(price: string): number {
-  const n = Number.parseFloat(price.replace(/[^0-9.]/g, ""));
-  return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
-}
-
 // Half-off code. Keep in sync with the backend TWOON1_HALF_OFF_CODES (the
 // server is the source of truth for what's actually charged).
 const HALF_OFF_CODE = "HALFOFF";
@@ -164,18 +192,6 @@ function halveMoney(text: string): string {
   });
 }
 
-// Cheapest way in - drives the "starts at" hero copy so it always reflects the
-// lowest available plan instead of a hard-coded price.
-const LOWEST_TIER: Tier = TIERS.reduce(
-  (lowest, tier) => (priceToNumber(tier.price) < priceToNumber(lowest.price) ? tier : lowest),
-  TIERS[0]!,
-);
-
-// The offer the hero leads with: full coaching directly with both coaches
-// (weekly check-ins, group calls, accountability). This is the promise the
-// value-prop headline describes, so its price anchors the hero CTA.
-const HERO_TIER: Tier = tierById("coaching");
-
 // Human date the free trial converts to a paid charge, e.g. "August 3".
 // Shown as "then $X on <date>" so the buyer knows exactly when billing starts.
 function trialEndLabel(days: number): string {
@@ -184,52 +200,30 @@ function trialEndLabel(days: number): string {
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric" });
 }
 
-// Creator video explaining exactly what members receive. Set to a real embed
-// URL (YouTube/Vimeo/Mux) or an MP4 in /public to show it. Empty string hides
-// the video block so we never ship a broken/empty player.
-// TODO(jacob/nuno): drop in the walkthrough video URL.
-const CREATOR_VIDEO_URL: string = "";
-
-// "What members receive" pillars — truthful, drawn from the actual product.
-const MEMBER_PILLARS: { title: string; body: string }[] = [
+const PROCESS_STEPS = [
   {
-    title: "A program written for you",
-    body: "Jacob and Nuno build your training and nutrition from your intake, then rewrite both as your results move.",
+    num: "01",
+    title: "Fill out the form",
+    body: "Hit apply and answer a few quick questions. Takes about two minutes.",
   },
   {
-    title: "Weekly check-ins",
-    body: "Log weight, food, and training in the app. Your coaches review it every week and adjust.",
+    num: "02",
+    title: "Pick your plan",
+    body: "Choose VIP coaching or the self-guided community. Start with a free trial either way.",
   },
   {
-    title: "Group coaching calls",
-    body: "Live calls plus a members room where both coaches answer questions and keep you accountable.",
+    num: "03",
+    title: "Execute and progress",
+    body: "We help get you on the path towards hitting your goals, and we stay with you the whole way.",
   },
-  {
-    title: "Two coaches, one plan",
-    body: "You get Jacob and Nuno together on your goal, not a hand-off to a junior coach.",
-  },
-];
-
-type Testimonial = {
-  name: string;
-  result: string;
-  quote: string;
-  beforeSrc?: string;
-  afterSrc?: string;
-};
-
-// Real client results only. Leave empty until Jacob & Nuno provide approved
-// before/after photos and quotes — the section is hidden while this is empty so
-// the page never shows fabricated proof.
-// TODO(jacob/nuno): add approved client testimonials + before/after images.
-const TESTIMONIALS: Testimonial[] = [];
+] as const;
 
 // FAQ covering the four questions buyers actually stall on: cancellation,
 // commitment, coaching access, and who it is for.
 const FAQS: { q: string; a: string }[] = [
   {
     q: "How does the free trial and cancellation work?",
-    a: `You pay $0 today. Your card is saved to start a ${FREE_TRIAL_DAYS}-day free trial, and you can cancel anytime before it ends and never be charged. After the trial, your plan bills automatically until you cancel, which you can do in a couple of taps in the app.`,
+    a: `You won't be charged today. Your card is saved to start a ${FREE_TRIAL_DAYS}-day free trial, and you can cancel anytime before it ends and never be charged. After the trial, your plan bills automatically until you cancel, which you can do in a couple of taps in the app.`,
   },
   {
     q: "Is there a long commitment or contract?",
@@ -451,91 +445,22 @@ const COUNTRIES: Country[] = [
 ];
 
 
-function useInView<T extends HTMLElement = HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [inView, setInView] = useState(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (typeof IntersectionObserver === "undefined") {
-      const id = requestAnimationFrame(() => setInView(true));
-      return () => cancelAnimationFrame(id);
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (e.isIntersecting) {
-            setInView(true);
-            io.disconnect();
-            break;
-          }
-        }
-      },
-      { threshold: 0.18, rootMargin: "0px 0px -8% 0px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-
-  return { ref, inView };
-}
-
-function Reveal({
-  children,
-  delay = 0,
-  className,
-  style,
-}: {
-  children: ReactNode;
-  delay?: number;
-  className?: string;
-  style?: CSSProperties;
-}) {
-  const { ref, inView } = useInView<HTMLDivElement>();
-  return (
-    <div
-      ref={ref}
-      className={`fo-reveal${inView ? " is-in" : ""}${className ? ` ${className}` : ""}`}
-      style={{ transitionDelay: `${delay}s`, ...style }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function Eyebrow({ children, center }: { children: ReactNode; center?: boolean }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c] ${
-        center ? "justify-center" : ""
-      }`}
-    >
-      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#ff6a2c]" />
-      {children}
-    </span>
-  );
-}
-
 function CtaButton({
   onClick,
   children,
   className = "",
-  size = "md",
+  dark = false,
 }: {
   onClick: () => void;
   children: ReactNode;
   className?: string;
-  size?: "sm" | "md";
+  dark?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex items-center justify-center rounded-full bg-[#ff5a14] font-semibold text-white transition hover:brightness-110 ${
-        size === "sm" ? "h-9 px-4 text-[13px]" : "h-12 px-6 text-[15px]"
-      } ${className}`}
-      style={{ boxShadow: "0 14px 36px -14px rgba(255,90,20,.85)" }}
+      className={`btn${dark ? " btn-dark" : ""}${className ? ` ${className}` : ""}`}
     >
       {children}
     </button>
@@ -553,9 +478,7 @@ export function TwoOnOnePresale({
   const [paidSuccess, setPaidSuccess] = useState(false);
   const [accessCode, setAccessCode] = useState<string | null>(null);
   const [stickyVisible, setStickyVisible] = useState(false);
-  // VIP Community billing toggle: monthly (2:1 coaching) vs. the 3-month block
-  // (the bundle, which saves $125 vs. paying month to month).
-  const [vipCycle, setVipCycle] = useState<"monthly" | "quarterly">("quarterly");
+  const heroVideoRef = useRef<HTMLVideoElement>(null);
 
   // Capture the return-from-checkout params into state BEFORE cleaning the URL.
   // Next patches history.replaceState to re-derive useSearchParams, so an
@@ -665,29 +588,67 @@ export function TwoOnOnePresale({
   }, [source]);
 
   useEffect(() => {
-    const onScroll = () => setStickyVisible(window.scrollY > 420);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    const bottomCta = document.getElementById("apply");
+    const update = () => {
+      // Hide once the final CTA / footer is in view so the sticky bar
+      // doesn't cover the page footer.
+      const nearBottom =
+        !!bottomCta &&
+        bottomCta.getBoundingClientRect().top < window.innerHeight - 24;
+      setStickyVisible(window.scrollY > 420 && !nearBottom);
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+
+  // Autoplay can be blocked (battery saver, background tab); keep kicking the
+  // hero video until it plays, matching the jncoaching.net behavior.
+  useEffect(() => {
+    const vid = heroVideoRef.current;
+    if (!vid) return;
+    vid.defaultMuted = true;
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.setAttribute("playsinline", "true");
+    vid.setAttribute("webkit-playsinline", "true");
+    vid.setAttribute("disableRemotePlayback", "true");
+    const playHero = () => {
+      if (!vid.paused && !vid.ended && vid.readyState > 2) return;
+      const p = vid.play();
+      if (p) void p.catch(() => {});
+    };
+    playHero();
+    vid.addEventListener("loadeddata", playHero);
+    vid.addEventListener("canplay", playHero);
+    vid.addEventListener("canplaythrough", playHero);
+    window.addEventListener("load", playHero);
+    const onVis = () => {
+      if (!document.hidden) playHero();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    const unlockEvents = ["pointerdown", "touchstart", "scroll", "keydown"] as const;
+    const unlock = () => playHero();
+    for (const ev of unlockEvents) {
+      window.addEventListener(ev, unlock, { once: true, passive: true });
+    }
+    return () => {
+      vid.removeEventListener("loadeddata", playHero);
+      vid.removeEventListener("canplay", playHero);
+      vid.removeEventListener("canplaythrough", playHero);
+      window.removeEventListener("load", playHero);
+      document.removeEventListener("visibilitychange", onVis);
+      for (const ev of unlockEvents) {
+        window.removeEventListener(ev, unlock);
+      }
+    };
   }, []);
 
   const [modalStep, setModalStep] = useState<"plan" | "contact">("plan");
-  const openModal = useCallback(
-    (tier: TierId = DEFAULT_TIER) => {
-      trackJoinNowClicked({
-        handle: source,
-        source,
-        offer: "2on1",
-        page: "2on1_presale",
-        tier,
-        cta: "plan_card",
-      });
-      setSelectedTier(tier);
-      setModalStep("contact");
-      setModalOpen(true);
-    },
-    [source],
-  );
   const openJoin = useCallback(() => {
     trackJoinNowClicked({
       handle: source,
@@ -696,7 +657,8 @@ export function TwoOnOnePresale({
       page: "2on1_presale",
       cta: "join_now",
     });
-    setModalStep("plan");
+    // Always open on the application quiz; plan/pricing comes after.
+    setModalStep("contact");
     setModalOpen(true);
   }, [source]);
   const closeModal = useCallback(() => setModalOpen(false), []);
@@ -716,443 +678,169 @@ export function TwoOnOnePresale({
   }, [modalOpen]);
 
   return (
-    <div className="relative min-h-screen w-full bg-[#070608] text-[#f5f5f4]">
-      {/* NAV */}
-      <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#070608]/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1100px] items-center justify-between px-5 py-3.5 sm:px-8">
-          <span className="flex items-center gap-2.5">
-            <Image src={SITE_LOGO_SRC} alt="" width={26} height={26} className="h-[26px] w-[26px] object-contain" />
-            <span className="text-[15px] font-bold tracking-[-0.01em]">
-              <span className="text-[#ff6a2c]">Jacob &amp; Nuno</span>{" "}
-              <span className="text-[#f5f5f4]">Coaching</span>
-            </span>
-          </span>
-          <CtaButton onClick={openJoin} size="sm">
-            Start free
-          </CtaButton>
+    <div className="jn-site relative min-h-screen w-full">
+      <header className="nav">
+        <div className="wrap nav-in">
+          <a className="wordmark" href="#top">
+            JN Coaching
+          </a>
+          <button type="button" className="nav-apply" onClick={openJoin}>
+            Apply
+          </button>
         </div>
       </header>
 
-      {/* HERO */}
-      <section className="relative overflow-hidden">
-        <div
+      <section className="hero" id="top" style={{ padding: 0 }}>
+        <video
+          ref={heroVideoRef}
+          src={HERO_VIDEO_SRC}
+          poster={HERO_POSTER_SRC}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="auto"
+          controls={false}
+          disablePictureInPicture
+          disableRemotePlayback
           aria-hidden
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              "radial-gradient(ellipse 70% 50% at 20% 0%, rgba(255,90,20,.22), transparent 60%), radial-gradient(ellipse 50% 40% at 90% 20%, rgba(255,120,40,.1), transparent 55%)",
-          }}
         />
-        <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
-          <div className="text-center sm:text-left">
-            <h1
-              className="text-[clamp(1.55rem,4.6vw,3.4rem)] font-bold leading-[1.1] tracking-[-0.03em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              Train directly with Jacob &amp; Nuno
-            </h1>
-            <p className="mx-auto mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa] sm:mx-0">
-              A program built for you, weekly check-ins, group calls, and direct
-              accountability from both coaches. Start with a {FREE_TRIAL_DAYS}-day
-              free trial.
-            </p>
-            <ul className="mx-auto mt-5 flex max-w-[520px] flex-col gap-2 text-left sm:mx-0">
-              {[
-                "Personalized training and nutrition, rewritten as your results move",
-                "Weekly check-ins with Jacob and Nuno",
-                "Group coaching calls and a members room",
-                "Direct accountability from both coaches",
-              ].map((benefit) => (
-                <li key={benefit} className="flex items-start gap-2.5 text-[14.5px] text-[#d4d4d8]">
-                  <span
-                    aria-hidden
-                    className="mt-0.5 inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#ff5a14]/20 text-[11px] font-bold text-[#ff8a4c]"
-                  >
-                    ✓
-                  </span>
-                  {benefit}
-                </li>
-              ))}
-            </ul>
-            <div className="mx-auto mt-7 w-full max-w-[420px] rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:mx-0">
-              <CtaButton onClick={openJoin} className="h-14 w-full !rounded-xl text-[16px]">
-                Start My {FREE_TRIAL_DAYS}-Day Free Trial →
-              </CtaButton>
-              <p className="mt-3 text-center text-[12px] leading-snug text-[#a1a1aa]">
-                <b className="text-[#f5f5f4]">$0 today.</b> {FREE_TRIAL_DAYS} days
-                free, then {HERO_TIER.recurring} on {trialEndLabel(FREE_TRIAL_DAYS)}.
-                <br />
-                Cancel anytime.
-              </p>
-              <p className="mt-1 text-center text-[13px] text-[#71717a]">
-                Prefer to start lighter? Self-guided from {LOWEST_TIER.price}
-                {LOWEST_TIER.cadence}.
-              </p>
-            </div>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-5 sm:justify-start">
-              {COACHES.map((c) => (
-                <a
-                  key={c.name}
-                  href={`https://instagram.com/${c.handle.replace(/^@/, "")}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#ff8a4c] hover:underline"
-                >
-                  <InstagramIcon size={16} />
-                  {c.handle}
-                </a>
-              ))}
-            </div>
+        <div className="shade" aria-hidden />
+        <div className="wrap hero-in">
+          <span className="label hero-kicker">Private 2-on-1 Coaching</span>
+          <h1 className="headline">
+            Build the body you
+            <br />
+            actually want.
+          </h1>
+          <div className="hero-foot">
+            <p className="hero-line">You have a goal. Our job is getting you there.</p>
+            <CtaButton onClick={openJoin}>Apply for coaching</CtaButton>
           </div>
-
-          {/* Coach card — split photo of both coaches, taps into Join */}
-          <div className="relative mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-[28px] border border-white/12 bg-[#050406] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)]">
-            <div aria-hidden className="absolute inset-0 flex">
-              {COACHES.map((c, i) => (
-                <div
-                  key={c.name}
-                  className={`h-full w-1/2 bg-cover bg-center ${i === 0 ? "border-r border-white/25" : ""}`}
-                  style={{
-                    backgroundImage: `url(${c.src})`,
-                    backgroundPosition: c.objectPosition,
-                    filter: "saturate(0.8) brightness(0.62)",
-                  }}
-                />
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={openJoin}
-              className="absolute inset-0 z-[3]"
-              aria-label="Join now"
-            />
-            <span className="pointer-events-none absolute left-4 top-4 z-[2] rounded-full border border-[#ff8a4c]/50 bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-              Jacob &amp; Nuno
-            </span>
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/95 via-black/60 to-transparent p-5 pt-20">
-              <p className="text-[22px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
-                Jacob &amp; Nuno
-              </p>
-              {COACHES.map((c) => (
-                <p key={c.name} className="text-[13px] font-semibold text-[#ff8a4c]">
-                  {c.handle}
-                </p>
-              ))}
-              <p className="mt-1 pr-24 text-[13px] text-[#d4d4d8]">
-                {FREE_TRIAL_DAYS} days free, then from {LOWEST_TIER.price}
-                {LOWEST_TIER.cadence}
-              </p>
-              <span
-                className="absolute bottom-5 right-4 inline-flex items-center rounded-full bg-[#ff5a14] px-3.5 py-1.5 text-[12px] font-bold text-[#1a0a02]"
-                style={{ boxShadow: "0 10px 26px -10px rgba(255,90,20,.85)" }}
-              >
-                Start free →
-              </span>
-            </div>
+          <div className="hero-stats">
+            <span>100+ athletes coached</span>
+            <span>100% personalized</span>
+            <span>Two coaches on every plan</span>
           </div>
         </div>
       </section>
 
-      {/* PRICING */}
-      <section id="pricing" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[900px]">
-          <Reveal className="mx-auto max-w-[620px] text-center">
-            <Eyebrow center>Start free, either way</Eyebrow>
-            <h2 className="mt-3 text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-[1.1] tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Two ways to transform with
-              <br />
-              Jacob &amp; Nuno.
-            </h2>
-            <p className="mx-auto mt-3 max-w-[440px] text-[14px] leading-relaxed text-[#a1a1aa]">
-              Both start with a free trial. Most people serious about changing go
-              straight to VIP.
-            </p>
-          </Reveal>
-          <div className="mt-12 grid gap-4 lg:grid-cols-2 lg:items-stretch">
-            {/* VIP COMMUNITY — full 2:1 coaching, monthly or 3-month block */}
-            <Reveal className="h-full">
-              <div
-                className="relative flex h-full flex-col rounded-[24px] border border-[#ff6a2c]/55 bg-[#140f0c] p-6 text-left sm:p-7"
-                style={{ boxShadow: "0 40px 80px -48px rgba(255,90,20,.55)" }}
-              >
-                <span className="absolute -top-3 left-6 inline-flex rounded-full bg-[#ff5a14] px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white">
-                  Fastest transformation
-                </span>
-                <div className="text-[13px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  VIP Community
-                </div>
+      <section className="process">
+        <div className="wrap">
+          <span className="label sec-label">How it works</span>
+          <h2>
+            From your first message <em>to your first real result.</em>
+          </h2>
+          {PROCESS_STEPS.map((step) => (
+            <div className="prow" key={step.num}>
+              <span className="num">{step.num}</span>
+              <h3>{step.title}</h3>
+              <p>{step.body}</p>
+            </div>
+          ))}
+        </div>
+      </section>
 
-                {/* Billing toggle */}
-                <div className="mt-4 inline-flex w-fit items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.03] p-1">
-                  <button
-                    type="button"
-                    onClick={() => setVipCycle("monthly")}
-                    className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold transition ${
-                      vipCycle === "monthly"
-                        ? "bg-white/[0.08] text-[#f5f5f4]"
-                        : "text-[#a1a1aa] hover:text-[#f5f5f4]"
-                    }`}
-                  >
-                    Monthly
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVipCycle("quarterly")}
-                    className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold transition ${
-                      vipCycle === "quarterly"
-                        ? "bg-[#ff5a14] text-white"
-                        : "text-[#a1a1aa] hover:text-[#f5f5f4]"
-                    }`}
-                  >
-                    3 months · save $125
-                  </button>
-                </div>
-
-                <div className="mt-4 flex items-baseline gap-2">
-                  {vipCycle === "quarterly" ? (
-                    <span className="text-[18px] font-semibold text-[#71717a] line-through">$375</span>
-                  ) : null}
-                  <span
-                    className="text-[clamp(2rem,5vw,2.7rem)] font-bold tracking-[-0.03em]"
-                    style={{ fontFamily: DISPLAY_FONT }}
-                  >
-                    {vipCycle === "quarterly" ? "$249.99" : "$124.99"}
-                  </span>
-                  <span className="text-[14px] font-semibold text-[#a1a1aa]">
-                    {vipCycle === "quarterly" ? "every 3 months" : "/mo"}
-                  </span>
-                </div>
-                <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">
-                  {FREE_TRIAL_DAYS} days free, then{" "}
-                  {vipCycle === "quarterly" ? "about $3 a day." : "about $4 a day."}
-                </p>
-
-                <ul className="mt-5 space-y-2.5">
-                  {[
-                    "Everything in The Community",
-                    "Training and nutrition built for you by Jacob and Nuno",
-                    "Rebuilt by both coaches as your results move",
-                    "Weekly 1:1 time, plus group coaching calls",
-                  ].map((perk) => (
-                    <li key={perk} className="flex gap-2.5 text-[13.5px] leading-snug text-[#d4d4d8]">
-                      <span className="mt-0.5 shrink-0 text-[#ff6a2c]">✓</span>
-                      {perk}
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex-1" aria-hidden />
-                <CtaButton
-                  onClick={() => openModal(vipCycle === "quarterly" ? "bundle" : "coaching")}
-                  className="mt-6 w-full"
-                >
-                  {vipCycle === "quarterly"
-                    ? "Start free · then $249.99 / 3 mo"
-                    : "Start free · then $124.99/mo"}
-                </CtaButton>
+      <section className="coaches">
+        <div className="wrap">
+          <span className="label sec-label">The coaches</span>
+          <h2>
+            Two coaches. <em>One corner.</em>
+          </h2>
+          <div className="coach-grid">
+            {COACH_CARDS.map((c) => (
+              <div className="coach" key={c.name}>
+                <figure>
+                  <div className="ph">
+                    <Image src={c.src} alt={c.alt} width={640} height={640} />
+                  </div>
+                  <figcaption>
+                    <div className="cname">{c.name}</div>
+                    <div className="chandle">
+                      {c.href ? (
+                        <a href={c.href} target="_blank" rel="noopener noreferrer">
+                          {c.handle}
+                        </a>
+                      ) : (
+                        c.handle
+                      )}
+                    </div>
+                  </figcaption>
+                </figure>
               </div>
-            </Reveal>
-
-            {/* THE COMMUNITY — self-guided, coach-built program */}
-            <Reveal delay={0.06} className="h-full">
-              <div className="relative flex h-full flex-col rounded-[24px] border border-white/[0.1] bg-[#100e11] p-6 text-left sm:p-7">
-                <div className="text-[13px] font-bold uppercase tracking-[0.12em] text-[#f5f5f4]">
-                  The Community
-                </div>
-                <div className="mt-4 flex items-baseline gap-1">
-                  <span
-                    className="text-[clamp(2rem,5vw,2.7rem)] font-bold tracking-[-0.03em]"
-                    style={{ fontFamily: DISPLAY_FONT }}
-                  >
-                    $29.99
-                  </span>
-                  <span className="text-[15px] font-semibold text-[#a1a1aa]">/mo</span>
-                </div>
-                <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">
-                  {FREE_TRIAL_DAYS} days free, then about $0.99 a day.
-                </p>
-                <ul className="mt-5 space-y-2.5">
-                  {[
-                    "Coach-built plan that adapts to your week",
-                    "Calories and macros set for you",
-                    "Set-by-set tracking, food and cardio in one place",
-                    "Both coaches in the members room",
-                  ].map((perk) => (
-                    <li key={perk} className="flex gap-2.5 text-[13.5px] leading-snug text-[#d4d4d8]">
-                      <span className="mt-0.5 shrink-0 text-[#ff6a2c]">✓</span>
-                      {perk}
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex-1" aria-hidden />
-                <CtaButton onClick={() => openModal("starter")} className="mt-6 w-full">
-                  Start free · then $29.99/mo
-                </CtaButton>
-              </div>
-            </Reveal>
+            ))}
           </div>
-          <p className="mx-auto mt-8 max-w-[560px] text-center text-[13px] leading-relaxed text-[#71717a]">
-            3-session promise: do 3 sessions in your first 14 days on VIP Community. Don&apos;t feel the difference? Your coaches rebuild your plan.
+        </div>
+      </section>
+
+      <section className="results">
+        <div className="wrap">
+          <span className="label sec-label">Proof in the results</span>
+          <h2>
+            Client wins <em>and transformations.</em>
+          </h2>
+          <p className="sub">
+            Real clients. Real consistency. Real results, built through hard training,
+            dialed-in nutrition, and weekly accountability.
           </p>
-        </div>
-      </section>
-
-      {/* WHAT YOU GET + optional creator video */}
-      <section className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[900px]">
-          <Reveal className="mx-auto max-w-[620px] text-center">
-            <Eyebrow center>What you get</Eyebrow>
-            <h2
-              className="mt-3 text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-[1.1] tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              Exactly what Jacob &amp; Nuno
-              <br />
-              members receive.
-            </h2>
-          </Reveal>
-          {CREATOR_VIDEO_URL ? (
-            <Reveal className="mx-auto mt-10 w-full max-w-[720px]">
-              <div className="relative aspect-video overflow-hidden rounded-2xl border border-white/10 bg-black">
-                {/\.(mp4|webm|mov)$/i.test(CREATOR_VIDEO_URL) ? (
-                  <video
-                    className="h-full w-full object-cover"
-                    controls
-                    playsInline
-                    preload="metadata"
-                    src={CREATOR_VIDEO_URL}
-                  />
-                ) : (
-                  <iframe
-                    className="h-full w-full"
-                    src={CREATOR_VIDEO_URL}
-                    title="What members receive"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                )}
-              </div>
-            </Reveal>
-          ) : null}
-          <div className="mt-10 grid gap-4 sm:grid-cols-2">
-            {MEMBER_PILLARS.map((pillar, i) => (
-              <Reveal key={pillar.title} delay={i * 0.05}>
-                <div className="h-full rounded-2xl border border-white/10 bg-white/[0.03] p-6">
-                  <h3 className="text-[16px] font-bold text-[#f5f5f4]">{pillar.title}</h3>
-                  <p className="mt-2 text-[14px] leading-relaxed text-[#a1a1aa]">{pillar.body}</p>
-                </div>
-              </Reveal>
+          <div className="tf-grid">
+            {TRANSFORMATIONS.map((src) => (
+              <figure className="tf" key={src}>
+                <Image
+                  src={src}
+                  alt="Client transformation, before and after"
+                  width={900}
+                  height={900}
+                  loading="lazy"
+                />
+              </figure>
             ))}
           </div>
         </div>
       </section>
 
-      {/* RESULTS / TESTIMONIALS — only renders once real client proof is added */}
-      {TESTIMONIALS.length > 0 ? (
-        <section className="border-t border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
-          <div className="mx-auto max-w-[1000px]">
-            <Reveal className="mx-auto max-w-[620px] text-center">
-              <Eyebrow center>Real results</Eyebrow>
-              <h2
-                className="mt-3 text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-[1.1] tracking-[-0.02em]"
-                style={{ fontFamily: DISPLAY_FONT }}
-              >
-                Members coached by Jacob &amp; Nuno.
-              </h2>
-            </Reveal>
-            <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {TESTIMONIALS.map((t) => (
-                <Reveal key={t.name}>
-                  <figure className="flex h-full flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-                    {t.beforeSrc && t.afterSrc ? (
-                      <div className="mb-4 grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl">
-                        <Image src={t.beforeSrc} alt={`${t.name} before`} width={240} height={320} className="aspect-[3/4] w-full object-cover" />
-                        <Image src={t.afterSrc} alt={`${t.name} after`} width={240} height={320} className="aspect-[3/4] w-full object-cover" />
-                      </div>
-                    ) : null}
-                    <blockquote className="flex-1 text-[14.5px] leading-relaxed text-[#d4d4d8]">
-                      “{t.quote}”
-                    </blockquote>
-                    <figcaption className="mt-4 text-[13px]">
-                      <span className="font-bold text-[#f5f5f4]">{t.name}</span>
-                      <span className="ml-2 text-[#ff8a4c]">{t.result}</span>
-                    </figcaption>
-                  </figure>
-                </Reveal>
-              ))}
-            </div>
-          </div>
-        </section>
-      ) : null}
-
-      {/* FAQ */}
-      <section className="border-t border-white/[0.06] px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[720px]">
-          <Reveal className="text-center">
-            <Eyebrow center>Questions</Eyebrow>
-            <h2
-              className="mt-3 text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-[1.1] tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              Before you start.
-            </h2>
-          </Reveal>
-          <div className="mt-10 flex flex-col gap-3">
-            {FAQS.map((faq) => (
-              <Reveal key={faq.q}>
-                <details className="group rounded-2xl border border-white/10 bg-white/[0.03] p-5 [&_summary]:cursor-pointer">
-                  <summary className="flex items-center justify-between gap-4 text-[15.5px] font-semibold text-[#f5f5f4] marker:hidden">
-                    {faq.q}
-                    <span className="text-[#ff8a4c] transition group-open:rotate-45">+</span>
-                  </summary>
-                  <p className="mt-3 text-[14px] leading-relaxed text-[#a1a1aa]">{faq.a}</p>
-                </details>
-              </Reveal>
-            ))}
-          </div>
-          <Reveal className="mt-10 text-center">
-            <CtaButton onClick={openJoin} className="h-14 px-8">
-              Start My {FREE_TRIAL_DAYS}-Day Free Trial →
-            </CtaButton>
-            <p className="mt-3 text-[13px] text-[#71717a]">
-              $0 today · {FREE_TRIAL_DAYS} days free, then {HERO_TIER.recurring} on{" "}
-              {trialEndLabel(FREE_TRIAL_DAYS)} · Cancel anytime
-            </p>
-          </Reveal>
+      <section className="faq">
+        <div className="wrap">
+          <span className="label sec-label">Questions</span>
+          <h2>Before you start.</h2>
+          {FAQS.map((faq) => (
+            <details key={faq.q}>
+              <summary>
+                {faq.q}
+                <span aria-hidden>+</span>
+              </summary>
+              <p>{faq.a}</p>
+            </details>
+          ))}
         </div>
       </section>
 
-      {/* FOOTER */}
-      <footer className="border-t border-white/[0.06] px-5 py-10 sm:px-8">
-        <div className="mx-auto flex max-w-[1100px] flex-col items-center justify-between gap-4 sm:flex-row">
-          <span className="text-[14px] font-bold">
-            <span className="text-[#ff6a2c]">JN</span> Coaching
-          </span>
-          <a
-            href={APP_STORE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-full border border-white/12 px-4 py-2 text-[13px] text-[#a1a1aa] transition hover:text-white"
-          >
+      <section className="cta" id="apply">
+        <div className="wrap">
+          <h2>
+            Ready to start? <em>Tell us where you&apos;re trying to go.</em>
+          </h2>
+          <CtaButton onClick={openJoin}>Apply for coaching</CtaButton>
+        </div>
+      </section>
+
+      <footer>
+        <div className="wrap foot-in">
+          <span className="wm">JN Coaching</span>
+          <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">
             Get the FitFo app →
           </a>
-          <small className="text-[12px] text-[#52525b]">© {new Date().getFullYear()} JN Coaching. All rights reserved.</small>
+          <p>© {new Date().getFullYear()} JN Coaching. All rights reserved.</p>
         </div>
       </footer>
 
-      {/* STICKY CTA */}
-      <div
-        className={`fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#070608]/92 px-4 py-3 backdrop-blur-xl transition ${
-          stickyVisible ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"
-        }`}
-        style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
-      >
-        <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
-          <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
-            <b className="text-[#f5f5f4]">{FREE_TRIAL_DAYS} days free</b>, then plans from $29.99/mo. Cancel anytime.
-          </span>
-          <CtaButton onClick={openJoin} size="sm" className="h-11 w-full text-[14px] sm:w-auto">
-            Start My Free Trial
-          </CtaButton>
+      <div className={`sticky-cta${stickyVisible ? " show" : ""}`}>
+        <div className="sticky-in">
+          <p>
+            <b style={{ color: "#fff" }}>{FREE_TRIAL_DAYS}-day free trial</b>. Apply for
+            coaching. Cancel anytime.
+          </p>
+          <CtaButton onClick={openJoin}>Apply for coaching</CtaButton>
         </div>
       </div>
 
@@ -1195,29 +883,34 @@ export function TwoOnOnePresale({
 }
 
 
+
 function PresaleModal({
   onClose,
   source,
   initialTier,
-  initialStep,
+  initialStep: _initialStep,
 }: {
   onClose: () => void;
   source: string;
   initialTier: TierId;
+  /** Kept for callers; modal always opens on the application quiz. */
   initialStep: "plan" | "contact";
 }) {
   const [tier, setTier] = useState<TierId>(initialTier);
   const tierCfg = tierById(tier);
-  // The plan step is a single decision — coaching vs community. Picking coaching
-  // opens a second view for the billing cadence (the 3-month discount only
-  // appears there, never up front), so the first screen stays a clean choice.
-  const [planView, setPlanView] = useState<"choose" | "coaching">("choose");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState("US");
   const [countryOpen, setCountryOpen] = useState(false);
   const [phone, setPhone] = useState("");
-  const [step, setStep] = useState<"plan" | "contact" | "checkout">(initialStep);
+  const [why, setWhy] = useState("");
+  const [struggle, setStruggle] = useState("");
+  const [commitment, setCommitment] = useState("");
+  // 0 = basics, 1 = struggle, 2 = why, 3 = financial commitment
+  // → then personal-coaching billing → Stripe checkout
+  const [applyStep, setApplyStep] = useState(0);
+  const [step, setStep] = useState<"plan" | "apply" | "checkout">("apply");
+  const preferredTier = initialTier;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{
@@ -1257,19 +950,173 @@ function PresaleModal({
     }
   }
 
-  async function onContactSubmit(e: FormEvent) {
-    e.preventDefault();
+  function basicsValid(): boolean {
+    if (!name.trim()) return false;
+    const trimmedEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError("Enter a valid email so we can send your access code.");
+      return false;
+    }
     const e164 = buildE164Phone(phone, country);
     const totalDigits = e164.replace(/\D/g, "");
     if (totalDigits.length < 8 || totalDigits.length > 15) {
       setError("Enter a valid phone number with area code.");
-      return;
+      return false;
     }
+    setError(null);
+    return true;
+  }
+
+  function stepValid(i: number): boolean {
+    if (i === 0) return basicsValid();
+    if (i === 1) {
+      if (!struggle) {
+        setError("Pick the one you struggle with most.");
+        return false;
+      }
+      setError(null);
+      return true;
+    }
+    if (i === 2) {
+      if (!why.trim()) {
+        setError("Pick why this matters to you.");
+        return false;
+      }
+      setError(null);
+      return true;
+    }
+    if (i === 3) {
+      if (!commitment) {
+        setError("Please answer yes or no.");
+        return false;
+      }
+      setError(null);
+      return true;
+    }
+    return true;
+  }
+
+  function persistApplyProgress(
+    stage: "basics" | "why" | "struggle" | "commitment" | "plan",
+    opts?: {
+      whyValue?: string;
+      struggleValue?: string;
+      commitmentValue?: string;
+      tierValue?: TierId;
+    },
+  ) {
+    const e164 = buildE164Phone(phone, country);
     const trimmedEmail = email.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setError("Enter a valid email so we can send your access code.");
+    const whyValue = (opts?.whyValue ?? why).trim();
+    const struggleValue = opts?.struggleValue ?? struggle;
+    const commitmentValue = opts?.commitmentValue ?? commitment;
+    void save2on1ApplyProgress({
+      name: name.trim() || undefined,
+      phone: e164,
+      email: trimmedEmail || undefined,
+      source,
+      stage,
+      tier: opts?.tierValue,
+      audience_quiz: {
+        ...(whyValue ? { why: whyValue } : {}),
+        ...(struggleValue ? { struggle: struggleValue } : {}),
+        ...(commitmentValue ? { commitment: commitmentValue } : {}),
+      },
+    }).catch(() => {
+      /* soft-save must never block the apply UI */
+    });
+  }
+
+  function finishApplication() {
+    // Continue into the plan picker (VIP monthly / 3-month / $29.99 community).
+    setError(null);
+    const nextTier =
+      preferredTier === "coaching" ||
+      preferredTier === "bundle" ||
+      preferredTier === "starter"
+        ? preferredTier
+        : DEFAULT_TIER;
+    setTier(nextTier);
+    setStep("plan");
+  }
+
+  function goApplyNext() {
+    if (!stepValid(applyStep)) return;
+    const e164 = buildE164Phone(phone, country);
+    const trimmedEmail = email.trim();
+
+    if (applyStep === 0) {
+      identifyCheckoutContact({
+        email: trimmedEmail,
+        phone: e164,
+        name: name.trim() || null,
+      });
+      trackApplyBasicsCompleted({
+        handle: source,
+        source,
+        offer: "2on1",
+        page: "2on1_presale",
+        email: trimmedEmail,
+        name: name.trim() || undefined,
+      });
+      persistApplyProgress("basics");
+    } else if (applyStep === 1) {
+      persistApplyProgress("struggle");
+    } else if (applyStep === 2) {
+      persistApplyProgress("why");
+    } else if (applyStep === 3) {
+      trackApplyApplicationCompleted({
+        handle: source,
+        source,
+        offer: "2on1",
+        page: "2on1_presale",
+        why: why.trim(),
+        struggle,
+        commitment,
+      });
+      persistApplyProgress("commitment");
+    }
+
+    if (applyStep < APPLY_STEPS - 1) {
+      setApplyStep(applyStep + 1);
       return;
     }
+    finishApplication();
+  }
+
+  function goApplyBack() {
+    setError(null);
+    if (applyStep > 0) {
+      setApplyStep(applyStep - 1);
+      return;
+    }
+    onClose();
+  }
+
+  function selectPlan(nextTier: TierId) {
+    if (loading) return;
+    setTier(nextTier);
+    setError(null);
+    trackApplyPlanSelected({
+      handle: source,
+      source,
+      offer: "2on1",
+      page: "2on1_presale",
+      tier: nextTier,
+    });
+    persistApplyProgress("plan", { tierValue: nextTier });
+    void startCheckoutForTier(nextTier);
+  }
+
+  async function startCheckoutForTier(nextTier: TierId) {
+    setTier(nextTier);
+    if (!basicsValid() || !struggle || !why.trim() || !commitment) {
+      setStep("apply");
+      setApplyStep(0);
+      return;
+    }
+    const e164 = buildE164Phone(phone, country);
+    const trimmedEmail = email.trim();
     setLoading(true);
     setError(null);
     try {
@@ -1278,15 +1125,16 @@ function PresaleModal({
         phone: e164,
         email: trimmedEmail,
         source,
-        tier,
+        tier: nextTier,
         discount_code: codeApplied ? code.trim() : undefined,
+        audience_quiz: {
+          why: why.trim(),
+          struggle,
+          commitment,
+        },
       });
-      // Contact is only "captured" now that the submission succeeded. Guard so
-      // it fires exactly once even if the buyer resubmits after a later error.
       if (!contactCapturedRef.current) {
         contactCapturedRef.current = true;
-        // Merge anonymous page-view / click identity into this email so the
-        // ordered funnel can attribute the later trial to the same person.
         identifyCheckoutContact({
           email: trimmedEmail,
           phone: e164,
@@ -1299,6 +1147,8 @@ function PresaleModal({
               email: trimmedEmail,
               name: name.trim() || undefined,
               phone: e164,
+              why: why.trim(),
+              struggle,
             }),
           );
         } catch {
@@ -1309,17 +1159,14 @@ function PresaleModal({
           source,
           offer: "2on1",
           page: "2on1_presale",
-          tier,
+          tier: nextTier,
           has_email: true,
           has_phone: true,
           email: trimmedEmail,
           name: name.trim() || undefined,
         });
-        trackCheckoutStarted({ handle: source, source, offer: "2on1", tier });
+        trackCheckoutStarted({ handle: source, source, offer: "2on1", tier: nextTier });
       }
-      // Commas (Fanbasis) hosts its own checkout page — send the buyer there.
-      // They return to `?paid=1&session_id=<ref>`, where the success poll
-      // resolves the minted access code (see checkout status handler).
       if (checkout.checkout_url) {
         window.location.href = checkout.checkout_url;
         return;
@@ -1347,193 +1194,120 @@ function PresaleModal({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] flex items-end justify-center p-0 sm:items-center sm:p-6"
-      style={{ background: "rgba(3,2,4,.72)" }}
+      className="fixed inset-0 z-[60] flex items-end justify-center overflow-y-auto p-[14px] backdrop-blur-[10px] sm:items-center sm:p-[22px]"
+      style={{ background: "rgba(8,8,8,.7)" }}
       role="dialog"
       aria-modal="true"
+      aria-label="Coaching application"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[540px]"
+        className="relative my-auto w-full max-w-[560px]"
       >
-        <div className="relative max-h-[min(94vh,820px)] overflow-y-auto rounded-t-[24px] border border-white/10 bg-[#0e0c0d] p-7 shadow-[0_24px_80px_-20px_rgba(0,0,0,.85)] sm:rounded-[24px] sm:p-10">
+        <div className="relative max-h-[min(94vh,820px)] overflow-y-auto border border-white/[0.18] bg-[#0D0D0D] px-[22px] py-[26px] text-white shadow-[0_30px_90px_rgba(0,0,0,.6)] sm:px-[42px] sm:py-[40px]">
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-[#71717a] transition hover:bg-white/8 hover:text-white"
+            className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center border border-white/25 bg-transparent text-[15px] text-white/70 transition hover:border-white hover:text-white"
           >
             ✕
           </button>
 
-          {step === "plan" && planView === "choose" ? (
-            <div className="text-left">
-              <h2
-                className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
-                style={{ fontFamily: DISPLAY_FONT }}
-              >
-                What level of support do you want?
-              </h2>
-
-              {/* Personal Coaching — the recommended, prominent choice */}
-              <div className="relative mt-6 rounded-2xl border border-[#ff6a2c]/55 bg-[#140f0c] p-5 text-left">
-                <span className="absolute -top-2.5 left-4 inline-flex rounded-full bg-[#ff5a14] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.1em] text-white">
-                  Recommended for the best results
-                </span>
-                <div className="mt-1 text-[16px] font-bold text-[#f5f5f4]">
-                  Personal Coaching from Jacob &amp; Nuno
-                </div>
-                <ul className="mt-3.5 space-y-2">
-                  {[
-                    "Custom training and nutrition",
-                    "Weekly adjustments to your program",
-                    "Direct coaching from both coaches",
-                  ].map((perk) => (
-                    <li key={perk} className="flex items-start gap-2 text-[13.5px] text-[#d4d4d8]">
-                      <span className="mt-0.5 text-[#ff8a4c]">✓</span>
-                      {perk}
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-4 text-[14px] font-bold text-[#f5f5f4]">
-                  $124.99/month{" "}
-                  <span className="font-semibold text-[#ff8a4c]">· {FREE_TRIAL_DAYS} days free</span>
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setPlanView("coaching")}
-                  className="mt-4 flex h-12 w-full items-center justify-center rounded-xl bg-primary text-[15px] font-semibold text-white transition hover:brightness-110"
-                >
-                  Start coaching free
-                </button>
-              </div>
-
-              {/* Community — visually minimized under a soft prompt */}
-              <div className="mt-7">
-                <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#71717a]">
-                  Just want the community?
-                </p>
-                <div className="mt-2 rounded-2xl border border-white/10 bg-white/[0.02] p-4 text-left">
-                  <div className="text-[14px] font-bold text-[#f5f5f4]">
-                    Community + structured plan
-                  </div>
-                  <ul className="mt-2.5 space-y-1.5">
-                    {[
-                      "Weekly targets set for you",
-                      "Member community with both coaches",
-                      "Coach posts and tips",
-                    ].map((perk) => (
-                      <li key={perk} className="flex items-start gap-2 text-[12.5px] text-[#a1a1aa]">
-                        <span className="mt-0.5 text-[#52525b]">•</span>
-                        {perk}
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="mt-2.5 text-[12.5px] font-semibold text-[#a1a1aa]">
-                    $29.99/month · {FREE_TRIAL_DAYS} days free
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTier("starter");
-                      setStep("contact");
-                    }}
-                    className="mt-3 flex h-10 w-full items-center justify-center rounded-xl border border-white/12 bg-transparent text-[13.5px] font-semibold text-[#d4d4d8] transition hover:border-white/25 hover:text-white"
-                  >
-                    Join the community
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : step === "plan" ? (
-            /* Billing cadence for Personal Coaching — the 3-month discount only
-               appears here, after the coaching choice is made. */
+          {step === "plan" ? (
             <div className="text-left">
               <button
                 type="button"
-                onClick={() => setPlanView("choose")}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.06] px-3.5 py-1.5 text-[12.5px] font-bold text-[#f5f5f4] transition hover:border-[#ff6a2c]/70 hover:bg-[#ff5a14]/15 hover:text-white"
+                className="m-back"
+                onClick={() => {
+                  setStep("apply");
+                  setApplyStep(APPLY_STEPS - 1);
+                }}
               >
-                ← Back
+                Back
               </button>
-              <h2
-                className="mt-3 pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
-                style={{ fontFamily: DISPLAY_FONT }}
-              >
-                Personal Coaching from Jacob &amp; Nuno
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                Pick your billing. {FREE_TRIAL_DAYS} days free either way, cancel anytime.
+              <div className="m-head !mb-5 !mt-2">
+                <span className="label">The application</span>
+                <span className="m-progress">Billing</span>
+              </div>
+              <h2 className="m-q !mb-0 pr-8">Personal Coaching from Jacob &amp; Nuno</h2>
+              <p className="mt-2 text-sm leading-relaxed text-white/50">
+                Pick your plan. {FREE_TRIAL_DAYS} days free either way, cancel anytime.
               </p>
-              <div className="mt-5 grid gap-3">
-                {/* 3-month block — best value, discount shown only here */}
-                <div className="relative rounded-2xl border border-[#ff6a2c]/55 bg-[#140f0c] p-4 text-left">
-                  <span className="absolute -top-2.5 left-4 inline-flex rounded-full bg-[#ff5a14] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.1em] text-white">
-                    Best value · save $125
-                  </span>
-                  <div className="mt-2 flex items-baseline gap-2">
-                    <span className="text-[15px] font-semibold text-[#71717a] line-through">$375</span>
-                    <span className="text-[22px] font-bold text-[#f5f5f4]">$249.99</span>
-                    <span className="text-[13px] font-semibold text-[#a1a1aa]">every 3 months</span>
+              <div className="mt-6 grid gap-3">
+                <div className="border border-white/20 p-5 text-left">
+                  <span className="label text-white/45">Best value · save $125</span>
+                  <div className="mt-3 flex items-baseline gap-2">
+                    <span className="text-[15px] text-white/35 line-through">$375</span>
+                    <span className="text-[22px] font-semibold text-white">$249.99</span>
+                    <span className="text-[13px] text-white/50">every 3 months</span>
                   </div>
-                  <p className="mt-1 text-[12.5px] leading-snug text-[#a1a1aa]">
-                    {FREE_TRIAL_DAYS} days free, then billed once every 3 months.
+                  <p className="mt-1 text-[13px] leading-snug text-white/50">
+                    VIP coaching · {FREE_TRIAL_DAYS} days free, then billed once every 3 months.
                   </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      setTier("bundle");
-                      setStep("contact");
-                    }}
-                    className="mt-3 flex h-11 w-full items-center justify-center rounded-xl bg-primary text-[14px] font-semibold text-white transition hover:brightness-110"
+                    disabled={loading}
+                    onClick={() => selectPlan("bundle")}
+                    className="btn mt-5 w-full disabled:opacity-60"
                   >
-                    Start 3 months free
+                    {loading ? "Preparing…" : "Start 3 months free"}
                   </button>
                 </div>
 
-                {/* Monthly */}
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-left">
+                <div className="border border-white/12 p-5 text-left">
                   <div className="flex items-baseline gap-2">
-                    <span className="text-[20px] font-bold text-[#f5f5f4]">$124.99</span>
-                    <span className="text-[13px] font-semibold text-[#a1a1aa]">/mo</span>
+                    <span className="text-[20px] font-semibold text-white">$124.99</span>
+                    <span className="text-[13px] text-white/50">/mo</span>
                   </div>
-                  <p className="mt-1 text-[12.5px] leading-snug text-[#a1a1aa]">
-                    {FREE_TRIAL_DAYS} days free, then billed monthly.
+                  <p className="mt-1 text-[13px] leading-snug text-white/50">
+                    VIP coaching · {FREE_TRIAL_DAYS} days free, then billed monthly.
                   </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      setTier("coaching");
-                      setStep("contact");
-                    }}
-                    className="mt-3 flex h-11 w-full items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] text-[14px] font-semibold text-[#f5f5f4] transition hover:border-[#ff6a2c]/55 hover:bg-white/[0.08]"
+                    disabled={loading}
+                    onClick={() => selectPlan("coaching")}
+                    className="mt-5 flex h-12 w-full items-center justify-center border border-white/20 bg-transparent text-[12px] font-semibold uppercase tracking-[0.08em] text-white transition hover:border-white/45 disabled:opacity-60"
                   >
-                    Start monthly free
+                    {loading ? "Preparing…" : "Start monthly free"}
+                  </button>
+                </div>
+
+                <div className="border border-white/12 p-5 text-left">
+                  <span className="label text-white/45">Community</span>
+                  <div className="mt-3 flex items-baseline gap-2">
+                    <span className="text-[20px] font-semibold text-white">$29.99</span>
+                    <span className="text-[13px] text-white/50">/mo</span>
+                  </div>
+                  <p className="mt-1 text-[13px] leading-snug text-white/50">
+                    Self-guided community · coach-built program in the app.{" "}
+                    {FREE_TRIAL_DAYS} days free, then $29.99/mo.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => selectPlan("starter")}
+                    className="mt-5 flex h-12 w-full items-center justify-center border border-white/20 bg-transparent text-[12px] font-semibold uppercase tracking-[0.08em] text-white transition hover:border-white/45 disabled:opacity-60"
+                  >
+                    {loading ? "Preparing…" : "Start community free"}
                   </button>
                 </div>
               </div>
+              {error ? <p className="consent !mt-5 !text-[#E07B6A]">{error}</p> : null}
             </div>
           ) : step === "checkout" && session ? (
             <div className="text-left">
-              <h2
-                className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
-                style={{ fontFamily: DISPLAY_FONT }}
-              >
-                Complete your signup
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                <strong className="text-[#e7e5e4]">$0 today, then {displayRecurring} on{" "}
-                {trialEndLabel(FREE_TRIAL_DAYS)}.</strong> Coaching starts now. Add
-                your card to begin the {FREE_TRIAL_DAYS}-day free trial.
-              </p>
-              <div className="mt-4 flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-[12.5px] leading-snug text-[#a1a1aa]">
-                <span aria-hidden className="mt-0.5 text-[#ff8a4c]">🛈</span>
-                <span>
-                  Cancel anytime before {trialEndLabel(FREE_TRIAL_DAYS)} in the app
-                  and you&apos;re never charged. Apple Pay and Google Pay are
-                  available at checkout.
-                </span>
+              <div className="m-head">
+                <span className="label">The application</span>
+                <span className="m-progress">Checkout</span>
               </div>
+              <h3 className="m-q">Complete your signup</h3>
+              <p className="text-sm leading-relaxed text-white/55">
+                <strong className="text-white">
+                  $0 today, then {displayRecurring} on {trialEndLabel(FREE_TRIAL_DAYS)}.
+                </strong>{" "}
+                Add your card to begin the {FREE_TRIAL_DAYS}-day free trial.
+              </p>
               <div className="mt-6">
                 <CoachingCheckoutForm
                   clientSecret={session.clientSecret}
@@ -1543,147 +1317,203 @@ function PresaleModal({
               </div>
               <button
                 type="button"
+                className="m-back mt-5"
                 onClick={() => {
-                  setStep("contact");
+                  setStep("plan");
                   setSession(null);
                 }}
-                className="mt-5 w-full text-center text-[13px] text-[#71717a] underline-offset-2 hover:text-[#a1a1aa] hover:underline"
               >
                 Back
               </button>
             </div>
           ) : (
-            <form onSubmit={onContactSubmit} className="text-left">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlanView("choose");
-                    setStep("plan");
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.06] px-3.5 py-1.5 text-[12.5px] font-bold text-[#f5f5f4] transition hover:border-[#ff6a2c]/70 hover:bg-[#ff5a14]/15 hover:text-white"
-                >
-                  ← Change plan
-                </button>
-                <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  {tierCfg.name} · {displayPrice}
-                  {tierCfg.cadence}
-                </div>
-                {codeApplied ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#ff5a14]/15 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                    50% off applied
-                  </span>
-                ) : null}
-              </div>
-              <h2
-                className="mt-3 pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
-                style={{ fontFamily: DISPLAY_FONT }}
-              >
-                Start with Jacob &amp; Nuno
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                <strong className="text-[#e7e5e4]">$0 today, then {displayRecurring} on{" "}
-                {trialEndLabel(FREE_TRIAL_DAYS)}.</strong> Your {FREE_TRIAL_DAYS}-day
-                free trial starts now. Cancel anytime before {trialEndLabel(FREE_TRIAL_DAYS)}{" "}
-                and you&apos;re never charged.
-              </p>
-
-              <div className="mt-6 grid gap-2.5">
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Name"
-                  autoComplete="name"
-                  required
-                  className={MODAL_FIELD}
-                />
-                <input
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  placeholder="Email"
-                  required
-                  className={MODAL_FIELD}
-                />
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCountryOpen(true)}
-                    aria-haspopup="dialog"
-                    aria-label={`Country: ${country.name} (+${country.dial})`}
-                    className="flex h-12 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm text-[#f5f5f4] outline-none transition hover:bg-white/[0.06] focus:border-primary/60"
-                  >
-                    <span className="text-base leading-none">{country.flag}</span>
-                    <span className="font-medium tabular-nums">+{country.dial}</span>
-                  </button>
-                  <input
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    inputMode="tel"
-                    autoComplete="tel"
-                    placeholder="Phone"
-                    required
-                    className={`${MODAL_FIELD} flex-1`}
-                  />
-                </div>
+            <form
+              className="apply"
+              onSubmit={(e) => {
+                e.preventDefault();
+                goApplyNext();
+              }}
+              noValidate
+            >
+              <div className="m-head">
+                <span className="label">The application</span>
+                <span className="m-progress">
+                  {applyStep + 1} of {FLOW_STEPS}
+                </span>
               </div>
 
-              <div className="mt-3">
-                <label className="text-[12px] font-semibold text-[#a1a1aa]">
-                  Have a code?
-                </label>
-                <div className="mt-1.5 flex gap-2">
-                  <input
-                    value={code}
-                    onChange={(e) => {
-                      setCode(e.target.value);
-                      if (codeApplied) setCodeApplied(false);
-                      if (codeError) setCodeError(null);
-                    }}
-                    placeholder="Enter code"
-                    autoCapitalize="characters"
-                    className={`${MODAL_FIELD} flex-1 uppercase`}
-                  />
-                  <button
-                    type="button"
-                    onClick={applyCode}
-                    className="h-12 shrink-0 rounded-xl border border-white/15 bg-white/[0.04] px-4 text-[14px] font-semibold text-[#f5f5f4] transition hover:border-[#ff6a2c]/55 hover:bg-white/[0.08]"
-                  >
-                    Apply
-                  </button>
+              {applyStep === 0 ? (
+                <div className="qstep active">
+                  <h3 className="m-q">First, the basics.</h3>
+                  <div className="row2">
+                    <div className="field">
+                      <label htmlFor="jn-name">Name</label>
+                      <input
+                        id="jn-name"
+                        name="name"
+                        type="text"
+                        placeholder="Your name"
+                        autoComplete="name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="field field-phone">
+                      <label htmlFor="jn-phone">Phone</label>
+                      <div className="phone-line">
+                        <button
+                          type="button"
+                          onClick={() => setCountryOpen(true)}
+                          aria-haspopup="dialog"
+                          aria-label={`Country: ${country.name} (+${country.dial})`}
+                          className="phone-dial"
+                        >
+                          <span aria-hidden>{country.flag}</span>
+                          <span>+{country.dial}</span>
+                        </button>
+                        <input
+                          id="jn-phone"
+                          name="phone"
+                          type="tel"
+                          placeholder="(555) 555-5555"
+                          autoComplete="tel"
+                          inputMode="tel"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="jn-email">Email</label>
+                    <input
+                      id="jn-email"
+                      name="email"
+                      type="email"
+                      placeholder="you@example.com"
+                      autoComplete="email"
+                      inputMode="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                    />
+                  </div>
                 </div>
-                {codeApplied ? (
-                  <p className="mt-2 text-[13px] font-semibold text-[#ff8a4c]">
-                    Half off applied. {FREE_TRIAL_DAYS} days free, then {displayRecurring}.
-                  </p>
-                ) : codeError ? (
-                  <p className="mt-2 text-[13px] text-red-400">{codeError}</p>
-                ) : null}
-              </div>
-
-              {error ? (
-                <p className="mt-3 text-[13px] text-red-400">{error}</p>
               ) : null}
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-[15px] font-semibold text-white transition hover:brightness-110 disabled:opacity-60"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 size={17} className="animate-spin" />
-                    Preparing…
-                  </>
-                ) : (
-                  "Start my free trial"
-                )}
-              </button>
+              {applyStep === 1 ? (
+                <div className="qstep active">
+                  <h3 className="m-q">Which do you struggle the most with?</h3>
+                  <div className="choices">
+                    {STRUGGLE_OPTIONS.map((opt) => (
+                      <label className="choice" key={opt}>
+                        <input
+                          type="radio"
+                          name="struggle"
+                          value={opt}
+                          checked={struggle === opt}
+                          onChange={() => {
+                            setStruggle(opt);
+                            setError(null);
+                            persistApplyProgress("struggle", { struggleValue: opt });
+                            window.setTimeout(() => setApplyStep(2), 250);
+                          }}
+                        />
+                        <span>{opt}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
-              <p className="mt-4 text-center text-xs leading-relaxed text-[#71717a]">
-                $0 today · {FREE_TRIAL_DAYS} days free, then {displayRecurring} · Cancel anytime
+              {applyStep === 2 ? (
+                <div className="qstep active">
+                  <h3 className="m-q">Why is this important to you?</h3>
+                  <div className="choices">
+                    {WHY_OPTIONS.map((opt) => (
+                      <label className="choice" key={opt}>
+                        <input
+                          type="radio"
+                          name="why"
+                          value={opt}
+                          checked={why === opt}
+                          onChange={() => {
+                            setWhy(opt);
+                            setError(null);
+                            persistApplyProgress("why", { whyValue: opt });
+                            window.setTimeout(() => setApplyStep(3), 250);
+                          }}
+                        />
+                        <span>{opt}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {applyStep === 3 ? (
+                <div className="qstep active">
+                  <h3 className="m-q">
+                    Are you ready to make a financial commitment to your coaching?
+                  </h3>
+                  <div className="choices">
+                    {COMMITMENT_OPTIONS.map((opt) => (
+                      <label className="choice" key={opt}>
+                        <input
+                          type="radio"
+                          name="commitment"
+                          value={opt}
+                          checked={commitment === opt}
+                          onChange={() => {
+                            setCommitment(opt);
+                            setError(null);
+                            trackApplyApplicationCompleted({
+                              handle: source,
+                              source,
+                              offer: "2on1",
+                              page: "2on1_presale",
+                              why: why.trim(),
+                              struggle,
+                              commitment: opt,
+                            });
+                            persistApplyProgress("commitment", {
+                              commitmentValue: opt,
+                            });
+                            window.setTimeout(() => finishApplication(), 250);
+                          }}
+                        />
+                        <span>{opt}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {error ? (
+                <p className="consent !text-[#E07B6A]" style={{ display: "block" }}>
+                  {error}
+                </p>
+              ) : null}
+
+              <div className="m-nav">
+                <button
+                  className="m-back"
+                  type="button"
+                  onClick={goApplyBack}
+                  disabled={false}
+                >
+                  Back
+                </button>
+                <button className="btn" type="submit">
+                  Next
+                </button>
+              </div>
+              <p className="consent">
+                By applying you agree to receive texts and emails from JN Coaching about
+                your application. Msg &amp; data rates may apply. Reply STOP anytime to
+                opt out.
               </p>
             </form>
           )}
@@ -1703,6 +1533,8 @@ function PresaleModal({
     </div>
   );
 }
+
+
 
 function CountryPicker({
   selected,

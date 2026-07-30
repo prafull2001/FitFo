@@ -121,7 +121,7 @@ function findVolumeWin(args: {
   const title = (args.completed.title || "this workout").trim();
   return {
     volume,
-    body: `Volume PR on ${title}: ${Math.round(volume).toLocaleString()} lb moved — ${deltaPct}% above your previous best.`,
+    body: `Volume PR on ${title}: ${Math.round(volume).toLocaleString()} lb moved, ${deltaPct}% above your previous best.`,
   };
 }
 
@@ -295,11 +295,12 @@ export async function shareSessionWinsToCommunity(
   }
 
   // 2) Streak-only — when this session had no PR/volume win to attach to.
+  // (Cardio sessions share through shareCardioWinToCommunity below.)
   if (streakMilestone != null && streakKey && postedKind == null) {
     if (!(await alreadyPosted(streakKey))) {
       const body =
         streakMilestone === 3
-          ? "3-day streak. Showing up is the hard part — keep stacking days."
+          ? "3-day streak. Showing up is the hard part. Keep stacking days."
           : `${streakMilestone}-day streak locked in. Consistency is the win.`;
       try {
         const profileId = input.userId?.trim();
@@ -326,4 +327,134 @@ export async function shareSessionWinsToCommunity(
   }
 
   return postedKind;
+}
+
+/* ------------------------------------------------------------------ */
+/* Cardio → feed                                                       */
+/* ------------------------------------------------------------------ */
+
+function formatCardioDuration(durationSec: number): string {
+  const total = Math.max(0, Math.round(durationSec));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  }
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+/** "9:15 /mi" from elapsed seconds over miles. */
+function formatPacePerMile(durationSec: number, miles: number): string | null {
+  if (!(miles > 0) || !(durationSec > 0)) {
+    return null;
+  }
+  const paceSec = durationSec / miles;
+  if (!Number.isFinite(paceSec) || paceSec <= 0 || paceSec > 60 * 60) {
+    return null;
+  }
+  const mins = Math.floor(paceSec / 60);
+  const secs = Math.round(paceSec % 60);
+  const carried = secs === 60;
+  return `${carried ? mins + 1 : mins}:${String(carried ? 0 : secs).padStart(2, "0")} /mi`;
+}
+
+export type CardioCommunityWinInput = {
+  accessToken: string;
+  /** Profile id for server-aligned seed keys. */
+  userId?: string | null;
+  /** Real (non-optimistic) completed workout id for this cardio session. */
+  completedWorkoutId: string;
+  /** Display title, e.g. "Outdoor Run" / "Incline Walk". */
+  title: string;
+  /** Normalized modality key, e.g. "run", "bike", "incline_walk". */
+  modality: string;
+  durationSec: number;
+  distanceMi?: number | null;
+  streakDays: number;
+  /** "gps" | "timer" | "quick" — GPS efforts get the richer card copy. */
+  source?: string | null;
+  /**
+   * Athlete's previous longest distance (miles) for this modality — when the
+   * new session beats it, the card upgrades to a PR post.
+   */
+  priorLongestMi?: number | null;
+};
+
+/**
+ * Share a finished cardio session to the Wins feed — the cardio counterpart of
+ * shareSessionWinsToCommunity, so runs and rides celebrate the same way lifts
+ * do. Skips tiny sessions (< 1 mi and < 15 min) to keep the feed high-signal.
+ * Best-effort: never throws.
+ */
+export async function shareCardioWinToCommunity(
+  input: CardioCommunityWinInput,
+): Promise<boolean> {
+  const workoutId = input.completedWorkoutId?.trim();
+  if (!workoutId || workoutId.startsWith("optimistic-")) {
+    return false;
+  }
+
+  const minutes = Math.round(input.durationSec / 60);
+  const miles = input.distanceMi ?? 0;
+  const hasDistance = miles >= 1;
+  if (!hasDistance && minutes < 15) {
+    return false;
+  }
+  if (await alreadyPosted(workoutId)) {
+    return false;
+  }
+
+  const title = input.title.trim() || "Cardio";
+  const distanceLabel = hasDistance
+    ? `${miles >= 10 ? miles.toFixed(1) : (Math.round(miles * 100) / 100).toString()} mi`
+    : null;
+  const paceLabel = hasDistance
+    ? formatPacePerMile(input.durationSec, miles)
+    : null;
+
+  // Distance PR: beat the previous longest for this modality by any margin
+  // (requires a real prior — a first-ever session isn't a record).
+  const priorLongest = input.priorLongestMi ?? 0;
+  const isDistancePr = hasDistance && priorLongest > 0 && miles > priorLongest;
+
+  const baseLine = distanceLabel
+    ? `${title}: ${distanceLabel} in ${formatCardioDuration(input.durationSec)}${
+        paceLabel ? ` (${paceLabel})` : ""
+      }.`
+    : `${title}: ${minutes} min in the bank.`;
+  const body = isDistancePr
+    ? `Longest ${title.toLowerCase()} yet 🏆 ${baseLine}`
+    : baseLine;
+
+  const summary: WorkoutSummary = {
+    title,
+    duration_min: Math.max(1, minutes),
+    streak: input.streakDays > 0 ? input.streakDays : undefined,
+    completed_workout_id: workoutId,
+    cardio_modality: input.modality || undefined,
+    cardio_distance_mi: hasDistance
+      ? Math.round(miles * 100) / 100
+      : undefined,
+    cardio_pace_label: paceLabel ?? undefined,
+  };
+  if (isDistancePr && distanceLabel) {
+    summary.pr = `Longest: ${distanceLabel}`;
+  }
+
+  try {
+    const profileId = input.userId?.trim();
+    await createCommunityPost(input.accessToken, {
+      channel: "wins",
+      kind: isDistancePr ? "pr" : "win",
+      body,
+      workout_summary: summary,
+      seed_key: profileId ? `auto_cardio:${profileId}:${workoutId}` : undefined,
+    });
+    await markPosted(workoutId);
+    return true;
+  } catch {
+    // Feed may be unavailable — silent, same contract as the strength path.
+    return false;
+  }
 }

@@ -40,7 +40,7 @@ final class LiveWorkoutActivityModule: NSObject {
 
       let state = Self.parseState(payload)
       let attributes = FitFoWorkoutAttributes()
-      let content = ActivityContent(state: state, staleDate: nil)
+      let content = Self.makeContent(state)
 
       // ActivityKit outlives the React Native process. Always adopt an existing
       // Fitfo activity after a reload/relaunch, then remove any historical duplicates.
@@ -90,7 +90,7 @@ final class LiveWorkoutActivityModule: NSObject {
       }
 
       let state = Self.parseState(payload)
-      let content = ActivityContent(state: state, staleDate: nil)
+      let content = Self.makeContent(state)
 
       Task {
         await activity.update(content)
@@ -150,6 +150,20 @@ final class LiveWorkoutActivityModule: NSObject {
       activeActivityID = fallback.id
     }
     return fallback
+  }
+
+  /// While resting, mark the content stale the moment the countdown ends.
+  /// The app's JS is usually suspended when that happens (athlete is in
+  /// another app watching the countdown from the Lock Screen), so no update
+  /// arrives — the stale flag lets the widget flip from a frozen 0:00 to
+  /// "rest over" copy entirely on-device (see `context.isStale` in
+  /// FitFoLiveActivity.swift).
+  @available(iOS 16.2, *)
+  private static func makeContent(
+    _ state: FitFoWorkoutAttributes.ContentState
+  ) -> ActivityContent<FitFoWorkoutAttributes.ContentState> {
+    let staleDate = state.phase == "rest" ? state.restEndAt : nil
+    return ActivityContent(state: state, staleDate: staleDate)
   }
 
   @available(iOS 16.2, *)

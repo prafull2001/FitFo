@@ -537,6 +537,12 @@ export function CoachingTabScreen({
         presalePreview={presalePreview.active}
         presaleLaunchAt={presalePreview.launchAt}
         coachName={coachName}
+        coachPhotoUrl={planCoach?.avatarUrl ?? me.coach?.photo_url ?? null}
+        coachHandle={planCoach?.handle ?? me.coach?.handle ?? null}
+        coachId={planCoach?.id ?? me.coach?.id ?? null}
+        communityName={planCommunityName}
+        duoAvatarUrls={duoAvatarUrls}
+        directCoachCount={directCoachCount}
       />
     );
   };
@@ -597,9 +603,7 @@ export function CoachingTabScreen({
           />
         </View>
       ) : null}
-      {presalePreview.active &&
-      presalePreview.launchAt &&
-      section !== "discover" ? (
+      {presalePreview.active && presalePreview.launchAt ? (
         <View style={styles.presaleCountdownWrap}>
           <PresaleLaunchCountdown
             launchAt={presalePreview.launchAt}

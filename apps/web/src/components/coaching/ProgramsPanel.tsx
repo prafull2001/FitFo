@@ -76,6 +76,8 @@ interface DraftExercise {
   sets: string;
   reps: string;
   notes: string;
+  /** Generated safety warning shown only in the coach editor. */
+  coachReviewWarning?: string;
   /** Set when the row is linked to a shared catalog exercise. */
   exerciseId?: string;
   /** Demo poster URL for the linked catalog exercise (preview thumbnail). */
@@ -224,6 +226,7 @@ function programToWeeks(p: CoachProgram | { weeks: ProgramWeek[] }): DraftWeek[]
         sets: e.sets ?? "",
         reps: e.reps ?? "",
         notes: e.notes ?? "",
+        coachReviewWarning: e.coach_review_warning ?? undefined,
         exerciseId: e.exercise_id ?? undefined,
         posterUrl: e.poster_url ?? undefined,
       })),
@@ -1597,23 +1600,9 @@ export function ProgramsPanel({
   const totals = useMemo(() => countTotals(draft), [draft]);
 
   const flowHasNutrition = Boolean(reviewingJobId || selectedClientId);
-  const showFlowClientContext =
-    step !== "build" &&
-    (step === "start" || step === "review") &&
-    (clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext));
 
   return (
     <div className="w-full space-y-4">
-      {showFlowClientContext ? (
-        <ClientContextPanel
-          deep={clientDeep}
-          review={reviewClientContext}
-          loading={clientDeepLoading}
-          showPhotos
-          className="rounded-2xl border border-border-soft bg-surface p-4 sm:p-5"
-        />
-      ) : null}
-
       {homeNotice && step === "start" && !showScratch ? (
         <div className="flex items-center justify-between gap-3 rounded-[14px] border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary">
           <span>{homeNotice}</span>
@@ -3863,7 +3852,13 @@ function CardioWeekEditor({
             {modality.trim() || "Set modality, minutes, and which days it runs"}
           </p>
         </div>
-        <span className="shrink-0 text-[12px] text-text-muted">{daySummary}</span>
+        <span
+          className={`shrink-0 text-[12px] font-semibold ${
+            sessions.length > 0 ? "text-[#34d399]" : "text-text-muted"
+          }`}
+        >
+          {daySummary}
+        </span>
         {sessions.length > 0 ? (
           <button
             type="button"
@@ -4071,7 +4066,6 @@ function BuildStep(props: {
   const hasProgramNotes = !reviewingJobId && (programNotesLoading || programNotes.length > 0);
   const hasClientContext =
     clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext);
-  const hasSideInfo = hasClientContext || hasProgramNotes;
   const exerciseConflictCtx = useMemo(
     () => deriveExerciseConflictContext(clientDeep, reviewClientContext),
     [clientDeep, reviewClientContext],
@@ -4119,11 +4113,7 @@ function BuildStep(props: {
   return (
     <div className="flex min-h-[calc(100dvh-3.5rem)] flex-col">
       <div className="flex-1 space-y-3 pb-6">
-        <div
-          className={`grid items-start gap-4 ${
-            hasSideInfo ? "xl:grid-cols-[minmax(0,1fr)_340px]" : ""
-          }`}
-        >
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="order-2 min-w-0 space-y-3 xl:order-1">
             {warnings.length ? (
               <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90">
@@ -4134,28 +4124,6 @@ function BuildStep(props: {
                 </ul>
               </div>
             ) : null}
-
-            <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-border-soft bg-bg/95 p-2 backdrop-blur">
-              <span className="px-2 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                Jump to
-              </span>
-              {[
-                { key: "workout" as const, label: "Workouts" },
-                { key: "cardio" as const, label: "Cardio" },
-                ...(showNutritionTab
-                  ? [{ key: "nutrition" as const, label: "Nutrition" }]
-                  : []),
-              ].map((section) => (
-                <button
-                  key={section.key}
-                  type="button"
-                  onClick={() => scrollToSection(section.key)}
-                  className="rounded-lg bg-white/[0.06] px-3 py-1.5 text-[12.5px] font-semibold text-text-secondary transition hover:bg-white/[0.1] hover:text-text-primary"
-                >
-                  {section.label}
-                </button>
-              ))}
-            </div>
 
             <section ref={workoutsRef} className="scroll-mt-32 space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
@@ -4326,10 +4294,12 @@ function BuildStep(props: {
 
                         <div className="space-y-2 px-4 py-3">
                           {day.exercises.map((exercise, ei) => {
-                            const conflict = getExerciseConflictWarning(
-                              exercise.name,
-                              exerciseConflictCtx,
-                            );
+                            const conflict =
+                              exercise.coachReviewWarning ??
+                              getExerciseConflictWarning(
+                                exercise.name,
+                                exerciseConflictCtx,
+                              );
                             return (
                               <div key={ei} className="space-y-1">
                                 <div
@@ -4379,6 +4349,7 @@ function BuildStep(props: {
                                         const target =
                                           current.weeks[wi].workouts[di].exercises[ei];
                                         target.name = name;
+                                        target.coachReviewWarning = undefined;
                                         target.exerciseId = undefined;
                                         target.posterUrl = undefined;
                                       })
@@ -4390,6 +4361,7 @@ function BuildStep(props: {
                                         const changed =
                                           target.name.trim() !== found.name.trim();
                                         target.name = found.name;
+                                        target.coachReviewWarning = undefined;
                                         target.exerciseId = found.id;
                                         target.posterUrl = found.poster_url ?? undefined;
                                         if (!target.sets.trim()) {
@@ -4630,8 +4602,30 @@ function BuildStep(props: {
             ) : null}
           </div>
 
-          {hasSideInfo ? (
-            <aside className="order-1 space-y-3 xl:order-2 xl:sticky xl:top-20 xl:self-start">
+          <aside className="order-1 space-y-3 xl:order-2 xl:sticky xl:top-20 xl:self-start">
+              <div className="space-y-1.5 rounded-2xl border border-border-soft bg-surface p-2.5">
+                <p className="px-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+                  Jump to
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { key: "workout" as const, label: "Workouts" },
+                    { key: "cardio" as const, label: "Cardio" },
+                    ...(showNutritionTab
+                      ? [{ key: "nutrition" as const, label: "Nutrition" }]
+                      : []),
+                  ].map((section) => (
+                    <button
+                      key={section.key}
+                      type="button"
+                      onClick={() => scrollToSection(section.key)}
+                      className="flex min-w-0 items-center justify-center rounded-lg bg-primary px-1.5 py-2 text-[10.5px] font-bold text-black transition hover:bg-primary-bright"
+                    >
+                      {section.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               {hasClientContext ? (
                 <ClientContextPanel
                   deep={clientDeep}
@@ -4648,8 +4642,7 @@ function BuildStep(props: {
                   onOpenMessage={onOpenMessage}
                 />
               ) : null}
-            </aside>
-          ) : null}
+          </aside>
         </div>
       </div>
 

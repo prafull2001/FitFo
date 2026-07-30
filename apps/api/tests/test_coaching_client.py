@@ -179,7 +179,7 @@ class ClientApiTests(unittest.TestCase):
         self.assertEqual(len(submit.call_args.kwargs.get("angled_photos") or []), 0)
         self.assertEqual(len(submit.call_args.args[1]["retained_photos"]), 3)
 
-    def test_submit_intake_allows_missing_photos(self):
+    def test_submit_intake_rejects_missing_front_photo(self):
         payload = {
             "primary_goal": "muscle",
             "goal_detail": "Build muscle and feel more confident in the gym.",
@@ -192,14 +192,13 @@ class ClientApiTests(unittest.TestCase):
         }
         with patch(
             "app.routers.coaching_client.coaching_client.submit_intake",
-            return_value={"intake_completed": True},
-        ) as submit, patch(
+            side_effect=coaching_client.MissingIntakePhotosError("Front photo is required."),
+        ), patch(
             "app.routers.coaching_client.coaching_plan_delivery.process_due_plan_jobs",
         ):
             resp = self.client.post("/coaching/client/intake", json=payload)
-        self.assertEqual(resp.status_code, 200)
-        self.assertTrue(resp.json()["intake_completed"])
-        self.assertEqual(len(submit.call_args.args[1].get("retained_photos") or []), 0)
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "Front photo is required.")
 
     def test_submit_intake_derives_detail_for_short_community_quiz(self):
         payload = {
@@ -1012,6 +1011,33 @@ class CompleteWorkoutIdempotentTests(unittest.TestCase):
         self.assertEqual(second["id"], "sess-1")
         self.assertTrue(second.get("idempotent"))
         self.assertEqual(inserts, [])
+
+
+class IntakePhotoRequirementTests(unittest.TestCase):
+    def test_require_front_photo(self):
+        with self.assertRaises(coaching_client.MissingIntakePhotosError):
+            coaching_client._require_intake_photos([])
+        with self.assertRaises(coaching_client.MissingIntakePhotosError):
+            coaching_client._require_intake_photos(
+                [{"angle": "side", "url": "https://cdn/side.jpg"}]
+            )
+
+        front_only = coaching_client._require_intake_photos(
+            [{"angle": "front", "url": "https://cdn/front.jpg"}]
+        )
+        self.assertEqual(front_only, [{"angle": "front", "url": "https://cdn/front.jpg"}])
+
+        all_three = coaching_client._require_intake_photos(
+            [
+                {"angle": "back", "url": "https://cdn/back.jpg"},
+                {"angle": "front", "url": "https://cdn/front.jpg"},
+                {"angle": "side", "url": "https://cdn/side.jpg"},
+            ]
+        )
+        self.assertEqual(
+            [p["angle"] for p in all_three],
+            ["front", "side", "back"],
+        )
 
 
 if __name__ == "__main__":

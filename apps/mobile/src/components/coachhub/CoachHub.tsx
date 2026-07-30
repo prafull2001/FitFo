@@ -683,7 +683,7 @@ export function CoachHub({
                 <View style={s.gridRow}>
                   <HubGridCard
                     themeMode={themeMode}
-                    title="Check-in"
+                    title="Weekly check-in"
                     subtitle={checkInSubtitle}
                     primaryLabel={checkInSubmitted ? "View" : "Open"}
                     onPrimaryPress={() => setView({ name: "checkin" })}

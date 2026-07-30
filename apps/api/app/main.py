@@ -13,10 +13,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
     admin_audience,
+    admin_board,
     admin_business,
+    admin_challenges,
     admin_codes,
+    admin_campaigns,
     admin_costs,
     admin_corpus,
+    admin_discord,
     admin_library,
     admin_notifications,
     admin_pipeline,
@@ -61,6 +65,7 @@ from app.routers import (
     exercises,
     challenges,
     community,
+    direct_messages,
     feedback,
     friends,
     friend_challenges,
@@ -229,6 +234,7 @@ app.include_router(friend_challenges.router)
 app.include_router(workout_groups.router)
 app.include_router(challenges.router)
 app.include_router(community.router)
+app.include_router(direct_messages.router)
 app.include_router(referrals.router)
 app.include_router(body_weight.router)
 app.include_router(cardio_logs.router)
@@ -236,6 +242,7 @@ app.include_router(body_progress.router)
 app.include_router(user_custom_exercises.router)
 app.include_router(scheduled_workouts.router)
 app.include_router(admin_corpus.router)
+app.include_router(admin_discord.router)
 app.include_router(admin_pipeline.router)
 app.include_router(admin_library.router)
 app.include_router(admin_user_recovery.router)
@@ -247,11 +254,14 @@ app.include_router(admin_audience.router)
 app.include_router(admin_posthog.router)
 app.include_router(admin_power_users.router)
 app.include_router(admin_codes.router)
+app.include_router(admin_challenges.router)
 app.include_router(admin_business.router)
+app.include_router(admin_board.router)
 app.include_router(admin_referrals.router)
 app.include_router(admin_costs.router)
 app.include_router(admin_notifications.router)
 app.include_router(admin_sms.router)
+app.include_router(admin_campaigns.router)
 app.include_router(admin_vc_outreach.router)
 app.include_router(chat.router)
 app.include_router(webhooks.router)

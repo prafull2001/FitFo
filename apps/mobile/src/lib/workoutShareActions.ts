@@ -77,6 +77,34 @@ export async function downloadShareCardImage(
   }
 }
 
+/**
+ * One-tap daily share: capture the pre-rendered card and open the SYSTEM
+ * share sheet (group chats, not just Instagram). iOS attaches the image plus
+ * the daily text; Android's RN Share is message-only, and a failed capture
+ * degrades to text-only rather than blocking the share.
+ */
+export async function shareDailyCard(
+  captureTarget: RefObject<View | null>,
+  message: string,
+): Promise<ShareCardActionResult> {
+  let imageUri: string | null = null;
+  if (Platform.OS === "ios") {
+    const captured = await captureShareCardView(captureTarget);
+    if (captured.ok && captured.uri) {
+      imageUri = normalizeFileUri(captured.uri);
+    }
+  }
+
+  try {
+    await Share.share(
+      imageUri ? { url: imageUri, message } : { message },
+    );
+    return { ok: true };
+  } catch {
+    return { ok: false, message: "Could not open the share sheet." };
+  }
+}
+
 export function buildWorkoutShareText(stats: WorkoutShareStats, username?: string | null): string {
   const lines = [stats.title];
   lines.push(`Duration: ${stats.durationLabel}`);

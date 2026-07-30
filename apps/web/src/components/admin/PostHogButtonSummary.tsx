@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { isHttpsUrl } from "@/lib/embedUrl";
+import { parseFastApiDetail } from "@/lib/parseFastApiDetail";
 
 interface ButtonTapRow {
   button: string;
@@ -79,26 +80,36 @@ export function PostHogButtonSummary({
 
   useEffect(() => {
     const controller = new AbortController();
+    let timedOut = false;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 45_000);
+    setLoading(true);
+    setError(null);
 
-    void fetch(`/api/admin/posthog/buttons?days=${days}&limit=150`, {
-      credentials: "include",
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
+    void (async () => {
+      try {
+        const response = await fetch(`/api/admin/posthog/buttons?days=${days}&limit=150`, {
+          credentials: "include",
+          cache: "no-store",
+          signal: controller.signal,
+        });
         if (!response.ok) {
-          const payload = (await response.json().catch(() => null)) as {
-            detail?: string;
-          } | null;
+          const detail = await response.text().catch(() => "");
           throw new Error(
-            payload?.detail || `PostHog summary failed (${response.status})`,
+            parseFastApiDetail(detail, `PostHog summary failed (${response.status})`),
           );
         }
-        return (await response.json()) as ButtonTapSummary;
-      })
-      .then(setData)
-      .catch((fetchError: unknown) => {
+        const payload = (await response.json()) as ButtonTapSummary;
+        if (!controller.signal.aborted) {
+          setData(payload);
+        }
+      } catch (fetchError: unknown) {
         if (controller.signal.aborted) {
+          if (timedOut) {
+            setError("Button tap analytics timed out. Try a shorter window or refresh.");
+          }
           return;
         }
         setError(
@@ -106,14 +117,18 @@ export function PostHogButtonSummary({
             ? fetchError.message
             : "Could not load button analytics.",
         );
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
+      } finally {
+        window.clearTimeout(timeout);
+        if (!controller.signal.aborted || timedOut) {
           setLoading(false);
         }
-      });
+      }
+    })();
 
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, [days, refreshKey]);
 
   return (

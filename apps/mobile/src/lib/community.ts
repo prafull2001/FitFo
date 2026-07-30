@@ -16,14 +16,21 @@ const UNREAD_CHANNELS: ChannelKey[] = ["wins"];
 /** First-open fallback window when the user has never opened community. */
 const FIRST_OPEN_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 
-export type ReactionKind = "fire" | "flex" | "clap" | "strong";
+/**
+ * Reaction kinds the API accepts (check constraint in
+ * sql/210_viral_social_feed.sql / `_REACTION_KINDS` in services/community.py).
+ * The feed UI only surfaces one — see REACTION_ORDER.
+ */
+export type ReactionKind = "fire" | "flex" | "clap";
 export type CommunityRole = "member" | "creator" | "coach" | "staff" | "moderator";
 export type ChannelKey =
   | "general"
   | "wins"
   | "questions"
   | "events"
-  | "getting_started";
+  | "getting_started"
+  /** Blended Feed + Wins stream — server-side merge, not a real channel row. */
+  | "home";
 export type PostKind =
   | "text"
   | "win"
@@ -38,11 +45,31 @@ export const REACTION_EMOJI: Record<ReactionKind, string> = {
   fire: "🔥",
   flex: "💪",
   clap: "👏",
-  strong: "💯",
 };
 
-/** One reaction per post — keep the feed simple (tap fire / “did it”). */
-export const PRIMARY_REACTIONS: ReactionKind[] = ["fire"];
+/** Accessibility labels and the active-state caption. */
+export const REACTION_LABEL: Record<ReactionKind, string> = {
+  fire: "Fire",
+  flex: "Respect",
+  clap: "Nice work",
+};
+
+/** Visible reactions on cards/comments — keep this to one for a clean feed. */
+export const REACTION_ORDER: ReactionKind[] = ["fire"];
+
+/** Every kind the server may return (for totals / parsing). */
+const ALL_REACTION_KINDS: ReactionKind[] = ["fire", "flex", "clap"];
+
+/** The kind a bare tap applies when the caller doesn't name one. */
+export const DEFAULT_REACTION: ReactionKind = "fire";
+
+/** Total across every kind — the single number shown beside the glyph. */
+export function totalReactionCount(
+  counts: Partial<Record<ReactionKind, number>> | null | undefined,
+): number {
+  if (!counts) return 0;
+  return ALL_REACTION_KINDS.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);
+}
 
 export interface CommunityAuthor {
   profile_id: string | null;
@@ -83,6 +110,12 @@ export interface WorkoutSummary {
   completed_workout_id?: string;
   /** Per-lift set log for Wins cards (what they actually did). */
   lifts?: WorkoutSummaryLift[];
+  /** Cardio cards: normalized modality key, e.g. "run" / "incline_walk". */
+  cardio_modality?: string;
+  /** Cardio cards: distance covered, miles. */
+  cardio_distance_mi?: number;
+  /** Cardio cards: preformatted pace, e.g. "9:15 /mi". */
+  cardio_pace_label?: string;
 }
 
 /** Format one completed set for Wins lift history, e.g. `225 lb × 3`. */
@@ -104,12 +137,23 @@ export type CommunityWorkoutStartPayload = {
   authorProfileId: string | null;
 };
 
+/**
+ * A general location pin on a post. Coordinates are coarsened server-side to a
+ * ~1 km grid, so this is "which town", never "which building".
+ */
+export interface CommunityPlace {
+  label: string | null;
+  lat: number | null;
+  lng: number | null;
+}
+
 export interface CommunityPost {
   id: string;
   kind: PostKind;
   body: string | null;
   media_urls: string[];
   workout_summary?: WorkoutSummary | null;
+  place?: CommunityPlace | null;
   pinned: boolean;
   status: string;
   author: CommunityAuthor;
@@ -118,6 +162,67 @@ export interface CommunityPost {
   my_reactions: ReactionKind[];
   comment_count: number;
   created_at: string;
+}
+
+export interface CommunityComment {
+  id: string;
+  post_id: string;
+  parent_comment_id: string | null;
+  body: string;
+  author: CommunityAuthor;
+  reaction_counts: Record<ReactionKind, number>;
+  reaction_count: number;
+  my_reactions: ReactionKind[];
+  reply_count: number;
+  replies: CommunityComment[];
+  mine: boolean;
+  created_at: string;
+}
+
+/** Who can see your location pin. */
+export type LocationVisibility = "off" | "friends" | "community";
+
+export interface MemberLocation {
+  label: string | null;
+  city: string | null;
+  region: string | null;
+  country: string | null;
+  lat: number | null;
+  lng: number | null;
+  precision: "city" | "region";
+  visibility: LocationVisibility;
+  updated_at: string | null;
+}
+
+export interface MyLocationResponse {
+  location: MemberLocation | null;
+  prompt_dismissed: boolean;
+}
+
+export interface NearbyMember {
+  user_id: string;
+  username: string | null;
+  full_name: string | null;
+  avatar_url: string | null;
+  location_label: string | null;
+  distance_km: number;
+  distance_label: string;
+}
+
+export interface NearbyCity {
+  label: string;
+  city: string | null;
+  country: string | null;
+  member_count: number;
+}
+
+export interface NearbyResponse {
+  members: NearbyMember[];
+  /** True when the viewer has no pin, so there is nothing to search around. */
+  needs_location: boolean;
+  radius_km: number;
+  center: { lat: number; lng: number } | null;
+  cities: NearbyCity[];
 }
 
 /**
@@ -249,9 +354,12 @@ async function req<T>(
  * is unreachable so the tab bar still renders; not a content feed.
  */
 export const COMMUNITY_CHANNELS: CommunityChannel[] = [
-  { key: "general", name: "General", description: "Training talk from FitFo and the community feed.", icon: "chatbubbles-outline", is_read_only: true, post_min_role: "member" },
+  { key: "general", name: "Feed", description: "Post your training, PRs, and progress.", icon: "people-outline", is_read_only: false, post_min_role: "member" },
   { key: "wins", name: "Wins", description: "Auto-celebrates PRs, volume bests, and streak milestones.", icon: "trophy-outline", is_read_only: true, post_min_role: "member" },
 ];
+
+/** Channel members post into. `home` is a read-only blended view of both. */
+export const MEMBER_POST_CHANNEL: ChannelKey = "general";
 
 // ─── Reads ───────────────────────────────────────────────────────────────────
 
@@ -275,16 +383,115 @@ export async function getCommunityMe(
   return req<CommunityMe>("/community/me", accessToken);
 }
 
+/** Coerce API rows into the shape feed cards expect. */
+function normalizeCommunityPost(post: CommunityPost): CommunityPost {
+  // Zero-fill every API-accepted kind so older rows / mid-deploy responses
+  // don't leave totals short. The card only renders REACTION_ORDER.
+  const incoming = (post.reaction_counts ?? {}) as Partial<
+    Record<ReactionKind, number>
+  >;
+  const reaction_counts = ALL_REACTION_KINDS.reduce(
+    (acc, kind) => {
+      acc[kind] = incoming[kind] ?? 0;
+      return acc;
+    },
+    {} as Record<ReactionKind, number>,
+  );
+  // Keep only kinds this build still shows as tappable.
+  const my_reactions = (post.my_reactions ?? []).filter(
+    (kind): kind is ReactionKind =>
+      (REACTION_ORDER as string[]).includes(kind),
+  );
+  return {
+    ...post,
+    media_urls: post.media_urls ?? [],
+    reaction_counts,
+    reaction_count:
+      post.reaction_count ?? totalReactionCount(reaction_counts),
+    my_reactions,
+    comment_count: post.comment_count ?? 0,
+  };
+}
+
+async function fetchCommunityFeedPage(
+  accessToken: string | null,
+  channel: ChannelKey,
+  limit: number,
+  before?: string | null,
+): Promise<CommunityPost[]> {
+  const cursor = before?.trim()
+    ? `&before=${encodeURIComponent(before.trim())}`
+    : "";
+  const data = await req<{ posts: CommunityPost[] }>(
+    `/community/feed?channel=${channel}&limit=${limit}${cursor}`,
+    accessToken,
+  );
+  return (data.posts ?? []).map(normalizeCommunityPost);
+}
+
+function mergeHomeFeedPages(
+  general: CommunityPost[],
+  wins: CommunityPost[],
+  limit: number,
+): CommunityPost[] {
+  const merged = [...general, ...wins].sort(
+    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
+  const seen = new Set<string>();
+  const unique: CommunityPost[] = [];
+  for (const post of merged) {
+    if (seen.has(post.id)) {
+      continue;
+    }
+    seen.add(post.id);
+    unique.push(post);
+    if (unique.length >= limit) {
+      break;
+    }
+  }
+  return dedupeWinsFeedPosts(unique);
+}
+
 export async function getCommunityFeed(
   accessToken: string | null,
   channel: ChannelKey,
   limit = 40,
+  options?: {
+    /** created_at cursor — fetch posts strictly older than this (infinite scroll). */
+    before?: string | null;
+  },
 ): Promise<CommunityPost[]> {
-  const data = await req<{ posts: CommunityPost[] }>(
-    `/community/feed?channel=${channel}&limit=${limit}`,
-    accessToken,
-  );
-  return data.posts ?? [];
+  const before = options?.before ?? null;
+  if (channel !== "home") {
+    return fetchCommunityFeedPage(accessToken, channel, limit, before);
+  }
+
+  try {
+    return await fetchCommunityFeedPage(accessToken, "home", limit, before);
+  } catch (err) {
+    // Older API builds don't know channel=home (404) or may 503 while 210 is
+    // rolling out. Blend general + wins client-side instead of dead-ending the
+    // whole Feed tab.
+    const canFallback =
+      err instanceof CommunityApiError &&
+      (err.status === 404 || err.status === 422 || err.status === 503);
+    if (!canFallback) {
+      throw err;
+    }
+    const half = Math.max(1, Math.ceil(limit / 2));
+    const [general, wins] = await Promise.all([
+      fetchCommunityFeedPage(accessToken, "general", half, before).catch(
+        () => [] as CommunityPost[],
+      ),
+      fetchCommunityFeedPage(accessToken, "wins", half, before).catch(
+        () => [] as CommunityPost[],
+      ),
+    ]);
+    if (general.length === 0 && wins.length === 0) {
+      throw err;
+    }
+    return mergeHomeFeedPages(general, wins, limit);
+  }
 }
 
 export async function getCommunityEvents(
@@ -411,6 +618,8 @@ export async function createCommunityPost(
     workout_summary?: WorkoutSummary | null;
     /** Idempotency key — matches server auto-win seeds. */
     seed_key?: string | null;
+    /** Optional general location pin ("training in Austin, TX"). */
+    place?: { label?: string | null; lat?: number | null; lng?: number | null } | null;
   },
 ): Promise<CommunityPost> {
   const data = await req<{ post: CommunityPost }>("/community/posts", accessToken, {
@@ -422,9 +631,49 @@ export async function createCommunityPost(
       ...(input.media_urls?.length ? { media_urls: input.media_urls } : {}),
       ...(input.workout_summary ? { workout_summary: input.workout_summary } : {}),
       ...(input.seed_key?.trim() ? { seed_key: input.seed_key.trim() } : {}),
+      ...(input.place ? { place: input.place } : {}),
     },
   });
   return data.post;
+}
+
+/**
+ * Upload one feed-post image and return its public URL for `media_urls`.
+ * Multipart, so it bypasses the JSON `req` helper.
+ */
+export async function uploadCommunityPhoto(
+  accessToken: string | null,
+  asset: { uri: string; mimeType?: string | null },
+): Promise<string> {
+  const mime = asset.mimeType?.trim() || "image/jpeg";
+  const name =
+    mime === "image/png" ? "post.png" : mime === "image/webp" ? "post.webp" : "post.jpg";
+  const form = new FormData();
+  form.append("file", {
+    uri: asset.uri,
+    name,
+    type: mime,
+  } as unknown as Blob);
+
+  const res = await fetch(`${getApiBaseUrl()}/community/photo`, {
+    method: "POST",
+    headers: {
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
+    body: form,
+  });
+  if (!res.ok) {
+    const raw = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = (JSON.parse(raw).detail as string) || message;
+    } catch {
+      if (raw) message = raw;
+    }
+    throw new CommunityApiError(res.status, message);
+  }
+  const data = (await res.json()) as { photo_url: string };
+  return data.photo_url;
 }
 
 export async function reactToCommunityPost(
@@ -441,6 +690,151 @@ export async function reactToCommunityPost(
     method: "POST",
     body: { kind },
   });
+}
+
+// ─── Comments ────────────────────────────────────────────────────────────────
+
+export async function getCommunityComments(
+  accessToken: string | null,
+  postId: string,
+  limit = 50,
+): Promise<CommunityComment[]> {
+  const data = await req<{ comments: CommunityComment[] }>(
+    `/community/posts/${encodeURIComponent(postId)}/comments?limit=${limit}`,
+    accessToken,
+  );
+  return data.comments ?? [];
+}
+
+export async function createCommunityComment(
+  accessToken: string | null,
+  postId: string,
+  body: string,
+  parentCommentId?: string | null,
+): Promise<{ comment: CommunityComment; comment_count: number }> {
+  return req(
+    `/community/posts/${encodeURIComponent(postId)}/comments`,
+    accessToken,
+    {
+      method: "POST",
+      body: {
+        body,
+        ...(parentCommentId ? { parent_comment_id: parentCommentId } : {}),
+      },
+    },
+  );
+}
+
+export async function deleteCommunityComment(
+  accessToken: string | null,
+  commentId: string,
+): Promise<{ ok: boolean; comment_id: string; comment_count: number }> {
+  return req(
+    `/community/comments/${encodeURIComponent(commentId)}`,
+    accessToken,
+    { method: "DELETE" },
+  );
+}
+
+export async function reactToCommunityComment(
+  accessToken: string | null,
+  commentId: string,
+  kind: ReactionKind,
+): Promise<{
+  comment_id: string;
+  reacted: boolean;
+  reaction_counts: Record<ReactionKind, number>;
+  reaction_count: number;
+  my_reactions: ReactionKind[];
+}> {
+  return req(
+    `/community/comments/${encodeURIComponent(commentId)}/react`,
+    accessToken,
+    { method: "POST", body: { kind } },
+  );
+}
+
+// ─── Location pin + nearby ───────────────────────────────────────────────────
+
+export async function getMyLocation(
+  accessToken: string | null,
+): Promise<MyLocationResponse> {
+  return req<MyLocationResponse>("/community/location", accessToken);
+}
+
+export async function setMyLocation(
+  accessToken: string | null,
+  input: {
+    label?: string | null;
+    city?: string | null;
+    region?: string | null;
+    country?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+    precision?: "city" | "region";
+    visibility?: LocationVisibility;
+  },
+): Promise<MyLocationResponse> {
+  return req<MyLocationResponse>("/community/location", accessToken, {
+    method: "PUT",
+    body: {
+      ...(input.label != null ? { label: input.label } : {}),
+      ...(input.city != null ? { city: input.city } : {}),
+      ...(input.region != null ? { region: input.region } : {}),
+      ...(input.country != null ? { country: input.country } : {}),
+      ...(input.lat != null ? { lat: input.lat } : {}),
+      ...(input.lng != null ? { lng: input.lng } : {}),
+      precision: input.precision ?? "city",
+      visibility: input.visibility ?? "community",
+    },
+  });
+}
+
+export async function setMyLocationVisibility(
+  accessToken: string | null,
+  visibility: LocationVisibility,
+): Promise<MyLocationResponse> {
+  return req<MyLocationResponse>("/community/location/visibility", accessToken, {
+    method: "POST",
+    body: { visibility },
+  });
+}
+
+export async function clearMyLocation(
+  accessToken: string | null,
+): Promise<MyLocationResponse> {
+  return req<MyLocationResponse>("/community/location", accessToken, {
+    method: "DELETE",
+  });
+}
+
+/** Stop prompting this member to add a location pin. */
+export async function dismissLocationPrompt(
+  accessToken: string | null,
+): Promise<MyLocationResponse> {
+  return req<MyLocationResponse>(
+    "/community/location/dismiss-prompt",
+    accessToken,
+    { method: "POST" },
+  );
+}
+
+export async function getNearbyMembers(
+  accessToken: string | null,
+  opts?: {
+    lat?: number | null;
+    lng?: number | null;
+    radiusKm?: number;
+    limit?: number;
+  },
+): Promise<NearbyResponse> {
+  const qs = new URLSearchParams();
+  if (opts?.lat != null) qs.set("lat", String(opts.lat));
+  if (opts?.lng != null) qs.set("lng", String(opts.lng));
+  if (opts?.radiusKm != null) qs.set("radius_km", String(opts.radiusKm));
+  if (opts?.limit != null) qs.set("limit", String(opts.limit));
+  const suffix = qs.toString() ? `?${qs}` : "";
+  return req<NearbyResponse>(`/community/nearby${suffix}`, accessToken);
 }
 
 /** Fire-and-forget funnel tracking (FAB impression -> opened -> ... -> converted). */

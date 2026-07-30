@@ -260,6 +260,7 @@ def build_context_snapshot(
                 "exercise_name": row.get("exercise_name"),
                 "weight_lbs": row.get("weight_lbs"),
                 "reps": row.get("reps"),
+                "set_position": row.get("set_position") or row.get("set_number"),
                 "performed_at": row.get("performed_at") or row.get("created_at"),
             }
             for row in lifts[:40]
@@ -1781,12 +1782,20 @@ def _client_name_for(client_id: str) -> str:
     c = rows[0]
     for key in ("preferred_name", "name"):
         value = str(c.get(key) or "").strip()
-        if value and not _is_phone_like_label(value):
+        if (
+            value
+            and not _is_phone_like_label(value)
+            and not coaching_programs._is_generic_client_name(value)
+        ):
             return value
     email = str(c.get("email") or "").strip()
     if email:
         local = email.split("@", 1)[0].strip()
-        if local and not _is_phone_like_label(local):
+        if (
+            local
+            and not _is_phone_like_label(local)
+            and not coaching_programs._is_generic_client_name(local)
+        ):
             return local.replace(".", " ").replace("_", " ").replace("+", " ")
         return email
     return "Client"

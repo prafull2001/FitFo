@@ -104,6 +104,8 @@ import type {
   ChallengeMessage,
   ChallengeVerificationPost,
   ChallengeVoteValue,
+  PublicChallengeDetail,
+  PublicChallengeListResponse,
 } from "../types";
 
 import Constants from "expo-constants";
@@ -604,7 +606,7 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
   });
 }
 
-async function request<T>(path: string, init?: RequestOptions): Promise<T> {
+export async function request<T>(path: string, init?: RequestOptions): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   const idempotent = method === "GET" || method === "HEAD";
   const maxRetries = init?.retries ?? (idempotent ? DEFAULT_IDEMPOTENT_RETRIES : 0);
@@ -2201,6 +2203,9 @@ function intakeCompatibilityNote(submission: CoachingIntakeSubmission): string {
       .replace(/\b\w/g, (character) => character.toUpperCase());
   const lines = [
     "COACHING BRIEF",
+    submission.preferred_name?.trim()
+      ? `Name: ${submission.preferred_name.trim()}`
+      : null,
     `Goal: ${label(submission.primary_goal)}`,
     `Success looks like: ${submission.goal_detail.trim()}`,
     `Timeframe: ${label(submission.goal_timeframe)}`,
@@ -2241,6 +2246,7 @@ export async function submitCoachingIntake(
       .map((photo) => ({ angle: photo.angle, url: photo.url as string }));
 
   const payload = {
+    preferred_name: body.preferred_name,
     primary_goal: body.primary_goal,
     goal_detail: body.goal_detail,
     goal_timeframe: body.goal_timeframe,
@@ -2618,6 +2624,29 @@ export async function createSavedNutritionMeal(
   );
 }
 
+export async function updateSavedNutritionMeal(
+  accessToken: string,
+  mealId: string,
+  meal: {
+    name: string;
+    meal_type?: string;
+    items: Array<Record<string, unknown>>;
+    total_calories?: number;
+    total_protein_g?: number;
+    total_carbs_g?: number;
+    total_fat_g?: number;
+  },
+): Promise<{ ok: boolean; meal: NutritionSavedMeal }> {
+  return request<{ ok: boolean; meal: NutritionSavedMeal }>(
+    `/coaching/client/nutrition/saved-meals/${encodeURIComponent(mealId)}`,
+    {
+      method: "PUT",
+      accessToken,
+      body: JSON.stringify(meal),
+    },
+  );
+}
+
 export async function deleteSavedNutritionMeal(
   accessToken: string,
   mealId: string,
@@ -2666,6 +2695,23 @@ export async function rerollClientNutritionMeal(
     method: "POST",
     accessToken,
     body: JSON.stringify(body),
+  });
+}
+
+export async function generateClientRecipe(
+  accessToken: string,
+  prompt: string,
+): Promise<{
+  status: string;
+  meal: NutritionMealPlanMeal;
+}> {
+  return request<{
+    status: string;
+    meal: NutritionMealPlanMeal;
+  }>("/coaching/client/nutrition/generate-recipe", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ prompt }),
   });
 }
 
@@ -3313,6 +3359,101 @@ export async function declineChallenge(
     method: "PUT",
     accessToken,
   });
+}
+
+// --- Open public challenges (Strava-style) ---
+
+export async function fetchPublicChallenges(
+  accessToken: string,
+): Promise<PublicChallengeListResponse> {
+  // `/challenges/public` is shadowed by `/{challenge_id}` on some deployed
+  // API builds (Postgres: invalid uuid "public"). Prefer shadow-safe URLs.
+  const attempts = [
+    "/challenges/browse/public",
+    "/challenges?browse=public",
+    "/challenges/public",
+  ] as const;
+
+  let lastError: unknown;
+  for (const path of attempts) {
+    try {
+      const result = await request<PublicChallengeListResponse>(path, {
+        method: "GET",
+        accessToken,
+        // Shelf load competes with boot traffic; allow a bit longer than default.
+        timeoutMs: 20_000,
+        retries: 2,
+      });
+      return {
+        challenges: Array.isArray(result?.challenges) ? result.challenges : [],
+      };
+    } catch (err) {
+      lastError = err;
+      const message = err instanceof Error ? err.message : "";
+      const shadowed =
+        message.includes('"public"') ||
+        message.includes("invalid input syntax for type uuid");
+      if (shadowed) {
+        continue;
+      }
+      if (err instanceof ApiError && (err.status === 404 || err.status === 503)) {
+        continue;
+      }
+      // Transport failure on one path (connection reset / proxy blip) — try the
+      // next shadow-safe URL before giving up on the whole shelf.
+      if (err instanceof ApiError && err.status === 0) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  if (
+    lastError instanceof ApiError &&
+    (lastError.status === 404 || lastError.status === 503)
+  ) {
+    // Router not deployed yet (404) or migration pending behind the guard
+    // (503): the shelf simply does not exist on this API build. Degrade to an
+    // empty list so the panel shows its pull-to-refresh empty card instead of
+    // an error banner; the next refresh after the deploy will populate it.
+    console.warn(
+      "[Challenges] public shelf unavailable, degrading to empty",
+      { status: lastError.status },
+    );
+    return { challenges: [] };
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Failed to load challenges.");
+}
+
+export async function fetchPublicChallengeDetail(
+  accessToken: string,
+  challengeId: string,
+): Promise<PublicChallengeDetail> {
+  return request<PublicChallengeDetail>(
+    `/challenges/public/${encodeURIComponent(challengeId)}`,
+    { method: "GET", accessToken },
+  );
+}
+
+export async function joinPublicChallenge(
+  accessToken: string,
+  challengeId: string,
+): Promise<PublicChallengeDetail> {
+  return request<PublicChallengeDetail>(
+    `/challenges/public/${encodeURIComponent(challengeId)}/join`,
+    { method: "PUT", accessToken },
+  );
+}
+
+export async function leavePublicChallenge(
+  accessToken: string,
+  challengeId: string,
+): Promise<PublicChallengeDetail> {
+  return request<PublicChallengeDetail>(
+    `/challenges/public/${encodeURIComponent(challengeId)}/leave`,
+    { method: "PUT", accessToken },
+  );
 }
 
 export async function voteOnChallengeProof(

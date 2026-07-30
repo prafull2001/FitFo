@@ -6,6 +6,7 @@ import {
   Image,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   View,
 } from "react-native";
@@ -19,9 +20,15 @@ import {
   type CommunityInboxCoach,
 } from "../components/CommunityCoachInbox";
 import { Text } from "../components/LocalizedText";
+import { ComposePostSheet } from "../components/community/ComposePostSheet";
+import { ReactionBar } from "../components/community/ReactionBar";
+import { PublicChallengeDetailModal } from "../components/challenges/PublicChallengeDetailModal";
+import { PublicChallengesPanel } from "../components/challenges/PublicChallengesPanel";
+import { DirectMessagesPanel } from "../components/dm/DirectMessagesPanel";
 import { UserProfileSheet } from "../components/UserProfileSheet";
 import { WorkoutLiftHistory } from "../components/WorkoutLiftHistory";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
+import { usePublicChallenges } from "../hooks/usePublicChallenges";
 import {
   ApiError,
   fetchMemberCompletedWorkout,
@@ -37,29 +44,86 @@ import {
   dedupeWinsFeedPosts,
   getCommunityFeed,
   getCommunityMe,
+  getMyLocation,
+  reactToCommunityPost,
   trackCommunity,
   type CommunityPost,
   type CommunityWorkoutStartPayload,
+  type MemberLocation,
+  type ReactionKind,
 } from "../lib/community";
+import { LocationPinSheet } from "../components/community/LocationPinSheet";
 import {
   formatPrImprovement,
   resolvePrChip,
   splitWinsFeedWithTopPrs,
 } from "../lib/communityTopPrs";
+import {
+  trackFeedOpened,
+  trackFeedPostCreated,
+  trackFeedReactionGiven,
+} from "../lib/communityGrowthAnalytics";
 import { F } from "../lib/fonts";
+import {
+  useBottomNavFooterInset,
+  useTabBarScrollPadding,
+} from "../lib/tabBarLayout";
 import { WorkoutSummaryScreen } from "./WorkoutSummaryScreen";
 import { getTheme, type ThemeMode } from "../theme";
 import type { CompletedWorkoutRecord } from "../types";
 
-export type CommunityTab = "wins" | "chat" | "coach";
+/**
+ * Top-level Community tabs. `wins` and `coach` are legacy aliases kept because
+ * other screens deep-link with them; they normalize to `feed` and the Coaches
+ * conversation, respectively.
+ */
+export type CommunityTab =
+  | "feed"
+  | "challenges"
+  | "chat"
+  | "wins"
+  | "coach"
+  /** @deprecated Legacy alias — opens Feed. Nearby is no longer a top tab. */
+  | "nearby";
+
+/** The three real tabs, in bar order. */
+type ResolvedTab = "chat" | "feed" | "challenges";
+
+/** Conversation surfaces inside the Chat tab. */
+type ChatSurface = "room" | "friends" | "coaches";
 
 const GETTING_STARTED_SEEN_KEY = "fitfo.community.gettingStartedSeen";
+
+function resolveTab(tab: CommunityTab | null | undefined): ResolvedTab | null {
+  switch (tab) {
+    case "wins":
+      return "feed";
+    case "coach":
+      return "chat";
+    case "feed":
+    case "challenges":
+    case "chat":
+      return tab;
+    case "nearby":
+      return "feed";
+    default:
+      return null;
+  }
+}
 
 interface CommunityScreenProps {
   accessToken: string | null;
   themeMode?: ThemeMode;
   viewerUserId?: string | null;
-  onClose: () => void;
+  /**
+   * Close affordance for the modal presentation (chevron in the header). Omit
+   * when Community is mounted directly as the Feed bottom-nav tab — there is
+   * nothing to "close" back to, so the header renders without it. We treat
+   * `onClose === undefined` as the signal for "running embedded as a tab"
+   * (see `embedded` below) rather than adding a second boolean that could
+   * drift out of sync with this one.
+   */
+  onClose?: () => void;
   /** Route to the paid coaching upgrade (contextual CTAs). */
   onOpenPaywall?: () => void;
   /** Start a tappable Wins / WOD workout from a feed card. */
@@ -73,8 +137,21 @@ interface CommunityScreenProps {
   coachInbox?: CommunityInboxCoach[] | null;
   /** Deep-link into a specific inbound DM when opening the Coach tab. */
   initialCoachDmId?: string | null;
+  /** Deep-link straight into a friend DM thread with this member. */
+  initialDmUserId?: string | null;
   /** Optional tab to open when the sheet mounts / updates. */
   initialTab?: CommunityTab | null;
+  /**
+   * Route to friend discovery (the leaderboard's Add Friends flow). Shown from
+   * the empty DM inbox — you can't message anyone until you have friends.
+   */
+  onOpenFriends?: () => void;
+  /**
+   * Scroll the feed to this post and briefly highlight it (e.g. a tapped
+   * "community_post" inbox notification). Degrades silently if the post
+   * isn't in the currently loaded page — never throws.
+   */
+  focusPostId?: string | null;
 }
 
 /** Paid benefits shown in the contextual upgrade sheet. */
@@ -125,33 +202,59 @@ export function CommunityScreen({
   onStartWorkout,
   coachInbox = null,
   initialCoachDmId = null,
+  initialDmUserId = null,
   initialTab = null,
+  onOpenFriends,
+  focusPostId = null,
 }: CommunityScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
   const insets = useSafeAreaInsets();
   const screenTopInset = useScreenTopInset(4);
   const screenBottomInset = useScreenBottomInset(12);
+  // No `onClose` means Community is mounted directly as the Feed tab rather
+  // than presented as a modal over another tab — see the prop doc comment.
+  const embedded = onClose === undefined;
+  const tabBarScrollPadding = useTabBarScrollPadding();
+  // Sticky chat composers sit just above the floating pill — not the looser
+  // scroll-end padding used by the feed list.
+  const tabBarFooterInset = useBottomNavFooterInset(6);
 
-  // Messages tab stays available for signed-in members (even with zero threads
-  // yet) so outreach DMs don't disappear after joining a coaching plan.
+  // Coach outreach threads stay available for signed-in members (even with zero
+  // threads yet) so outreach DMs don't disappear after joining a coaching plan.
   const hasCoachInbox = Boolean(accessToken);
 
-  const communityTabs = useMemo(() => {
-    const tabs: { key: CommunityTab; name: string }[] = [
-      { key: "wins", name: "Wins" },
+  const communityTabs: { key: ResolvedTab; name: string }[] = useMemo(
+    () => [
       { key: "chat", name: "Chat" },
+      { key: "feed", name: "Feed" },
+      { key: "challenges", name: "Challenges" },
+    ],
+    [],
+  );
+
+  const [activeTab, setActiveTab] = useState<ResolvedTab>(
+    () => resolveTab(initialTab) ?? (onClose === undefined ? "feed" : "chat"),
+  );
+  /** Which conversation surface the Chat tab is showing. */
+  const [chatSurface, setChatSurface] = useState<ChatSurface>(
+    initialTab === "coach" && hasCoachInbox ? "coaches" : "room",
+  );
+
+  // Friends DMs still open via profile / deep link — just not a Chat sub-tab.
+  const chatSurfaces: { key: ChatSurface; name: string }[] = useMemo(() => {
+    const surfaces: { key: ChatSurface; name: string }[] = [
+      { key: "room", name: "Room" },
     ];
     if (hasCoachInbox) {
-      tabs.push({ key: "coach", name: "Messages" });
+      surfaces.push({ key: "coaches", name: "Coaches" });
     }
-    return tabs;
+    return surfaces;
   }, [hasCoachInbox]);
-
-  const [activeTab, setActiveTab] = useState<CommunityTab>(
-    initialTab === "coach" && hasCoachInbox ? "coach" : "wins",
-  );
   const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadingMoreRef = useRef(false);
+  const feedExhaustedRef = useRef(false);
   const [memberCount, setMemberCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -169,24 +272,72 @@ export function CommunityScreen({
   >(null);
   /** DM thread open — hide Community chrome so chat owns safe-area margins. */
   const [coachThreadActive, setCoachThreadActive] = useState(false);
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [locationPinOpen, setLocationPinOpen] = useState(false);
+  const [myLocation, setMyLocation] = useState<MemberLocation | null>(null);
+  const [locationPromptDismissed, setLocationPromptDismissed] = useState(true);
+  const [publicChallengeId, setPublicChallengeId] = useState<string | null>(null);
+  /** Member to open a DM with when the Messages surface mounts. */
+  const [dmUserId, setDmUserId] = useState<string | null>(initialDmUserId);
+  /** A DM thread is open — hide chrome so the thread owns safe-area margins. */
+  const [dmThreadActive, setDmThreadActive] = useState(false);
+  /** Post to scroll to + briefly highlight, driven by the `focusPostId` prop. */
+  const [highlightedPostId, setHighlightedPostId] = useState<string | null>(
+    null,
+  );
+  const feedListRef = useRef<FlatList<CommunityPost>>(null);
+
+  const {
+    challenges: publicChallenges,
+    isLoading: publicChallengesLoading,
+    error: publicChallengesError,
+    isMutating: publicChallengesMutating,
+    refresh: refreshPublicChallenges,
+    join: joinPublicChallengeById,
+  } = usePublicChallenges(accessToken, {
+    // Avoid competing with Community boot traffic (feed + RC sync). Fetch when
+    // the Challenges tab is actually shown (and again on each visit).
+    enabled: activeTab === "challenges",
+  });
 
   const didOpenTrack = useRef(false);
 
   useEffect(() => {
-    if (!initialTab) {
+    const resolved = resolveTab(initialTab);
+    if (!resolved) {
       return;
     }
-    if (initialTab === "coach" && !hasCoachInbox) {
-      return;
+    setActiveTab(resolved);
+    // A `coach` deep link means "open my coach thread", not just "open Chat".
+    if (initialTab === "coach" && hasCoachInbox) {
+      setChatSurface("coaches");
     }
-    setActiveTab(initialTab);
   }, [hasCoachInbox, initialTab]);
 
+  // A "message this member" deep link opens the DM thread (no Friends tab).
+  // Keyed on the prop so re-opening for a different member works.
   useEffect(() => {
-    if (activeTab === "coach" && !hasCoachInbox) {
-      setActiveTab("wins");
+    if (!initialDmUserId) {
+      return;
     }
-  }, [activeTab, hasCoachInbox]);
+    setDmUserId(initialDmUserId);
+    setActiveTab("chat");
+    setChatSurface("friends");
+  }, [initialDmUserId]);
+
+  useEffect(() => {
+    if (chatSurface === "coaches" && !hasCoachInbox) {
+      setChatSurface("room");
+    }
+  }, [chatSurface, hasCoachInbox]);
+
+  // Backing out of a one-off DM returns to Room — Friends isn't a browsable tab.
+  useEffect(() => {
+    if (chatSurface !== "friends" || dmThreadActive || dmUserId) {
+      return;
+    }
+    setChatSurface("room");
+  }, [chatSurface, dmThreadActive, dmUserId]);
 
   const openWinWorkout = useCallback(
     async (post: CommunityPost) => {
@@ -238,15 +389,173 @@ export function CommunityScreen({
   }, [viewerUserId]);
 
   const loadFeed = useCallback(async () => {
+    if (!accessToken) {
+      setPosts([]);
+      setFeedError(null);
+      return;
+    }
     setFeedError(null);
     try {
-      const rows = await getCommunityFeed(accessToken, "wins");
+      // "home" is the blended stream: member posts from the Feed channel plus
+      // auto-celebrated Wins, ranked together server-side.
+      const rows = await getCommunityFeed(accessToken, "home", 60);
       setPosts(dedupeWinsFeedPosts(rows));
+      feedExhaustedRef.current = false;
     } catch {
-      setPosts([]);
-      setFeedError("Couldn't load the feed. Pull to refresh.");
+      // A transient failure must not blank a feed the member already has —
+      // keep whatever is on screen and surface the error inline instead.
+      setFeedError("Couldn't refresh the feed. Pull to try again.");
     }
   }, [accessToken]);
+
+  /** Infinite scroll: fetch posts strictly older than everything loaded. */
+  const loadMorePosts = useCallback(async () => {
+    if (
+      !accessToken ||
+      loadingMoreRef.current ||
+      feedExhaustedRef.current ||
+      posts.length === 0
+    ) {
+      return;
+    }
+    // Ranking only re-orders the newest page, so the oldest created_at we
+    // hold is a safe strict-older-than cursor.
+    const oldest = posts.reduce(
+      (min, p) => (p.created_at && p.created_at < min ? p.created_at : min),
+      posts[0]!.created_at,
+    );
+    if (!oldest) {
+      return;
+    }
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const older = await getCommunityFeed(accessToken, "home", 30, {
+        before: oldest,
+      });
+      if (older.length === 0) {
+        feedExhaustedRef.current = true;
+      } else {
+        setPosts((current) => {
+          const seen = new Set(current.map((p) => p.id));
+          const fresh = older.filter((p) => !seen.has(p.id));
+          if (fresh.length === 0) {
+            feedExhaustedRef.current = true;
+            return current;
+          }
+          return dedupeWinsFeedPosts([...current, ...fresh]);
+        });
+      }
+    } catch {
+      // Silent — the member just stops paging; the next scroll retries.
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [accessToken, posts]);
+
+  /** Patch one post in place — used by the optimistic reaction/comment paths. */
+  const patchPost = useCallback(
+    (postId: string, patch: Partial<CommunityPost>) => {
+      setPosts((current) =>
+        current.map((p) => (p.id === postId ? { ...p, ...patch } : p)),
+      );
+      setCommentsPost((current) =>
+        current && current.id === postId ? { ...current, ...patch } : current,
+      );
+    },
+    [],
+  );
+
+  const handleReact = useCallback(
+    async (post: CommunityPost, kind: ReactionKind) => {
+      if (!accessToken) return;
+      const had = post.my_reactions.includes(kind);
+      if (!had) {
+        // Only the "give a reaction" transition, not the un-react toggle.
+        trackFeedReactionGiven({
+          postId: post.id,
+          kind,
+          isOwnPost: Boolean(
+            viewerUserId && post.author.profile_id === viewerUserId,
+          ),
+        });
+      }
+      // Flip locally first so the tap feels instant, then reconcile with the
+      // server's authoritative counts (or roll back if the call fails).
+      patchPost(post.id, {
+        my_reactions: had
+          ? post.my_reactions.filter((k) => k !== kind)
+          : [...post.my_reactions, kind],
+        reaction_count: Math.max(0, post.reaction_count + (had ? -1 : 1)),
+        reaction_counts: {
+          ...post.reaction_counts,
+          [kind]: Math.max(0, (post.reaction_counts[kind] ?? 0) + (had ? -1 : 1)),
+        },
+      });
+      try {
+        const result = await reactToCommunityPost(accessToken, post.id, kind);
+        patchPost(post.id, {
+          my_reactions: result.my_reactions,
+          reaction_count: result.reaction_count,
+          reaction_counts: result.reaction_counts,
+        });
+      } catch {
+        patchPost(post.id, {
+          my_reactions: post.my_reactions,
+          reaction_count: post.reaction_count,
+          reaction_counts: post.reaction_counts,
+        });
+      }
+    },
+    [accessToken, patchPost, viewerUserId],
+  );
+
+  /** A new post lands at the top of the feed without a full refetch. */
+  const handlePosted = useCallback((post: CommunityPost) => {
+    setPosts((current) => [post, ...current.filter((p) => p.id !== post.id)]);
+    trackFeedPostCreated({
+      kind: post.kind,
+      hasMedia: (post.media_urls?.length ?? 0) > 0,
+      hasPlace: Boolean(post.place),
+    });
+  }, []);
+
+  /** Open a DM thread with this member (Friends tab is gone — one-shot surface). */
+  const openDmWith = useCallback((userId: string) => {
+    setProfileUserId(null);
+    setDmUserId(userId);
+    setActiveTab("chat");
+    setChatSurface("friends");
+  }, []);
+
+  const dmWasActiveRef = useRef(false);
+  const handleDmThreadActiveChange = useCallback((active: boolean) => {
+    setDmThreadActive(active);
+    if (active) {
+      dmWasActiveRef.current = true;
+      return;
+    }
+    // Ignore the mount false — only leave Friends after a real thread close.
+    if (!dmWasActiveRef.current) {
+      return;
+    }
+    dmWasActiveRef.current = false;
+    setDmUserId(null);
+    setChatSurface("room");
+  }, []);
+
+  const handleJoinPublicChallenge = useCallback(
+    (challengeId: string) => {
+      void joinPublicChallengeById(challengeId).catch((err: unknown) => {
+        Alert.alert(
+          "Join challenge",
+          err instanceof Error ? err.message : "Couldn't join that challenge.",
+        );
+      });
+    },
+    [joinPublicChallengeById],
+  );
 
   // First load: membership + Wins feed. Track the funnel step.
   useEffect(() => {
@@ -254,12 +563,20 @@ export function CommunityScreen({
     (async () => {
       setLoading(true);
       setFeedError(null);
-      const [me, gettingStartedSeen] = await Promise.all([
+      const [me, gettingStartedSeen, location] = await Promise.all([
         getCommunityMe(accessToken).catch(() => null),
         AsyncStorage.getItem(GETTING_STARTED_SEEN_KEY).catch(() => "1"),
+        // Pre-migration servers 503 here; a missing pin just means no prompt.
+        getMyLocation(accessToken).catch(() => null),
       ]);
       if (!alive) return;
       if (me) setMemberCount(me.total_members);
+      if (location) {
+        setMyLocation(location.location);
+        setLocationPromptDismissed(
+          location.prompt_dismissed || location.location != null,
+        );
+      }
       const firstVisit = !gettingStartedSeen;
       setShowGettingStarted(firstVisit);
       if (firstVisit) {
@@ -273,6 +590,9 @@ export function CommunityScreen({
       if (!didOpenTrack.current) {
         didOpenTrack.current = true;
         trackCommunity(accessToken, "community_opened", {});
+        trackFeedOpened({
+          source: embedded ? (focusPostId ? "notification" : "tab") : "fab",
+        });
       }
     })();
     return () => {
@@ -282,19 +602,14 @@ export function CommunityScreen({
   }, [accessToken]);
 
   const switchTab = useCallback(
-    async (tab: CommunityTab) => {
+    async (tab: ResolvedTab) => {
       setActiveTab(tab);
-      if (tab === "chat") {
-        trackCommunity(accessToken, "engaged", { surface: "chat_tab" });
+      if (tab !== "feed") {
+        trackCommunity(accessToken, "engaged", { surface: `${tab}_tab` });
         return;
       }
-      if (tab === "coach") {
-        trackCommunity(accessToken, "engaged", { surface: "coach_dm_tab" });
-        return;
-      }
-      setLoading(true);
+      trackCommunity(accessToken, "engaged", { surface: "feed_tab" });
       await loadFeed();
-      setLoading(false);
     },
     [accessToken, loadFeed],
   );
@@ -303,9 +618,13 @@ export function CommunityScreen({
     setRefreshing(true);
     const me = await getCommunityMe(accessToken).catch(() => null);
     if (me) setMemberCount(me.total_members);
-    await loadFeed();
+    if (activeTab === "challenges") {
+      await refreshPublicChallenges();
+    } else {
+      await loadFeed();
+    }
     setRefreshing(false);
-  }, [accessToken, loadFeed]);
+  }, [accessToken, activeTab, loadFeed, refreshPublicChallenges]);
 
   const openUpgrade = useCallback(() => {
     trackCommunity(accessToken, "viewed_paid", { from: activeTab });
@@ -323,61 +642,142 @@ export function CommunityScreen({
     return { topPrs: split.topPrs, feedPosts: split.feed };
   }, [posts]);
 
+  // Scroll to and briefly highlight a post deep-linked from a notification
+  // (e.g. "community_post" inbox action). If the post isn't in the currently
+  // loaded page this quietly does nothing rather than crash — a later pull
+  // to refresh (or the post simply not appearing) is an acceptable fallback.
+  // The consumed ref keeps a feed reload (which produces a fresh feedPosts
+  // array) from re-scrolling to the same post for the rest of the session,
+  // since the focusPostId prop itself is never cleared upstream — same
+  // pattern as DirectMessagesPanel's resolvedInitialUserId.
+  const consumedFocusPostIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusPostId || consumedFocusPostIdRef.current === focusPostId) {
+      return;
+    }
+    const index = feedPosts.findIndex((p) => p.id === focusPostId);
+    if (index < 0) {
+      return;
+    }
+    consumedFocusPostIdRef.current = focusPostId;
+    setActiveTab("feed");
+    setHighlightedPostId(focusPostId);
+    // Let the Feed sub-tab mount/settle before asking the list to scroll.
+    const scrollTimer = setTimeout(() => {
+      feedListRef.current?.scrollToIndex({
+        index,
+        animated: true,
+        viewPosition: 0.25,
+      });
+    }, 80);
+    const highlightTimer = setTimeout(() => {
+      setHighlightedPostId((current) =>
+        current === focusPostId ? null : current,
+      );
+    }, 2500);
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(highlightTimer);
+    };
+  }, [focusPostId, feedPosts]);
+
   const renderPost = useCallback(
     ({ item }: { item: CommunityPost }) => (
       <PostCard
         post={item}
         theme={theme}
+        themeMode={themeMode}
         styles={styles}
         viewerUserId={viewerUserId}
         onOpenProfile={openAuthorProfile}
+        onReact={handleReact}
         onStartWorkout={onStartWorkout}
         onViewWorkout={openWinWorkout}
         openingWorkout={openingWorkoutPostId === item.id}
+        highlighted={item.id === highlightedPostId}
         isWinsFeed
       />
     ),
     [
+      handleReact,
+      highlightedPostId,
       onStartWorkout,
       openAuthorProfile,
       openWinWorkout,
       openingWorkoutPostId,
       styles,
       theme,
+      themeMode,
       viewerUserId,
     ],
   );
 
   const listHeader = useMemo(() => {
-    if (!showGettingStarted) return null;
+    const showLocationPrompt = !locationPromptDismissed && !myLocation;
+    if (!showGettingStarted && !showLocationPrompt) return null;
     return (
-      <GettingStartedCard styles={styles} theme={theme} onUpgrade={openUpgrade} />
+      <>
+        {showGettingStarted ? (
+          <GettingStartedCard
+            styles={styles}
+            theme={theme}
+            onUpgrade={openUpgrade}
+          />
+        ) : null}
+        {showLocationPrompt ? (
+          <LocationPromptCard
+            onAdd={() => setLocationPinOpen(true)}
+            styles={styles}
+            theme={theme}
+          />
+        ) : null}
+      </>
     );
-  }, [openUpgrade, showGettingStarted, styles, theme]);
+  }, [
+    locationPromptDismissed,
+    myLocation,
+    openUpgrade,
+    showGettingStarted,
+    styles,
+    theme,
+  ]);
+
+  // An open conversation thread owns its own safe-area margins, so Community
+  // drops its bottom inset and hides its header/tabs while one is up.
+  const threadActive = coachThreadActive || dmThreadActive;
+  // Chat already clears the floating BottomNav via `tabBarFooterInset` — don't
+  // also pad the screen for the home indicator or the composer floats too high.
+  const chatOwnsBottom =
+    embedded && activeTab === "chat" && !threadActive;
 
   return (
     <View
       style={[
         styles.screen,
-        // Chat thread owns its own home-indicator padding.
-        { paddingBottom: coachThreadActive ? 0 : screenBottomInset },
+        { paddingBottom: threadActive || chatOwnsBottom ? 0 : screenBottomInset },
       ]}
     >
-      {!coachThreadActive ? (
+      {!threadActive ? (
         <>
           {/* Header — single status-bar inset (modal uses reserveSystemChrome={false}). */}
           <View style={[styles.header, { paddingTop: screenTopInset }]}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close community"
-              hitSlop={10}
-              onPress={onClose}
-              style={styles.headerBtn}
-            >
-              <Ionicons name="chevron-down" size={22} color={theme.colors.textPrimary} />
-            </Pressable>
+            {onClose ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close community"
+                hitSlop={10}
+                onPress={onClose}
+                style={styles.headerBtn}
+              >
+                <Ionicons name="chevron-down" size={22} color={theme.colors.textPrimary} />
+              </Pressable>
+            ) : (
+              // Tab presentation has no "close" affordance — keep the header
+              // balanced (title stays centered against the right spacer).
+              <View style={styles.headerBtn} />
+            )}
             <View style={styles.headerCenter}>
-              <Text style={styles.headerTitle}>Community</Text>
+              <Text style={styles.headerTitle}>FitFo Community</Text>
               {memberCount != null ? (
                 <Text style={styles.headerSub} translate={false}>
                   {compactCount(memberCount)} members
@@ -411,70 +811,181 @@ export function CommunityScreen({
         </>
       ) : null}
 
-      {activeTab === "coach" && accessToken && viewerUserId ? (
-        <View style={styles.coachChatWrap}>
-          <CommunityCoachInbox
-            accessToken={accessToken}
-            coaches={coachInbox ?? []}
-            initialCoachId={initialCoachDmId}
-            themeMode={themeMode}
-            userId={viewerUserId}
-            onThreadActiveChange={setCoachThreadActive}
-          />
-        </View>
-      ) : activeTab === "chat" ? (
-        <CommunityChatPanel accessToken={accessToken} themeMode={themeMode} />
-      ) : loading ? (
-        <View style={styles.loading}>
-          <ActivityIndicator color={theme.colors.primary} size="large" />
-        </View>
-      ) : (
-        <>
-          {topPrs.length > 0 ? (
-            <TopPrsSticky
-              posts={topPrs}
-              theme={theme}
-              styles={styles}
-              viewerUserId={viewerUserId}
-              onOpenProfile={openAuthorProfile}
-            />
+      <View style={styles.tabBody}>
+        <View
+          style={[
+            styles.tabPane,
+            styles.conversationWrap,
+            activeTab !== "chat" && styles.tabPaneHidden,
+            chatOwnsBottom ? { paddingBottom: tabBarFooterInset } : null,
+          ]}
+        >
+          {!dmThreadActive &&
+          !coachThreadActive &&
+          chatSurfaces.length > 1 ? (
+            <View style={styles.segmentRow}>
+              {chatSurfaces.map((surface) => {
+                const active = surface.key === chatSurface;
+                return (
+                  <Pressable
+                    key={surface.key}
+                    onPress={() => setChatSurface(surface.key)}
+                    style={[
+                      styles.segment,
+                      active ? styles.segmentActive : null,
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.segmentText,
+                        active ? styles.segmentTextActive : null,
+                      ]}
+                    >
+                      {surface.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           ) : null}
-          <FlatList
-            style={styles.feedList}
-            data={feedPosts}
-            keyExtractor={(p) => p.id}
-            nestedScrollEnabled
-            renderItem={renderPost}
-            ListHeaderComponent={listHeader}
-            contentContainerStyle={[
-              styles.feed,
-              feedPosts.length === 0 && topPrs.length === 0
-                ? styles.feedEmpty
-                : null,
-              { paddingBottom: Math.max(insets.bottom, 16) + 40 },
-            ]}
-            ListEmptyComponent={
-              topPrs.length > 0 ? null : (
-                <EmptyState
-                  styles={styles}
-                  icon="trophy-outline"
-                  text={
-                    feedError ??
-                    "Wins show up automatically when members hit PRs, volume bests, and streak milestones."
-                  }
-                />
-              )
-            }
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={onRefresh}
-                tintColor={theme.colors.primary}
+
+          {chatSurface === "coaches" && accessToken && viewerUserId ? (
+            <View style={styles.coachChatWrap}>
+              <CommunityCoachInbox
+                accessToken={accessToken}
+                coaches={coachInbox ?? []}
+                initialCoachId={initialCoachDmId}
+                themeMode={themeMode}
+                userId={viewerUserId}
+                onThreadActiveChange={setCoachThreadActive}
               />
-            }
+            </View>
+          ) : chatSurface === "friends" ? (
+            <DirectMessagesPanel
+              accessToken={accessToken}
+              initialUserId={dmUserId}
+              onFindFriends={onOpenFriends}
+              onOpenProfile={setProfileUserId}
+              onThreadActiveChange={handleDmThreadActiveChange}
+              themeMode={themeMode}
+              viewerUserId={viewerUserId}
+            />
+          ) : (
+            <CommunityChatPanel
+              accessToken={accessToken}
+              themeMode={themeMode}
+            />
+          )}
+        </View>
+
+        <View
+          style={[
+            styles.tabPane,
+            activeTab !== "challenges" && styles.tabPaneHidden,
+          ]}
+        >
+          <PublicChallengesPanel
+            challenges={publicChallenges}
+            error={publicChallengesError}
+            isLoading={publicChallengesLoading}
+            isMutating={publicChallengesMutating}
+            onJoin={handleJoinPublicChallenge}
+            onOpenChallenge={setPublicChallengeId}
+            onRefresh={() => void refreshPublicChallenges()}
+            themeMode={themeMode}
           />
-        </>
-      )}
+        </View>
+
+        <View
+          style={[styles.tabPane, activeTab !== "feed" && styles.tabPaneHidden]}
+        >
+          {loading && posts.length === 0 ? (
+            <View style={styles.loading}>
+              <ActivityIndicator color={theme.colors.primary} size="large" />
+            </View>
+          ) : (
+            <>
+              {topPrs.length > 0 ? (
+                <TopPrsSticky
+                  posts={topPrs}
+                  theme={theme}
+                  styles={styles}
+                  viewerUserId={viewerUserId}
+                  onOpenProfile={openAuthorProfile}
+                />
+              ) : null}
+              {feedError && feedPosts.length > 0 ? (
+                <View style={styles.feedErrorBanner}>
+                  <Ionicons
+                    color={theme.colors.error}
+                    name="cloud-offline-outline"
+                    size={15}
+                  />
+                  <Text style={styles.feedErrorBannerText}>{feedError}</Text>
+                </View>
+              ) : null}
+              <FlatList
+                ref={feedListRef}
+                style={styles.feedList}
+                data={feedPosts}
+                keyExtractor={(p) => p.id}
+                nestedScrollEnabled
+                renderItem={renderPost}
+                ListHeaderComponent={listHeader}
+                contentContainerStyle={[
+                  styles.feed,
+                  feedPosts.length === 0 && topPrs.length === 0
+                    ? styles.feedEmpty
+                    : null,
+                  {
+                    paddingBottom: embedded
+                      ? tabBarScrollPadding
+                      : Math.max(insets.bottom, 16) + 76,
+                  },
+                ]}
+                ListEmptyComponent={
+                  topPrs.length > 0 ? null : (
+                    <EmptyState
+                      styles={styles}
+                      icon="people-outline"
+                      text={
+                        feedError ??
+                        "Nothing here yet. Post your session, and Wins will show up automatically when members hit PRs and streaks."
+                      }
+                    />
+                  )
+                }
+                refreshControl={
+                  <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={onRefresh}
+                    tintColor={theme.colors.primary}
+                  />
+                }
+                onEndReached={() => void loadMorePosts()}
+                onEndReachedThreshold={0.6}
+                ListFooterComponent={
+                  loadingMore ? (
+                    <ActivityIndicator
+                      color={theme.colors.primary}
+                      style={styles.feedFooterSpinner}
+                    />
+                  ) : null
+                }
+                onScrollToIndexFailed={(info) => {
+                  requestAnimationFrame(() => {
+                    feedListRef.current?.scrollToOffset({
+                      offset: info.averageItemLength * info.index,
+                      animated: true,
+                    });
+                  });
+                }}
+              />
+            </>
+          )}
+        </View>
+      </View>
 
       {upgradeOpen ? (
         <UpgradeSheet
@@ -486,10 +997,45 @@ export function CommunityScreen({
         />
       ) : null}
 
+      <ComposePostSheet
+        accessToken={accessToken}
+        defaultPlaceLabel={myLocation?.label ?? null}
+        defaultPlaceLat={myLocation?.lat ?? null}
+        defaultPlaceLng={myLocation?.lng ?? null}
+        onClose={() => setComposeOpen(false)}
+        onPosted={handlePosted}
+        themeMode={themeMode}
+        visible={composeOpen}
+      />
+
+      <LocationPinSheet
+        accessToken={accessToken}
+        current={myLocation}
+        onClose={() => setLocationPinOpen(false)}
+        onSaved={(location) => {
+          setMyLocation(location);
+          setLocationPromptDismissed(true);
+        }}
+        themeMode={themeMode}
+        visible={locationPinOpen}
+      />
+
+      <PublicChallengeDetailModal
+        accessToken={accessToken}
+        challengeId={publicChallengeId}
+        onDismiss={() => setPublicChallengeId(null)}
+        onMembershipChanged={() => void refreshPublicChallenges()}
+        onOpenProfile={setProfileUserId}
+        themeMode={themeMode}
+        viewerUserId={viewerUserId}
+        visible={publicChallengeId != null}
+      />
+
       <UserProfileSheet
         accessToken={accessToken}
         hideFriendActions
         onClose={() => setProfileUserId(null)}
+        onMessagePress={openDmWith}
         themeMode={themeMode}
         userId={profileUserId}
         viewerUserId={viewerUserId}
@@ -554,19 +1100,24 @@ function winCongratsLine(post: CommunityPost): string {
 function PostCard({
   post,
   theme,
+  themeMode = "dark",
   styles,
   viewerUserId = null,
   onOpenProfile,
+  onReact,
   onStartWorkout,
   onViewWorkout,
   openingWorkout = false,
   isWinsFeed = false,
+  highlighted = false,
 }: {
   post: CommunityPost;
   theme: ReturnType<typeof getTheme>;
+  themeMode?: ThemeMode;
   styles: ReturnType<typeof createStyles>;
   viewerUserId?: string | null;
   onOpenProfile?: (author: CommunityPost["author"]) => void;
+  onReact?: (post: CommunityPost, kind: ReactionKind) => void;
   onStartWorkout?: (
     payload: CommunityWorkoutStartPayload,
   ) => void | Promise<void>;
@@ -575,6 +1126,8 @@ function PostCard({
   openingWorkout?: boolean;
   /** Wins feed: celebrate the finish and show full lift history. */
   isWinsFeed?: boolean;
+  /** Briefly tinted after a notification deep-links straight to this post. */
+  highlighted?: boolean;
 }) {
   const w = post.workout_summary;
   const workoutId = (w?.completed_workout_id || "").trim() || null;
@@ -594,6 +1147,8 @@ function PostCard({
   );
   const startLabel = workoutId ? "Do it" : "Start";
   const [starting, setStarting] = useState(false);
+  const [mediaWidth, setMediaWidth] = useState(0);
+  const [mediaIndex, setMediaIndex] = useState(0);
   const lifts = Array.isArray(w?.lifts) ? w.lifts : [];
 
   const handleStart = () => {
@@ -617,6 +1172,11 @@ function PostCard({
   };
 
   const prChip = resolvePrChip(post);
+  const placeLabel = post.place?.label?.trim() || null;
+  const mediaUrls = (post.media_urls ?? []).filter(Boolean);
+  // A member's own words always win over the generated celebration line; the
+  // blended feed carries both kinds of post, so this is per-post, not per-tab.
+  const bodyText = post.body?.trim() || null;
   const authorUserId = post.author.profile_id?.trim() || null;
   const canOpenProfile = Boolean(
     authorUserId &&
@@ -626,6 +1186,15 @@ function PostCard({
   const stats = [
     w?.volume != null
       ? { label: "Volume", value: `${w.volume.toLocaleString()} lb` }
+      : null,
+    w?.cardio_distance_mi != null
+      ? { label: "Distance", value: `${w.cardio_distance_mi} mi` }
+      : null,
+    w?.cardio_pace_label
+      ? { label: "Pace", value: w.cardio_pace_label }
+      : null,
+    w?.cardio_modality && w?.duration_min != null
+      ? { label: "Time", value: `${w.duration_min} min` }
       : null,
   ].filter(Boolean) as { label: string; value: string }[];
 
@@ -740,7 +1309,13 @@ function PostCard({
   ) : null;
 
   return (
-    <View style={[styles.card, post.pinned && styles.cardPinned]}>
+    <View
+      style={[
+        styles.card,
+        post.pinned && styles.cardPinned,
+        highlighted && styles.cardHighlighted,
+      ]}
+    >
       <View style={styles.cardHead}>
         <Pressable
           accessibilityRole={canOpenProfile ? "button" : undefined}
@@ -772,6 +1347,22 @@ function PostCard({
               <Text style={styles.metaDot}>·</Text>
               <Text style={styles.metaTime}>{timeAgo(post.created_at)}</Text>
             </View>
+            {placeLabel ? (
+              <View style={styles.placeRow}>
+                <Ionicons
+                  color={theme.colors.textMuted}
+                  name="location-outline"
+                  size={11}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={styles.placeText}
+                  translate={false}
+                >
+                  {placeLabel}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </Pressable>
       </View>
@@ -783,10 +1374,69 @@ function PostCard({
         </View>
       ) : null}
 
-      {isWinsFeed && w ? (
+      {bodyText ? (
+        <Text style={styles.body} translate={false}>
+          {bodyText}
+        </Text>
+      ) : isWinsFeed && w ? (
         <Text style={styles.winCongrats}>{winCongratsLine(post)}</Text>
-      ) : !isWinsFeed && post.body ? (
-        <Text style={styles.body}>{post.body}</Text>
+      ) : null}
+
+      {mediaUrls.length === 1 ? (
+        <Image
+          accessibilityIgnoresInvertColors
+          source={{ uri: mediaUrls[0]! }}
+          style={styles.postPhoto}
+        />
+      ) : mediaUrls.length > 1 ? (
+        <View
+          onLayout={(event) =>
+            setMediaWidth(Math.round(event.nativeEvent.layout.width))
+          }
+          style={styles.postPhotoPager}
+        >
+          {mediaWidth > 0 ? (
+            <ScrollView
+              horizontal
+              nestedScrollEnabled
+              onMomentumScrollEnd={(event) =>
+                setMediaIndex(
+                  Math.max(
+                    0,
+                    Math.min(
+                      mediaUrls.length - 1,
+                      Math.round(
+                        event.nativeEvent.contentOffset.x / mediaWidth,
+                      ),
+                    ),
+                  ),
+                )
+              }
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+            >
+              {mediaUrls.map((uri) => (
+                <Image
+                  key={uri}
+                  accessibilityIgnoresInvertColors
+                  source={{ uri }}
+                  style={[styles.postPhotoPage, { width: mediaWidth }]}
+                />
+              ))}
+            </ScrollView>
+          ) : null}
+          <View pointerEvents="none" style={styles.postPhotoDots}>
+            {mediaUrls.map((uri, i) => (
+              <View
+                key={uri}
+                style={[
+                  styles.postPhotoDot,
+                  i === mediaIndex ? styles.postPhotoDotActive : null,
+                ]}
+              />
+            ))}
+          </View>
+        </View>
       ) : null}
 
       {w ? (
@@ -816,6 +1466,16 @@ function PostCard({
             {workoutCardInner}
           </View>
         )
+      ) : null}
+
+      {onReact ? (
+        <ReactionBar
+          counts={post.reaction_counts}
+          mine={post.my_reactions}
+          onReact={(kind) => onReact(post, kind)}
+          themeMode={themeMode}
+          total={post.reaction_count}
+        />
       ) : null}
     </View>
   );
@@ -956,6 +1616,48 @@ function GettingStartedCard({
   );
 }
 
+// ─── Location prompt ─────────────────────────────────────────────────────────
+
+/**
+ * Nudge to share a gym, shown at the top of the feed until the member
+ * either sets one or dismisses it. Dismissal is persisted server-side, so this
+ * asks once rather than on every open.
+ */
+function LocationPromptCard({
+  onAdd,
+  styles,
+  theme,
+}: {
+  onAdd: () => void;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  return (
+    <View style={styles.locPromptCard}>
+      <View style={styles.locPromptIcon}>
+        <Ionicons color={theme.colors.primary} name="barbell" size={18} />
+      </View>
+      <View style={styles.locPromptCopy}>
+        <Text style={styles.locPromptTitle}>What gym do you go to?</Text>
+        <Text style={styles.locPromptBody}>
+          Add your gym so people who train there can find you. Just the name,
+          never your exact address.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAdd}
+          style={({ pressed }) => [
+            styles.locPromptCta,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          <Text style={styles.locPromptCtaText}>Add my gym</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 // ─── Empty state ─────────────────────────────────────────────────────────────
 
 function EmptyState({
@@ -1046,6 +1748,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
       backgroundColor: theme.colors.background,
     },
+    tabBody: {
+      flex: 1,
+      minHeight: 0,
+    },
+    tabPane: {
+      ...StyleSheet.absoluteFillObject,
+    },
+    tabPaneHidden: {
+      display: "none",
+    },
     // Header
     header: {
       flexDirection: "row",
@@ -1098,12 +1810,140 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.semiBold,
       fontSize: 13.5,
       textAlign: "center",
-      letterSpacing: -0.2,
+      letterSpacing: -0.3,
     },
     tabTextActive: { color: theme.colors.textPrimary },
+    // Chat tab: Room / Friends / Coaches switch
+    conversationWrap: { flex: 1, minHeight: 0 },
+    segmentRow: {
+      flexDirection: "row",
+      gap: 6,
+      paddingHorizontal: 14,
+      paddingTop: 10,
+      paddingBottom: 8,
+    },
+    segment: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 5,
+      paddingVertical: 8,
+      borderRadius: 999,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    segmentActive: { backgroundColor: theme.colors.primary },
+    segmentText: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.semiBold,
+      fontSize: 12.5,
+      letterSpacing: -0.2,
+    },
+    segmentTextActive: { color: "#FFFFFF" },
+    segmentBadge: {
+      minWidth: 17,
+      height: 17,
+      borderRadius: 9,
+      paddingHorizontal: 4,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.error,
+    },
+    segmentBadgeText: {
+      color: "#FFFFFF",
+      fontFamily: F.bold,
+      fontSize: 10,
+    },
+    // Compose FAB (Feed tab)
+    composeFab: {
+      position: "absolute",
+      right: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+      paddingHorizontal: 18,
+      paddingVertical: 13,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+      ...theme.shadows.primary,
+    },
+    composeFabText: {
+      color: "#FFFFFF",
+      fontFamily: F.bold,
+      fontSize: 14.5,
+      letterSpacing: -0.2,
+    },
+    // Location prompt
+    locPromptCard: {
+      flexDirection: "row",
+      gap: 12,
+      marginHorizontal: 16,
+      marginTop: 8,
+      marginBottom: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+      borderRadius: 16,
+      backgroundColor: theme.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+    },
+    locPromptIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.coachAccentSoft,
+    },
+    locPromptCopy: { flex: 1, minWidth: 0, gap: 4 },
+    locPromptTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 15,
+      letterSpacing: -0.2,
+    },
+    locPromptBody: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.regular,
+      fontSize: 13.5,
+      lineHeight: 19,
+    },
+    locPromptCta: {
+      alignSelf: "flex-start",
+      marginTop: 8,
+      paddingHorizontal: 16,
+      paddingVertical: 9,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+    },
+    locPromptCtaText: {
+      color: "#FFFFFF",
+      fontFamily: F.bold,
+      fontSize: 13,
+    },
     // Feed
     loading: { flex: 1, alignItems: "center", justifyContent: "center" },
     feedList: { flex: 1 },
+    feedFooterSpinner: { paddingVertical: 18 },
+    feedErrorBanner: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      marginHorizontal: 16,
+      marginTop: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.colors.errorSoft,
+      backgroundColor: theme.mode === "dark" ? "rgba(197,31,45,0.12)" : theme.colors.errorSoft,
+    },
+    feedErrorBannerText: {
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 12.5,
+      color: theme.colors.error,
+    },
     coachChatWrap: { flex: 1, minHeight: 0 },
     feed: { paddingTop: 8, flexGrow: 1 },
     feedEmpty: { flexGrow: 1, justifyContent: "center" },
@@ -1183,6 +2023,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderLeftColor: theme.colors.primary,
       paddingLeft: 14,
     },
+    // Brief tint for a notification-deep-linked post — same accent-soft
+    // token used elsewhere (getting-started icon, workout badges) so it
+    // reads as "highlighted", not "different card type".
+    cardHighlighted: {
+      backgroundColor: theme.colors.coachAccentSoft,
+    },
     cardHead: {
       flexDirection: "row",
       alignItems: "center",
@@ -1230,6 +2076,55 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.medium,
       fontSize: 12,
       flexShrink: 0,
+    },
+    placeRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 3,
+      marginTop: 2,
+      minWidth: 0,
+    },
+    placeText: {
+      color: theme.colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 11.5,
+      flexShrink: 1,
+    },
+    postPhoto: {
+      marginTop: 12,
+      width: "100%",
+      aspectRatio: 1,
+      borderRadius: 16,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    postPhotoPager: {
+      marginTop: 12,
+      width: "100%",
+      aspectRatio: 1,
+      borderRadius: 16,
+      overflow: "hidden",
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    postPhotoPage: {
+      height: "100%",
+    },
+    postPhotoDots: {
+      position: "absolute",
+      bottom: 10,
+      left: 0,
+      right: 0,
+      flexDirection: "row",
+      justifyContent: "center",
+      gap: 5,
+    },
+    postPhotoDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: "rgba(255,255,255,0.45)",
+    },
+    postPhotoDotActive: {
+      backgroundColor: "#FFFFFF",
     },
     answeredBadge: {
       flexDirection: "row",

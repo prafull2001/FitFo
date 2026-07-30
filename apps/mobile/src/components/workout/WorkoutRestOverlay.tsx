@@ -16,7 +16,6 @@ import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
 import {
-  computeRestElapsedSeconds,
   computeRestRemainingSeconds,
   resolveRestTimerNowMs,
 } from "./workoutRestTimer";
@@ -56,6 +55,8 @@ interface WorkoutRestOverlayProps {
   /** Internal ad — daily coach tip + join CTA (hidden for community members). */
   restCoachTip?: RestCoachTipPayload | null;
   onRestTipJoin?: () => void;
+  /** "Don't show this again" — collapse future rests to the inline bar. */
+  onHidePreference?: () => void;
 }
 
 export default function WorkoutRestOverlay({
@@ -75,6 +76,7 @@ export default function WorkoutRestOverlay({
   onAdjustRest,
   restCoachTip = null,
   onRestTipJoin,
+  onHidePreference,
 }: WorkoutRestOverlayProps) {
   const insets = useDeviceInsets();
   const onDoneRef = useRef(onDone);
@@ -93,18 +95,22 @@ export default function WorkoutRestOverlay({
         : undefined,
   });
   const restNowMs = sharedNowMs ?? internalNowMs;
-  const { remaining, elapsed } = useMemo(() => {
+  const { remaining, progressFraction } = useMemo(() => {
     const effectiveNow = resolveRestTimerNowMs(restNowMs, {
       isPaused: isRestTimerPaused,
       pausedAtWallMs,
     });
+    // The ring sweeps on raw milliseconds (the 250ms tick), not on whole
+    // seconds — second-quantized fill steps in visible jumps and reads as an
+    // inaccurate timer even when the countdown digits are right.
+    const totalMs = Math.max(1, targetSeconds * 1000);
+    const elapsedMs = Math.min(
+      totalMs,
+      Math.max(0, totalMs - (endAtMs - effectiveNow)),
+    );
     return {
       remaining: computeRestRemainingSeconds(endAtMs, effectiveNow),
-      elapsed: computeRestElapsedSeconds(
-        targetSeconds,
-        endAtMs,
-        effectiveNow,
-      ),
+      progressFraction: elapsedMs / totalMs,
     };
   }, [
     endAtMs,
@@ -132,7 +138,7 @@ export default function WorkoutRestOverlay({
     onDoneRef.current();
   }, [remaining]);
 
-  const pct = Math.min(1, elapsed / Math.max(1, targetSeconds));
+  const pct = Math.min(1, progressFraction);
   const dashOffset = CIRCUMFERENCE * (1 - pct);
   const isReady = remaining <= 0 || pct >= 1;
 
@@ -185,106 +191,122 @@ export default function WorkoutRestOverlay({
         </View>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        style={styles.scroll}
-      >
-        {/* Center content */}
-        <View style={styles.center}>
-          {/* SVG ring */}
-          <View style={styles.ringContainer}>
-            <Svg width={RING * 2} height={RING * 2} style={styles.ring}>
-              {/* Track */}
-              <Circle
-                cx={RING}
-                cy={RING}
-                r={R}
-                fill="none"
-                stroke={C.surfaceMuted}
-                strokeWidth={STROKE}
-              />
-              {/* Progress arc */}
-              <Circle
-                cx={RING}
-                cy={RING}
-                r={R}
-                fill="none"
-                stroke={C.primary}
-                strokeWidth={STROKE}
-                strokeLinecap="round"
-                strokeDasharray={CIRCUMFERENCE}
-                strokeDashoffset={dashOffset}
-              />
-            </Svg>
-            <View style={styles.ringCenter}>
-              <Text style={styles.remainingText}>{formatClock(remaining)}</Text>
-              <Text style={styles.restingLabel}>
-                {isRestTimerPaused ? "PAUSED" : isReady ? "READY" : "RESTING"}
-              </Text>
-            </View>
-          </View>
-
-          {/* ±15s buttons */}
-          <View style={styles.adjustRow}>
-            <Pressable onPress={() => adjustTimer(-15)} style={styles.adjustBtn}>
-              <Text style={styles.adjustBtnText}>− 15s</Text>
-            </Pressable>
-            <Pressable onPress={() => adjustTimer(15)} style={styles.adjustBtn}>
-              <Text style={styles.adjustBtnText}>+ 15s</Text>
-            </Pressable>
-          </View>
-
-          {/* Up next card */}
-          <Pressable
-            accessibilityRole={onSwitchExercise ? "button" : undefined}
-            accessibilityLabel={
-              onSwitchExercise
-                ? `Up next: ${exerciseName}. ${
-                    showRecommendedWeight
-                      ? `Recommended ${nextSetLabel}`
-                      : nextSetLabel
-                  }. Tap to swap exercise.`
-                : undefined
-            }
-            disabled={!onSwitchExercise}
-            onPress={onSwitchExercise}
-            style={({ pressed }) => [
-              styles.upNextCard,
-              onSwitchExercise ? styles.upNextCardInteractive : null,
-              pressed && onSwitchExercise ? styles.upNextCardPressed : null,
-            ]}
-          >
-            <Text style={styles.upNextLabel}>UP NEXT</Text>
-            <Text style={styles.upNextExercise}>{exerciseName}</Text>
-            {showRecommendedWeight ? (
-              <Text style={styles.upNextRecommended}>{nextSetLabel}</Text>
-            ) : (
-              <Text style={styles.upNextSet}>{nextSetLabel}</Text>
-            )}
-            {onSwitchExercise ? (
-              <View style={styles.swapRow}>
-                <Ionicons color={C.primaryBright} name="swap-horizontal" size={15} />
-                <Text style={styles.swapRowText}>Swap exercise</Text>
+      <View style={styles.body}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={styles.scroll}
+        >
+          {/* Center content */}
+          <View style={styles.center}>
+            {/* SVG ring */}
+            <View style={styles.ringContainer}>
+              <Svg width={RING * 2} height={RING * 2} style={styles.ring}>
+                {/* Track */}
+                <Circle
+                  cx={RING}
+                  cy={RING}
+                  r={R}
+                  fill="none"
+                  stroke={C.surfaceMuted}
+                  strokeWidth={STROKE}
+                />
+                {/* Progress arc */}
+                <Circle
+                  cx={RING}
+                  cy={RING}
+                  r={R}
+                  fill="none"
+                  stroke={C.primary}
+                  strokeWidth={STROKE}
+                  strokeLinecap="round"
+                  strokeDasharray={CIRCUMFERENCE}
+                  strokeDashoffset={dashOffset}
+                />
+              </Svg>
+              <View style={styles.ringCenter}>
+                <Text style={styles.remainingText}>{formatClock(remaining)}</Text>
+                <Text style={styles.restingLabel}>
+                  {isRestTimerPaused ? "PAUSED" : isReady ? "READY" : "RESTING"}
+                </Text>
               </View>
-            ) : null}
-          </Pressable>
-        </View>
+            </View>
 
-        <RestCreatorScrollFeed />
+            {/* ±15s buttons */}
+            <View style={styles.adjustRow}>
+              <Pressable onPress={() => adjustTimer(-15)} style={styles.adjustBtn}>
+                <Text style={styles.adjustBtnText}>− 15s</Text>
+              </Pressable>
+              <Pressable onPress={() => adjustTimer(15)} style={styles.adjustBtn}>
+                <Text style={styles.adjustBtnText}>+ 15s</Text>
+              </Pressable>
+            </View>
 
-        {restCoachTip ? (
-          <View style={styles.tipWrap}>
-            <RestCoachTipCard tip={restCoachTip} onJoin={onRestTipJoin} />
+            {/* Up next card */}
+            <Pressable
+              accessibilityRole={onSwitchExercise ? "button" : undefined}
+              accessibilityLabel={
+                onSwitchExercise
+                  ? `Up next: ${exerciseName}. ${
+                      showRecommendedWeight
+                        ? `Recommended ${nextSetLabel}`
+                        : nextSetLabel
+                    }. Tap to swap exercise.`
+                  : undefined
+              }
+              disabled={!onSwitchExercise}
+              onPress={onSwitchExercise}
+              style={({ pressed }) => [
+                styles.upNextCard,
+                onSwitchExercise ? styles.upNextCardInteractive : null,
+                pressed && onSwitchExercise ? styles.upNextCardPressed : null,
+              ]}
+            >
+              <Text style={styles.upNextLabel}>UP NEXT</Text>
+              <Text style={styles.upNextExercise}>{exerciseName}</Text>
+              {showRecommendedWeight ? (
+                <Text style={styles.upNextRecommended}>{nextSetLabel}</Text>
+              ) : (
+                <Text style={styles.upNextSet}>{nextSetLabel}</Text>
+              )}
+              {onSwitchExercise ? (
+                <View style={styles.swapRow}>
+                  <Ionicons color={C.primaryBright} name="swap-horizontal" size={15} />
+                  <Text style={styles.swapRowText}>Swap exercise</Text>
+                </View>
+              ) : null}
+            </Pressable>
           </View>
-        ) : null}
-      </ScrollView>
+
+          {restCoachTip ? (
+            <View style={styles.tipWrap}>
+              <RestCoachTipCard tip={restCoachTip} onJoin={onRestTipJoin} />
+            </View>
+          ) : null}
+
+          {/* Compact teaser under "Up next" — tapping it opens the full-screen
+              in-app TikTok feed (its own Modal, so paging never fights this
+              scroll and the timer keeps running behind it). */}
+          <RestCreatorScrollFeed remainingSec={remaining} />
+        </ScrollView>
+      </View>
 
       {/* Continue button */}
       <Pressable onPress={onDone} style={styles.continueBtn}>
         <Text style={styles.continueBtnText}>I'm ready to continue</Text>
       </Pressable>
+
+      {onHidePreference ? (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onHidePreference}
+          style={styles.hideLink}
+        >
+          <Text style={styles.hideLinkText}>Don't show this again</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -296,11 +318,17 @@ const styles = StyleSheet.create({
     zIndex: 90,
     paddingHorizontal: 24,
   },
+  body: {
+    flex: 1,
+    gap: 14,
+    minHeight: 0,
+  },
   scroll: {
     flex: 1,
+    minHeight: 0,
   },
   scrollContent: {
-    gap: 20,
+    gap: 16,
     paddingBottom: 12,
   },
   headerRow: {
@@ -355,6 +383,17 @@ const styles = StyleSheet.create({
     fontFamily: F.medium,
     fontSize: 12,
     color: C.textMuted,
+  },
+  hideLink: {
+    alignSelf: "center",
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  hideLinkText: {
+    fontFamily: F.medium,
+    fontSize: 12,
+    color: C.textMuted,
+    textDecorationLine: "underline",
   },
   center: {
     alignItems: "center",

@@ -64,6 +64,11 @@ interface LeaderboardScreenProps {
   onClose?: () => void;
   themeMode?: ThemeMode;
   onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
+  /**
+   * Open a DM with a member from their profile sheet. Omitted = no Message
+   * button, so this stays optional for callers that can't route to Messages.
+   */
+  onMessageMember?: (userId: string) => void;
 }
 
 const MEDAL_COLORS = ["#E8B923", "#B8BFC8", "#C4884A"] as const;
@@ -898,59 +903,9 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
             opacity: paused ? 1 : pulse,
           },
         ]}
-        translate={false}
       >
         {paused ? "Paused" : "Live"}
       </Animated.Text>
-    </View>
-  );
-}
-
-function LeaderboardToolbar({
-  mode,
-  onModeChange,
-  theme,
-}: {
-  mode: LeaderboardMode;
-  onModeChange: (mode: LeaderboardMode) => void;
-  theme: ReturnType<typeof getTheme>;
-}) {
-  const styles = createStyles(theme);
-  const modeTabs: { key: LeaderboardMode; label: string }[] = [
-    { key: "score", label: "Score" },
-    { key: "streak", label: "Streak" },
-  ];
-
-  return (
-    <View style={styles.toolbarRow}>
-      <View style={styles.modeGroup}>
-        {modeTabs.map((tab) => {
-          const active = tab.key === mode;
-          return (
-            <Pressable
-              key={tab.key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              onPress={() => onModeChange(tab.key)}
-              style={({ pressed }) => [
-                styles.modeTab,
-                active ? styles.modeTabActive : null,
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.modeTabLabel,
-                  active ? styles.modeTabLabelActive : null,
-                ]}
-              >
-                {tab.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
     </View>
   );
 }
@@ -1551,6 +1506,7 @@ export function LeaderboardScreen({
   onClose,
   themeMode = "dark",
   onHopInWorkout,
+  onMessageMember,
 }: LeaderboardScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -1560,9 +1516,9 @@ export function LeaderboardScreen({
   const screenTopInset = useScreenTopInset(8);
   const topInset = inModalSheet ? 4 : screenTopInset;
   const scope: LeaderboardScope = "global";
-  const [mode, setMode] = useState<LeaderboardMode>("streak");
-  const rankedMetric: "score" | "streak" =
-    mode === "streak" ? "streak" : "score";
+  // Global board is streak-only (FitFo Score tab removed).
+  const mode: LeaderboardMode = "streak";
+  const rankedMetric: "score" | "streak" = "streak";
 
   const { data, isLoading, error, refresh } = useLeaderboard(
     accessToken,
@@ -1935,12 +1891,6 @@ export function LeaderboardScreen({
         </View>
       </View>
 
-      <LeaderboardToolbar
-        mode={mode}
-        onModeChange={setMode}
-        theme={theme}
-      />
-
       {scope === "friends" && accessToken ? (
         <Pressable
           accessibilityLabel="Invite friends to compete"
@@ -1992,8 +1942,7 @@ export function LeaderboardScreen({
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
       >
-        {(scope === "global" ? mode === "score" || mode === "streak" : true) &&
-        rankedBoard &&
+        {rankedBoard &&
         !(scope === "global" ? error : friendsBoardError) &&
         accessToken ? (
           rankHero.interactive && currentUser ? (
@@ -2139,7 +2088,7 @@ export function LeaderboardScreen({
                 </View>
               ) : null}
               <Text style={styles.footNote}>
-                Friends rank by the selected board — Score or Streak.
+                Friends rank by current streak.
               </Text>
               <View style={styles.challengesSection}>
                 <ChallengesPanel
@@ -2256,11 +2205,7 @@ export function LeaderboardScreen({
               </View>
             ) : null}
 
-            <Text style={styles.footNote}>
-              {mode === "streak"
-                ? "Ranked by current streak."
-                : "Ranked by all-time FitFo Score — hit your weekly plan (rest days included)."}
-            </Text>
+            <Text style={styles.footNote}>Ranked by current streak.</Text>
           </>
         )}
       </ScrollView>
@@ -2466,6 +2411,14 @@ export function LeaderboardScreen({
             : undefined
         }
         onClose={() => setProfileUserId(null)}
+        onMessagePress={
+          onMessageMember
+            ? (memberId) => {
+                setProfileUserId(null);
+                onMessageMember(memberId);
+              }
+            : undefined
+        }
         themeMode={theme.mode}
         userId={profileUserId}
         viewerUserId={userId}
@@ -2654,43 +2607,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.bold,
       fontSize: 14,
       textAlign: "center",
-    },
-    toolbarRow: {
-      alignItems: "center",
-      flexDirection: "row",
-      gap: 8,
-      marginBottom: 8,
-      marginTop: 4,
-      paddingHorizontal: 20,
-    },
-    modeGroup: {
-      backgroundColor: theme.colors.surface,
-      borderRadius: 999,
-      flex: 1,
-      flexDirection: "row",
-      minWidth: 0,
-      padding: 3,
-    },
-    modeTab: {
-      alignItems: "center",
-      borderRadius: 999,
-      flex: 1,
-      justifyContent: "center",
-      minWidth: 0,
-      paddingHorizontal: 8,
-      paddingVertical: 6,
-    },
-    modeTabActive: {
-      backgroundColor: theme.colors.surfaceStrong,
-    },
-    modeTabLabel: {
-      color: theme.colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 12,
-      textAlign: "center",
-    },
-    modeTabLabelActive: {
-      color: theme.colors.textPrimary,
     },
     scroll: {
       flex: 1,

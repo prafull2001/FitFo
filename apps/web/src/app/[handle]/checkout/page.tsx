@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 
 import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
 import { EmbeddedCoachingCheckout } from "./EmbeddedCoachingCheckout";
@@ -128,11 +129,21 @@ export default async function CheckoutPage({
             Complete your purchase
           </h1>
           <p className="mt-1.5 text-[14px] leading-relaxed text-text-secondary">
-            Tell us if you already use FitFo, then pay securely. Coaching unlocks in the app.
+            {handle.toLowerCase() === "jesse"
+              ? "$0 today with a 3-day free trial — card saved now, first charge after the trial. Coaching unlocks in the app."
+              : "Tell us if you already use FitFo, then pay securely. Coaching unlocks in the app."}
           </p>
 
           <div className="mt-7">
-            <EmbeddedCoachingCheckout handle={handle} coachId={store.coach_id} />
+            <Suspense
+              fallback={
+                <div className="flex min-h-[200px] items-center justify-center text-[14px] text-text-muted">
+                  Loading checkout…
+                </div>
+              }
+            >
+              <EmbeddedCoachingCheckout handle={handle} coachId={store.coach_id} />
+            </Suspense>
           </div>
         </div>
       </section>

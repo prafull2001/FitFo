@@ -121,16 +121,24 @@ export function FoodBarcodeScanModal({
       )}
 
       <View style={s.topBar}>
-        <Pressable accessibilityLabel="Close barcode scanner" hitSlop={10} onPress={onClose} style={s.closeBtn}>
-          <Ionicons color={c.textPrimary} name="close" size={22} />
+        <Pressable accessibilityLabel="Close barcode scanner" hitSlop={10} onPress={onClose} style={s.roundBtn}>
+          <Ionicons color="#0A0A0A" name="chevron-back" size={20} />
+        </Pressable>
+        <Text style={s.topTitle}>Food Scanner</Text>
+        <Pressable accessibilityLabel="Close barcode scanner" hitSlop={10} onPress={onClose} style={s.roundBtn}>
+          <Ionicons color="#0A0A0A" name="close" size={18} />
         </Pressable>
       </View>
 
       {permission?.granted && !mountError ? (
         <View style={s.overlay} pointerEvents="none">
-          <Text style={s.eyebrow}>Scan barcode</Text>
-          <Text style={s.hint}>Line up the barcode inside the frame</Text>
-          <View style={s.frame} />
+          <View style={s.frame}>
+            <View style={[s.frameCorner, s.frameTL]} />
+            <View style={[s.frameCorner, s.frameTR]} />
+            <View style={[s.frameCorner, s.frameBL]} />
+            <View style={[s.frameCorner, s.frameBR]} />
+          </View>
+          <Text style={s.hint}>Line up the barcode</Text>
           {scannedValue ? (
             <Text style={s.foundText}>Found {scannedValue.replace(/\D/g, "") || scannedValue}</Text>
           ) : null}
@@ -165,52 +173,59 @@ const createStyles = (mode: ThemeMode) => {
     topBar: {
       position: "absolute",
       top: 54,
-      right: 18,
+      left: 16,
+      right: 16,
       zIndex: 2,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
     },
-    closeBtn: {
-      width: 42,
-      height: 42,
-      borderRadius: 21,
+    roundBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: "rgba(0,0,0,0.55)",
+      backgroundColor: "rgba(255,255,255,0.92)",
+    },
+    topTitle: {
+      fontFamily: F.semiBold,
+      fontSize: 16,
+      color: "#FFFFFF",
     },
     overlay: {
       ...StyleSheet.absoluteFillObject,
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: 28,
-      gap: 10,
-    },
-    eyebrow: {
-      fontFamily: F.bold,
-      fontSize: 12,
-      letterSpacing: 1.2,
-      textTransform: "uppercase",
-      color: c.primary,
+      gap: 16,
     },
     hint: {
       fontFamily: F.medium,
       fontSize: 15,
       color: "#fff",
       textAlign: "center",
-      marginBottom: 18,
     },
     frame: {
-      width: "88%",
-      maxWidth: 340,
-      height: 148,
-      borderRadius: 18,
-      borderWidth: 2,
-      borderColor: "rgba(255,111,34,0.9)",
-      backgroundColor: "rgba(0,0,0,0.12)",
+      width: "78%",
+      maxWidth: 300,
+      height: 180,
+      position: "relative",
     },
+    frameCorner: {
+      position: "absolute",
+      width: 28,
+      height: 28,
+      borderColor: "#FFFFFF",
+    },
+    frameTL: { top: 0, left: 0, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 6 },
+    frameTR: { top: 0, right: 0, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 6 },
+    frameBL: { bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 6 },
+    frameBR: { bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 6 },
     foundText: {
-      marginTop: 16,
       fontFamily: F.semiBold,
       fontSize: 13,
-      color: "#fff",
+      color: c.primaryBright,
     },
     permissionCard: {
       flex: 1,

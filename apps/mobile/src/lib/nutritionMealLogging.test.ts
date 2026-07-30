@@ -542,12 +542,58 @@ describe("nutrition meal logging helpers", () => {
     const updated = setMealMacro(meal, "calories", 1000);
     expect(updated.totalMacros.calories).toBe(1000);
     expect(updated.items[0].macros.calories).toBe(1000);
+    expect(updated.totalMacros.carbs).toBe(250);
+    expect(updated.totalMacros.protein).toBe(0);
+    expect(updated.totalMacros.fat).toBe(0);
   });
 
   it("nudges meal macros by delta from the review steppers", () => {
     const meal = buildQuickAddMeal({ name: "Snack", calories: 100 });
     const updated = nudgeMealMacro(meal, "calories", 10);
-    expect(updated.totalMacros.calories).toBe(110);
+    expect(updated.totalMacros.calories).toBe(112);
+    expect(updated.totalMacros.carbs).toBe(28);
+  });
+
+  it("recomputes calories when protein/carbs/fat change", () => {
+    const meal = buildQuickAddMeal({ name: "Snack" });
+    const withProtein = nudgeMealMacro(meal, "protein", 4);
+    expect(withProtein.totalMacros).toEqual({
+      calories: 16,
+      protein: 4,
+      carbs: 0,
+      fat: 0,
+    });
+
+    const withFat = nudgeMealMacro(withProtein, "fat", 2);
+    expect(withFat.totalMacros).toEqual({
+      calories: 34,
+      protein: 4,
+      carbs: 0,
+      fat: 2,
+    });
+  });
+
+  it("adjusts carbs when calories change and keeps protein/fat fixed", () => {
+    let meal = buildQuickAddMeal({ name: "Snack" });
+    meal = setMealMacro(meal, "protein", 20);
+    meal = setMealMacro(meal, "fat", 10);
+    // protein 20 + fat 10 => 80 + 90 = 170 locked; 400 cal => 230 leftover => 57.5 ≈ 58g carbs
+    const updated = setMealMacro(meal, "calories", 400);
+    expect(updated.totalMacros.protein).toBe(20);
+    expect(updated.totalMacros.fat).toBe(10);
+    expect(updated.totalMacros.carbs).toBe(58);
+    expect(updated.totalMacros.calories).toBe(atwaterCalories(20, 58, 10));
+  });
+
+  it("raises calories to the protein/fat floor when calories are set too low", () => {
+    let meal = buildQuickAddMeal({ name: "Snack" });
+    meal = setMealMacro(meal, "protein", 10);
+    meal = setMealMacro(meal, "fat", 5);
+    meal = setMealMacro(meal, "calories", 10);
+    expect(meal.totalMacros.protein).toBe(10);
+    expect(meal.totalMacros.fat).toBe(5);
+    expect(meal.totalMacros.carbs).toBe(0);
+    expect(meal.totalMacros.calories).toBe(atwaterCalories(10, 0, 5));
   });
 
   it("stress: repeated amount edits stay proportional from original baseline", () => {

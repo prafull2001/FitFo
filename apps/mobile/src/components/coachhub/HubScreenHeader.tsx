@@ -17,6 +17,8 @@ interface HubScreenHeaderProps {
     label?: string;
     onPress: () => void;
     accessibilityLabel?: string;
+    /** Orange circular chip behind the icon (e.g. add actions). */
+    accentCircle?: boolean;
   };
 }
 
@@ -71,7 +73,17 @@ export function HubScreenHeader({ themeMode, title, onBack, rightAction }: HubSc
                 {rightAction.label}
               </Text>
             ) : rightAction.icon ? (
-              <Ionicons name={rightAction.icon} size={22} color={theme.colors.primary} />
+              rightAction.accentCircle ? (
+                <View style={s.accentCircle}>
+                  <Ionicons
+                    name={rightAction.icon}
+                    size={22}
+                    color={theme.mode === "dark" ? "#080808" : theme.colors.surface}
+                  />
+                </View>
+              ) : (
+                <Ionicons name={rightAction.icon} size={22} color={theme.colors.primary} />
+              )
             ) : null}
           </Pressable>
         ) : (
@@ -106,6 +118,14 @@ function createStyles(mode: ThemeMode) {
       height: SIDE_BTN,
       alignItems: "center",
       justifyContent: "center",
+    },
+    accentCircle: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.primary,
     },
     rightLabelBtn: {
       minHeight: SIDE_BTN,

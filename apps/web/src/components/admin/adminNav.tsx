@@ -1,13 +1,16 @@
 import {
-  BarChart3,
   Bell,
   Briefcase,
   Code2,
   Filter,
+  Gauge,
   KeyRound,
   Mail,
+  Megaphone,
+  MessageSquareText,
   Network,
   Radar,
+  Trophy,
   Users,
   Dumbbell,
   type LucideIcon,
@@ -38,10 +41,10 @@ export const ADMIN_NAV_CATEGORIES: AdminNavCategory[] = [
 export const ADMIN_NAV: AdminNavItem[] = [
   {
     label: "Data",
-    href: "/admin/data",
-    icon: BarChart3,
+    href: "/admin/board",
+    icon: Gauge,
     description:
-      "PostHog, per-user data dumps, product pulse, revenue, and linked analytics.",
+      "Company metrics, coaching ops, PostHog, and per-user lookups — the full data board on one page.",
     category: "Users & insights",
   },
   {
@@ -89,10 +92,34 @@ export const ADMIN_NAV: AdminNavItem[] = [
     category: "Coaching",
   },
   {
+    label: "Challenges",
+    href: "/admin/challenges",
+    icon: Trophy,
+    description:
+      "Drop Challenge of the week, end it, and track joins + progress.",
+    category: "Operations",
+  },
+  {
     label: "Notifications",
     href: "/admin/notifications",
     icon: Bell,
     description: "Send and schedule push broadcasts.",
+    category: "Operations",
+  },
+  {
+    label: "Campaigns",
+    href: "/admin/campaigns",
+    icon: Megaphone,
+    description:
+      "SMS and email campaigns to any audience — all users, a coach's roster, one community, or hand-picked people. Also messages one person.",
+    category: "Operations",
+  },
+  {
+    label: "SMS",
+    href: "/admin/sms",
+    icon: MessageSquareText,
+    description:
+      "Telnyx 10DLC channel health: opt-outs, inbound STOP/START replies, and blast delivery.",
     category: "Operations",
   },
   {

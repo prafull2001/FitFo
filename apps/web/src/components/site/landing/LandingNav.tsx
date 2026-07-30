@@ -17,7 +17,7 @@ type NavDropdownItem = {
 
 const COACHING_ITEMS: NavDropdownItem[] = [
   { label: "For coaches", href: "/coaching" },
-  { label: "Apply to coach", href: "/coaching/apply" },
+  { label: "Apply to coach", href: "/coaching/applications" },
   { label: "Join with code", href: "/coaching/join" },
   { label: "Coach dashboard", href: "/coaching/dashboard" },
 ];

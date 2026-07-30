@@ -4,7 +4,9 @@ from pydantic import BaseModel, Field
 
 ChallengeScope = Literal["micro_friends", "macro_public"]
 ChallengeLogicMode = Literal["competitive_race", "collaborative_coop"]
-ChallengeMetricType = Literal["workout_count", "exercise_pr", "total_volume"]
+ChallengeMetricType = Literal[
+    "workout_count", "exercise_pr", "total_volume", "total_reps"
+]
 ChallengeStatus = Literal["pending", "active", "completed", "archived"]
 ParticipantInviteStatus = Literal["pending", "accepted", "declined", "removed"]
 VerificationStatus = Literal["pending_peer_vote", "approved", "rejected"]
@@ -101,6 +103,10 @@ class ChallengeCreateRequest(BaseModel):
     metric_type: ChallengeMetricType
     target_exercises: List[str] = Field(default_factory=list, max_length=20)
     target_value: Optional[float] = Field(default=None, gt=0, le=1_000_000)
+    # Optional scheduled start (ISO datetime). Omitted/past = starts now; a
+    # future value creates the challenge as `pending` with a visible start day
+    # (the engine promotes it to active once the window opens).
+    start_at: Optional[str] = None
     end_at: Optional[str] = None
     verification_required: bool = False
     consequence_text: Optional[str] = Field(default=None, max_length=280)

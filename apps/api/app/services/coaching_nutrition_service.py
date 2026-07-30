@@ -1067,6 +1067,47 @@ def delete_saved_meal(client_id: str, meal_id: str) -> bool:
     return bool(res.data)
 
 
+def update_saved_meal(
+    client_id: str, meal_id: str, entry: Mapping[str, Any]
+) -> Optional[Dict[str, Any]]:
+    """Replace name/items/totals on an existing saved meal."""
+    name = str(entry.get("name") or "Saved meal").strip()[:120] or "Saved meal"
+    items = entry.get("items") if isinstance(entry.get("items"), list) else []
+    meal_type = entry.get("meal_type")
+    if meal_type not in {"breakfast", "lunch", "dinner", "snack"}:
+        meal_type = None
+    totals = {
+        "total_calories": _as_int(entry.get("total_calories")) or 0,
+        "total_protein_g": _as_int(entry.get("total_protein_g")) or 0,
+        "total_carbs_g": _as_int(entry.get("total_carbs_g")) or 0,
+        "total_fat_g": _as_int(entry.get("total_fat_g")) or 0,
+    }
+    if not any(totals.values()) and items:
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            totals["total_calories"] += _as_int(item.get("calories")) or 0
+            totals["total_protein_g"] += _as_int(item.get("protein_g")) or 0
+            totals["total_carbs_g"] += _as_int(item.get("carbs_g")) or 0
+            totals["total_fat_g"] += _as_int(item.get("fat_g")) or 0
+    res = (
+        get_coaching_supabase()
+        .table("coaching_saved_meals")
+        .update(
+            {
+                "name": name,
+                "meal_type": meal_type,
+                "items": items[:40],
+                **totals,
+            }
+        )
+        .eq("id", meal_id)
+        .eq("client_id", client_id)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
 def touch_saved_meal(client_id: str, meal_id: str) -> Optional[Dict[str, Any]]:
     rows = (
         get_coaching_supabase()
@@ -1716,6 +1757,22 @@ def generate_and_store_client_meal_plan(
         "nutrition_skeleton": skeleton,
         "plan": review,
     }
+
+
+def generate_client_recipe(client_id: str, *, prompt: str) -> Dict[str, Any]:
+    """Generate one cookable recipe from a prompt. Does not modify the meal plan."""
+    client = _client_by_id(client_id)
+    if not client:
+        raise LookupError("client_not_found")
+    row = ensure_nutrition_draft(client_id)
+    plan = _nutrition_plan_payload_from_row(row)
+    intake_row = _latest_intake_row(client_id)
+    meal = meal_plan_ai.generate_recipe_from_prompt(
+        prompt,
+        targets=plan,
+        restrictions=_restrictions_from_intake(intake_row),
+    )
+    return {"status": "completed", "meal": meal}
 
 
 def reroll_client_meal(

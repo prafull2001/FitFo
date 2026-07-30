@@ -202,7 +202,7 @@ def detect_volume_win(
         "volume": volume,
         "delta_pct": delta_pct,
         "body": (
-            f"Volume PR on {title}: {int(round(volume)):,} lb moved — "
+            f"Volume PR on {title}: {int(round(volume)):,} lb moved, "
             f"{delta_pct}% above your previous best."
         ),
     }
@@ -450,7 +450,7 @@ def _post_community_wins(profile_id: str, completed_workout: Dict[str, Any]) -> 
     # One card per session: streak lives on the PR/volume post when both fire.
     if streak_milestone is not None and not posted_workout_win:
         if streak_milestone == 3:
-            body = "3-day streak. Showing up is the hard part — keep stacking days."
+            body = "3-day streak. Showing up is the hard part. Keep stacking days."
         else:
             body = f"{streak_milestone}-day streak locked in. Consistency is the win."
         community.create_post(

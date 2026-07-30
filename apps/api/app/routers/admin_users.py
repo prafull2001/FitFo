@@ -1814,9 +1814,17 @@ def review_moderator_application(
     return {"application": rows[0]}
 
 
+_COACH_PARTNER_APPLICATION_LEGACY_SELECT = (
+    "id, full_name, email, phone, instagram, tiktok, youtube, website_url, "
+    "niche, community_size, current_monetization, why_fitfo, community_plan, "
+    "anything_else, agree_terms, status, admin_notes, reviewed_at, reviewed_by, "
+    "user_agent, created_at"
+)
 _COACH_PARTNER_APPLICATION_SELECT = (
     "id, full_name, email, phone, instagram, tiktok, youtube, website_url, "
     "niche, community_size, current_monetization, why_fitfo, community_plan, "
+    "handle, other_handles, combined_following, interest_level, "
+    "monthly_estimate, plans_offered, unique_value, source, "
     "anything_else, agree_terms, status, admin_notes, reviewed_at, reviewed_by, "
     "user_agent, created_at"
 )
@@ -1840,16 +1848,37 @@ def list_coach_partner_applications(
         None
     ),
 ) -> dict[str, Any]:
-    """Coach/creator partner applications from the public /coaching/apply form."""
+    """Coach/creator partner applications from both the legacy /coaching/apply
+    form and the new /coaching/applications form."""
     supa = get_supabase()
-    base = supa.table("coach_partner_applications").select(
-        _COACH_PARTNER_APPLICATION_SELECT
-    )
-    if status:
-        base = base.eq("status", status)
-    rows = _safe_rows(
-        base.order("created_at", desc=True).range(offset, offset + limit - 1)
-    )
+
+    def build_query(columns: str) -> Any:
+        # Query builders are single-use, so this must be rebuilt (not reused)
+        # for the legacy-select fallback below.
+        query = supa.table("coach_partner_applications").select(columns)
+        if status:
+            query = query.eq("status", status)
+        return query.order("created_at", desc=True).range(
+            offset, offset + limit - 1
+        )
+
+    try:
+        rows = _execute_rows(build_query(_COACH_PARTNER_APPLICATION_SELECT))
+    except Exception as exc:  # noqa: BLE001
+        # The extended select references columns added by migration 224
+        # (apps/api/sql/225_coach_application_questions.sql). Migrations here
+        # are applied manually in Supabase and can lag behind the code — if
+        # that migration hasn't run yet, `_safe_rows` would silently swallow
+        # the error and show an empty queue. Surface it here instead and fall
+        # back to the legacy column set so the admin queue keeps working.
+        logger.warning(
+            "coach partner applications: extended select failed, falling "
+            "back to legacy select (has apps/api/sql/224_coach_application_"
+            "questions.sql been applied?): %s",
+            exc,
+        )
+        rows = _safe_rows(build_query(_COACH_PARTNER_APPLICATION_LEGACY_SELECT))
+
     return {
         "applications": rows,
         "total": len(rows),

@@ -46,11 +46,11 @@ def two_on_one_funnel(
     days: int = Query(default=30, ge=1, le=365),
     source: str = Query(default="jacob-and-nuno", max_length=64),
 ) -> dict[str, Any]:
-    """Live conversion funnel for the Jacob & Nuno 2:1 landing page."""
+    """Live conversion funnel for a landing source (JN or creator handle)."""
     try:
-        return posthog_admin.get_2on1_funnel_summary(days=days, source=source)
+        summary = posthog_admin.get_2on1_funnel_summary(days=days, source=source)
     except posthog_admin.PostHogAdminNotConfiguredError as exc:
-        return {
+        summary = {
             "configured": False,
             "days": days,
             "source": source,
@@ -65,3 +65,20 @@ def two_on_one_funnel(
             status_code=503,
             detail="PostHog data is temporarily unavailable. Please retry.",
         ) from exc
+
+    # Attach unpaid applicants (soft JN apply rows / creator waitlist without card).
+    try:
+        from app.services import coaching_public
+
+        dropoffs = coaching_public.list_funnel_dropoffs(source=source, days=days)
+        summary["dropoffs"] = dropoffs
+    except Exception:
+        logger.exception("Funnel dropoff list failed source=%s", source)
+        summary["dropoffs"] = {
+            "source": source,
+            "days": days,
+            "rows": [],
+            "totals": {"dropped": 0},
+            "by_stage": {},
+        }
+    return summary

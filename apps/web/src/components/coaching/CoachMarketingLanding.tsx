@@ -30,6 +30,7 @@ import {
   landingDiscountLabel,
   useLandingDiscount,
 } from "@/hooks/useLandingDiscount";
+import { trackJoinNowClicked } from "@/lib/analytics";
 import { repairMottoPromise } from "@fitfo/coach-profile";
 import {
   fillLandingTokens,
@@ -657,9 +658,16 @@ export function CoachMarketingLanding({
       : testimonials;
 
   const openModal = useCallback(() => {
+    trackJoinNowClicked({
+      handle,
+      source: handle,
+      coach_id: coachId,
+      page: "creator_storefront",
+      cta: "marketing_landing",
+    });
     setModalStep(multiTier ? "plan" : "checkout");
     setModalOpen(true);
-  }, [multiTier]);
+  }, [multiTier, handle, coachId]);
   const closeModal = useCallback(() => {
     setModalOpen(false);
     setModalStep("checkout");
