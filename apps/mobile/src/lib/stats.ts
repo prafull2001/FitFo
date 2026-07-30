@@ -483,6 +483,7 @@ export function getNextUpcomingScheduledWorkout(
           Number.isInteger(row.scheduled_time_minutes)
           ? row.scheduled_time_minutes
           : DEFAULT_SCHEDULE_TIME_MINUTES,
+        new Date(nowMs),
       );
       return { row, time, title, whenLabel };
     })

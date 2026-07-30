@@ -18,6 +18,7 @@ from app.services.program_agent_v2_candidates import (
     SplitCandidateBundle,
     client_equipment_tokens,
     exercise_equipment_available,
+    exercise_has_active_pain_trigger,
     exercise_matches_preference_token,
     is_beginner_like_client,
     preference_lists_for_context,
@@ -339,13 +340,16 @@ def summarize_role_groups(
 
 
 def _active_pain_triggers(context: ProgramAgentV2Context) -> frozenset[str]:
+    """Movement-specific triggers that can support a hard safety finding."""
     out: set[str] = set()
     for values in (context.client.limitations.pain_triggers or {}).values():
         if not isinstance(values, (list, tuple)):
             continue
         for item in values:
             token = normalize_pain_trigger_token(item)
-            if token:
+            # "other" is a catch-all requiring review, not evidence that every
+            # catalog exercise carrying the same generic tag is unsafe.
+            if token and token != "other":
                 out.add(token)
     return frozenset(out)
 
@@ -636,8 +640,7 @@ def collect_hard_validation_findings(
                     )
                     break
 
-            ex_triggers = {t.value for t in ex.pain_trigger_tags}
-            if ex_triggers & set(pain_triggers):
+            if exercise_has_active_pain_trigger(context, ex):
                 findings.append(
                     finding(
                         code=QualityFindingCode.PAIN_TRIGGER_CONFLICT,
@@ -768,8 +771,7 @@ def collect_pain_review_findings(
                 ex = get_v2_exercise(exercise.exercise_id)
             except KeyError:
                 continue
-            ex_triggers = {t.value for t in ex.pain_trigger_tags}
-            if ex_triggers & set(triggers):
+            if exercise_has_active_pain_trigger(context, ex):
                 continue
             ex_regions = {t.value for t in ex.pain_region_tags}
             overlap = ex_regions & set(regions)
@@ -1582,7 +1584,6 @@ def collect_explainability_findings(
                     )
 
             if claims_pain:
-                ex_triggers = {t.value for t in ex.pain_trigger_tags}
                 reason_mentions_region = any(r in lowered for r in pain_regions)
                 reason_mentions_trigger = any(
                     t.replace("_", " ") in lowered or t in lowered
@@ -1595,7 +1596,7 @@ def collect_explainability_findings(
                     w.startswith("pain:") or "pain_trigger" in w
                     for w in (candidate.warnings or ())
                 )
-                conflict = bool(ex_triggers & set(pain_triggers))
+                conflict = exercise_has_active_pain_trigger(context, ex)
                 # Generic word "pain" alone is never enough; need region/trigger
                 # mention or an explicit candidate pain signal/warning.
                 supported = (

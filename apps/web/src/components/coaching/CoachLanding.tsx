@@ -85,7 +85,7 @@ export function CoachLanding() {
           </p>
           <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link
-              href="/coaching/apply"
+              href="/coaching/applications"
               className="inline-flex min-h-[48px] items-center justify-center rounded-lg bg-primary px-6 text-[15px] font-bold text-black transition hover:bg-primary-bright"
             >
               Apply to bring your community
@@ -173,7 +173,7 @@ export function CoachLanding() {
 
           <div className="mt-12 flex flex-col items-center gap-3 sm:flex-row sm:justify-center sm:gap-5">
             <Link
-              href="/coaching/apply"
+              href="/coaching/applications"
               className="inline-flex min-h-[48px] items-center justify-center rounded-lg bg-primary px-6 text-[15px] font-bold text-black transition hover:bg-primary-bright"
             >
               Apply to bring your community

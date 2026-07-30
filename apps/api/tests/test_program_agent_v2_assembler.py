@@ -773,6 +773,42 @@ class ProgramAgentV2AssemblerTests(unittest.TestCase):
             )
         self.assertTrue(any("pain-trigger conflict" in i for i in ctx.exception.issues))
 
+    def test_generic_other_pain_trigger_assembles_with_slot_review_flags(self):
+        stack = _stack(
+            days=6,
+            session_minutes=60,
+            extra={
+                "current_split": "arnold",
+                "pain_flags": ["shoulder"],
+                "pain_triggers": {"shoulder": ["other"]},
+            },
+        )
+        decision = _decision_from_kind(None, stack[-1])
+
+        assembled = _assemble_from_stack(stack, decision)
+
+        self.assertTrue(assembled.proposal.requires_coach_review)
+        self.assertIn(
+            "pain: missing movement-trigger detail",
+            assembled.proposal.review_reasons,
+        )
+        self.assertTrue(
+            any(
+                reason.startswith("candidate_warning: ")
+                and "/saa_lateral_delt/" in reason
+                and "pain_region_overlap: shoulder" in reason
+                for reason in assembled.proposal.review_reasons
+            )
+        )
+        self.assertTrue(
+            any(
+                reason.startswith("candidate_warning: ")
+                and "/sab_lateral_delt/" in reason
+                and "pain_region_overlap: shoulder" in reason
+                for reason in assembled.proposal.review_reasons
+            )
+        )
+
     def test_lower_ranked_generates_assembly_warning(self):
         stack = _stack(days=1, session_minutes=60)
         decision = _decision_from_kind("lower_ranked_first_slot", stack[-1])
@@ -1135,9 +1171,10 @@ print(json.dumps(assembled_initial_week_to_dict(_assemble_from_stack(stack, deci
             if s.action == PlannerSlotAction.INCLUDE
         )
         ex = get_v2_exercise(first.selected_exercise_id)
-        if not ex.pain_trigger_tags:
-            self.skipTest("no pain trigger tags")
+        if not ex.pain_trigger_tags or not ex.pain_region_tags:
+            self.skipTest("no pain trigger/region tags")
         tag = next(iter(ex.pain_trigger_tags))
+        region = next(iter(ex.pain_region_tags)).value
         formats = [
             tag.value,
             tag.value.replace("_", " ").title(),
@@ -1151,8 +1188,8 @@ print(json.dumps(assembled_initial_week_to_dict(_assemble_from_stack(stack, deci
                 )
                 limitations = context.client.limitations.model_copy(
                     update={
-                        "pain_flags": ["shoulder"],
-                        "pain_triggers": {"shoulder": [raw]},
+                        "pain_flags": [region],
+                        "pain_triggers": {region: [raw]},
                     }
                 )
                 ctx = context.model_copy(
@@ -1368,8 +1405,8 @@ class ProgramAgentV2AssemblerFixtureTests(unittest.TestCase):
                         if s.action == PlannerSlotAction.INCLUDE
                     )
                     ex = get_v2_exercise(first.selected_exercise_id)
-                    if not ex.pain_trigger_tags:
-                        self.skipTest("no pain tags")
+                    if not ex.pain_trigger_tags or not ex.pain_region_tags:
+                        self.skipTest("no pain trigger/region tags")
                     # Force tag to overhead_pressing when exercise has it; else use first.
                     tag = next(iter(ex.pain_trigger_tags))
                     raw = expect["pain_trigger_format"]
@@ -1383,8 +1420,12 @@ class ProgramAgentV2AssemblerFixtureTests(unittest.TestCase):
                             }.get(raw, tag.value)
                     limitations = context.client.limitations.model_copy(
                         update={
-                            "pain_flags": ["shoulder"],
-                            "pain_triggers": {"shoulder": [raw]},
+                            "pain_flags": [
+                                next(iter(ex.pain_region_tags)).value
+                            ],
+                            "pain_triggers": {
+                                next(iter(ex.pain_region_tags)).value: [raw]
+                            },
                         }
                     )
                     context = context.model_copy(

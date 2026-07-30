@@ -316,6 +316,37 @@ class QualityHardValidationTests(unittest.TestCase):
         self.assertEqual(reviewed.status, QualityReviewStatus.REJECTED)
         self.assertIn(QualityFindingCode.PAIN_TRIGGER_CONFLICT.value, _codes(reviewed))
 
+    def test_generic_other_pain_trigger_is_review_not_hard_failure(self):
+        stack = _stack(
+            days=6,
+            session_minutes=60,
+            extra={
+                "current_split": "arnold",
+                "pain_flags": ["shoulder"],
+                "pain_triggers": {"shoulder": ["other"]},
+            },
+        )
+        decision = _decision_from_kind(None, stack[-1])
+        baseline_stack = _stack(
+            days=6,
+            session_minutes=60,
+            extra={"current_split": "arnold"},
+        )
+        baseline_decision = _decision_from_kind(None, baseline_stack[-1])
+
+        reviewed = _review_stack(stack, decision)
+        baseline = _review_stack(baseline_stack, baseline_decision)
+
+        self.assertEqual(
+            reviewed.quality_review.hard_failure_count,
+            baseline.quality_review.hard_failure_count,
+        )
+        self.assertNotIn(
+            QualityFindingCode.PAIN_TRIGGER_CONFLICT.value,
+            _codes(reviewed),
+        )
+        self.assertTrue(reviewed.final_requires_coach_review)
+
     def test_explicit_avoid_by_id_rejects(self):
         stack = _stack(days=1, session_minutes=60)
         decision = _decision_from_kind(None, stack[-1])

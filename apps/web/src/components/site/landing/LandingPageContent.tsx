@@ -13,7 +13,7 @@ const CREATORS = [
     handle: "@jacoboestreichercoaching",
     followers: "1.7M",
     src: "/assets/team/jacob.jpg",
-    href: "/jacob",
+    href: "/jacoboestreichercoaching",
   },
   {
     name: "Jesse",
@@ -27,7 +27,7 @@ const CREATORS = [
     handle: "@nunoliftz",
     followers: "500K",
     src: "/assets/team/nuno.png",
-    href: "/nuno",
+    href: "/nunoliftz",
   },
   {
     name: "Gabe",

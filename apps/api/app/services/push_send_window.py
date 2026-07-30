@@ -13,6 +13,10 @@ SEND_WINDOW_END_HOUR = 20
 MISSED_DAY_SMS_START_HOUR = 17
 MISSED_DAY_SMS_END_HOUR = 21
 
+# Evening window for the "your streak is at risk" loss-aversion push.
+STREAK_RISK_START_HOUR = 18   # 18:00–20:59 local
+STREAK_RISK_END_HOUR = 21
+
 _FALLBACK_TZ = ZoneInfo("UTC")
 
 
@@ -42,3 +46,9 @@ def is_local_missed_day_sms_window(*, moment: datetime, timezone_name: str | Non
     """True during the evening local window used for missed-workout texts."""
     hour = local_hour(moment=moment, timezone_name=timezone_name)
     return MISSED_DAY_SMS_START_HOUR <= hour < MISSED_DAY_SMS_END_HOUR
+
+
+def is_local_streak_risk_window(*, moment: datetime, timezone_name: str | None) -> bool:
+    """True during the evening local window used for the streak-at-risk push."""
+    hour = local_hour(moment=moment, timezone_name=timezone_name)
+    return STREAK_RISK_START_HOUR <= hour < STREAK_RISK_END_HOUR

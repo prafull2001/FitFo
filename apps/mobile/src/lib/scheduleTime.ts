@@ -65,8 +65,9 @@ export function formatScheduleTimeMinutes(minutes: number): string {
 export function formatScheduleDateAndTime(
   scheduledFor: string,
   scheduledTimeMinutes: number,
+  now?: Date,
 ): string {
-  const dateLabel = formatScheduleDateLabel(scheduledFor);
+  const dateLabel = formatScheduleDateLabel(scheduledFor, now);
   const timeLabel = formatScheduleTimeMinutes(scheduledTimeMinutes);
   return `${dateLabel} at ${timeLabel}`;
 }
@@ -91,7 +92,7 @@ export function normalizeScheduleTimeMinutes(
   return fallback;
 }
 
-export function formatScheduleDateLabel(scheduledFor: string): string {
+export function formatScheduleDateLabel(scheduledFor: string, now?: Date): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(scheduledFor.trim());
   if (!match) {
     return scheduledFor;
@@ -106,7 +107,7 @@ export function formatScheduleDateLabel(scheduledFor: string): string {
     0,
     0,
   );
-  const today = new Date();
+  const today = now ? new Date(now) : new Date();
   today.setHours(0, 0, 0, 0);
   const diffDays = Math.round(
     (reference.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),

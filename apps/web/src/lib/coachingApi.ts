@@ -2705,6 +2705,27 @@ export function checkHandleAvailability(handle: string): Promise<HandleAvailabil
   );
 }
 
+/** Claim a username during the public coach application flow. */
+export async function applicantCoachSignup(
+  handle: string,
+): Promise<{ coach: CoachProfile; handle: string }> {
+  const res = await fetch("/api/coaching/applicant-signup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ handle }),
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    token?: string;
+    coach?: CoachProfile;
+    detail?: string;
+  };
+  if (!res.ok || !json.token || !json.coach) {
+    throw new CoachingApiError(res.status, json.detail || "signup_failed");
+  }
+  await persistCoachSession(json.token);
+  return { coach: json.coach, handle: json.coach.handle ?? handle };
+}
+
 /** Claim a username, create the coach shell, and store the session token so the
  * onboarding wizard's authed saves work immediately.
  *
@@ -4455,6 +4476,8 @@ export interface ProgramExercise {
   sets?: string;
   reps?: string;
   notes?: string;
+  /** Coach-only warning attached to a generated exercise; never sent to clients. */
+  coach_review_warning?: string;
   /** Links to a row in the shared app exercise catalog (`/exercises`). */
   exercise_id?: string;
   /** Cached demo poster URL so clients can show a thumbnail without re-resolving. */

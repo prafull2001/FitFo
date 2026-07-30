@@ -28,6 +28,9 @@ _PENDING_MIGRATIONS: tuple[tuple[str, str], ...] = (
         "205_community_program_change_requests.sql",
     ),
     ("daily_checkins", "208_general_daily_checkins.sql"),
+    ("community_post_comments", "210_viral_social_feed.sql"),
+    ("profile_streak_freezes", "211_streak_freeze.sql"),
+    ("user_daily_activity", "212_community_growth_metrics.sql"),
 )
 
 

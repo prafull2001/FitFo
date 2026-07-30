@@ -188,5 +188,89 @@ class RevenueCatMetricsTests(unittest.TestCase):
         self.assertEqual(out["arr_cents"], metrics.FITFO_SUBSCRIPTION_MRR_CENTS * 12)
 
 
+class RevenueCatActiveUserMetricsTests(unittest.TestCase):
+    def test_parses_customers_active_day_week_month(self) -> None:
+        day_chart = {
+            "object": "chart_data",
+            "periods": [
+                {"display_name": "2026-07-28", "incomplete": False},
+                {"display_name": "2026-07-29", "incomplete": False},
+            ],
+            "values": [[1200], [1350]],
+        }
+        week_chart = {
+            "object": "chart_data",
+            "periods": [
+                {"display_name": "Jul 14", "incomplete": False},
+                {"display_name": "Jul 21", "incomplete": False},
+            ],
+            "values": [[4100], [4300]],
+        }
+        month_chart = {
+            "object": "chart_data",
+            "periods": [
+                {"display_name": "Jun 2026", "incomplete": False},
+                {"display_name": "Jul 2026", "incomplete": False},
+            ],
+            "values": [[9800], [10200]],
+        }
+
+        class FakeResponse:
+            def __init__(self, payload):
+                self._payload = payload
+
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self):
+                return self._payload
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def get(self, url, **kwargs):
+                params = kwargs.get("params") or {}
+                resolution = params.get("resolution")
+                if url.endswith("/charts/customers_active"):
+                    if resolution == "day":
+                        return FakeResponse(day_chart)
+                    if resolution == "week":
+                        return FakeResponse(week_chart)
+                    if resolution == "month":
+                        return FakeResponse(month_chart)
+                raise AssertionError(f"unexpected url {url} params={params}")
+
+        with (
+            patch.dict(
+                "os.environ",
+                {
+                    "REVENUECAT_V2_SECRET_API_KEY": "sk_test_v2",
+                    "REVENUECAT_PROJECT_ID": "proj_test123",
+                },
+                clear=True,
+            ),
+            patch("app.services.admin_revenuecat_metrics.httpx.Client", FakeClient),
+        ):
+            out = metrics.get_revenuecat_active_user_metrics(days=30)
+
+        self.assertTrue(out["available"])
+        self.assertEqual(out["dau"], 1350)
+        self.assertEqual(out["prior_dau"], 1200)
+        self.assertEqual(out["wau"], 4300)
+        self.assertEqual(out["prior_wau"], 4100)
+        self.assertEqual(out["mau"], 10200)
+        self.assertEqual(out["prior_mau"], 9800)
+        self.assertEqual(out["dau_mau_ratio"], round(1350 / 10200, 3))
+        self.assertEqual(out["source"], "revenuecat_charts_v2")
+        self.assertEqual(len(out["dau_series"]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

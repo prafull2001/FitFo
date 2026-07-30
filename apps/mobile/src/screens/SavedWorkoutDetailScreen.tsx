@@ -2264,7 +2264,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 122, 69, 0.18)"
-          : theme.colors.primarySoft,
+          : theme.colors.primarySoftText,
       borderColor: theme.colors.primary,
     },
     exerciseSupersetButtonText: {

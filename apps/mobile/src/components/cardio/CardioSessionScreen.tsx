@@ -1,8 +1,9 @@
 /**
  * Full cardio session engine — replaces the bare stopwatch cardio timers.
  *
- * Two ways in, picked on the setup screen (track live is the default — outdoor
- * runs and rides get GPS distance, pace, and route):
+ * Two ways in, picked on the setup screen (quick log is the default — most
+ * members are on gym machines and just want the session recorded in seconds;
+ * live GPS tracking is one tap away for outdoor runs and rides):
  *
  *   quick log — pick the activity, minutes (presets or custom), intensity /
  *               machine level, optional details (distance, calories, avg HR,
@@ -16,7 +17,8 @@
  *               covers Apple Watch and WHOOP HR) before saving.
  *
  * Used by both the general Log Cardio flow (LogCardioModal) and the coaching
- * prescribed-cardio timer (CardioTimerScreen).
+ * prescribed-cardio timer (CardioTimerScreen, which stays live-first for
+ * coach-prescribed outdoor work).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -62,6 +64,7 @@ import {
   type CardioIntensity,
   type DistanceUnit,
 } from "../../lib/cardio/cardioMetrics";
+import type { RecentCardioSession } from "../../lib/cardio/cardioCompletedWorkout";
 import { F } from "../../lib/fonts";
 import { monotonicNowMs } from "../../lib/monotonicClock";
 import { openAppPermissionSettings } from "../../lib/openAppPermissionSettings";
@@ -69,6 +72,8 @@ import { getTheme, type ThemeMode } from "../../theme";
 
 export interface CardioSessionResult {
   modality: string;
+  /** Athlete-editable session title, e.g. "Morning Row" (Strava-style). */
+  title?: string;
   durationMin: number;
   activeSeconds: number;
   distance?: number;
@@ -100,7 +105,7 @@ interface Props {
   prescribed?: PrescribedCardioConfig | null;
   isSaving?: boolean;
   saveLabel?: string;
-  /** Which setup mode to open on. Defaults to live GPS tracking. */
+  /** Which setup mode to open on. Defaults to the gym-friendly quick log. */
   defaultMode?: SessionMode;
   /**
    * Gym-cardio experience: hide GPS/live tracking, lead with a machine picker
@@ -109,6 +114,8 @@ interface Props {
    * their cardio on gym equipment.
    */
   gymFirst?: boolean;
+  /** Recent sessions for one-tap repeat on the quick-log setup screen. */
+  recentSessions?: RecentCardioSession[];
   onCancel: () => void;
   onFinish: (result: CardioSessionResult) => void;
 }
@@ -125,6 +132,22 @@ const QUICK_MINUTE_PRESETS = [15, 30, 45, 60];
  * as the modality; `normalizeModalityKey` maps them onto the underlying MET
  * profile (e.g. Treadmill → run, Stair climber → stair_climber) for calories.
  */
+/** Strava-style auto title: time of day + sport ("Morning Row"). */
+export function defaultCardioTitle(startMs: number | null, sportLabel: string): string {
+  const hour = new Date(startMs ?? Date.now()).getHours();
+  const daypart =
+    hour >= 5 && hour < 11
+      ? "Morning"
+      : hour >= 11 && hour < 14
+        ? "Lunch"
+        : hour >= 14 && hour < 17
+          ? "Afternoon"
+          : hour >= 17 && hour < 21
+            ? "Evening"
+            : "Night";
+  return `${daypart} ${sportLabel}`;
+}
+
 const GYM_MACHINES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: "Treadmill", icon: "speedometer-outline" },
   { label: "Incline walk", icon: "walk-outline" },
@@ -141,8 +164,9 @@ export function CardioSessionScreen({
   prescribed = null,
   isSaving = false,
   saveLabel = "Save session",
-  defaultMode = "live",
+  defaultMode = "quick",
   gymFirst = false,
+  recentSessions = [],
   onCancel,
   onFinish,
 }: Props) {
@@ -201,6 +225,7 @@ export function CardioSessionScreen({
   const [strokeRateStr, setStrokeRateStr] = useState("");
   const [intensity, setIntensity] = useState<CardioIntensity>("moderate");
   const [notes, setNotes] = useState("");
+  const [sessionTitle, setSessionTitle] = useState("");
   const hrSourceRef = useRef<string | null>(null);
 
   const activeSeconds = useCallback(() => {
@@ -257,7 +282,8 @@ export function CardioSessionScreen({
   );
 
   const modalityLocked = Boolean(prescribed) && !prescribed?.allowModalityChange;
-  const wantsGps = (profile.gps || (profile.gpsOptional && gpsEnabled)) && !gpsDeclined;
+  const wantsGps =
+    (profile.gps || profile.gpsOptional) && gpsEnabled && !gpsDeclined;
 
   const beginLive = useCallback(() => {
     accumulatedMsRef.current = 0;
@@ -374,6 +400,11 @@ export function CardioSessionScreen({
       ),
     );
     if (profile.strokeRate) setStrokeRateStr(String(strokeTarget));
+    setSessionTitle((prev) =>
+      prev.trim()
+        ? prev
+        : defaultCardioTitle(sessionStartWallRef.current, profile.label),
+    );
     setPhase("summary");
 
     // Prefill avg HR from Apple Health — covers Apple Watch and WHOOP, both of
@@ -561,6 +592,7 @@ export function CardioSessionScreen({
 
     onFinish({
       modality: modalityText.trim(),
+      title: sessionTitle.trim() || undefined,
       durationMin: Math.max(1, Math.round(sec / 60)),
       activeSeconds: sec,
       distance: distance != null && distance > 0 ? Math.min(distance, 500) : undefined,
@@ -589,6 +621,7 @@ export function CardioSessionScreen({
     modalityText,
     notes,
     onFinish,
+    sessionTitle,
     strokeRateStr,
     unit,
   ]);
@@ -697,6 +730,7 @@ export function CardioSessionScreen({
                 onPress={() => {
                   setModalityText(item.id);
                   setGpsEnabled(item.gps);
+                  setGpsDeclined(false);
                 }}
                 style={[s.chip, on ? s.chipOn : null]}
               >
@@ -839,10 +873,56 @@ export function CardioSessionScreen({
     );
   }
 
+  function applyRecentSession(recent: RecentCardioSession) {
+    setModalityText(recent.modality);
+    if (QUICK_MINUTE_PRESETS.includes(recent.minutes)) {
+      setQuickMinutes(recent.minutes);
+      setQuickCustomStr("");
+    } else {
+      setQuickMinutes(null);
+      setQuickCustomStr(String(recent.minutes));
+    }
+  }
+
   function renderQuickSetup() {
     const customActive = quickMinutes == null;
     return (
       <>
+        {recentSessions.length && !prescribed ? (
+          <View style={s.recentStrip}>
+            <View style={s.healthStripHeader}>
+              <Ionicons name="repeat-outline" size={18} color={c.primary} />
+              <Text style={s.healthStripTitle}>Repeat a recent session</Text>
+            </View>
+            <View style={s.recentChipRow}>
+              {recentSessions.map((recent) => {
+                const on =
+                  modalityText === recent.modality &&
+                  (quickMinutes === recent.minutes ||
+                    (quickMinutes == null &&
+                      parseIntSafe(quickCustomStr) === recent.minutes));
+                return (
+                  <Pressable
+                    key={recent.label}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Repeat ${recent.label}`}
+                    onPress={() => applyRecentSession(recent)}
+                    style={[s.recentChip, on ? s.chipOn : null]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[s.chipText, on ? s.chipTextOn : null]}
+                      translate={false}
+                    >
+                      {recent.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+
         {healthWorkouts.length ? (
           <View style={s.healthStrip}>
             <View style={s.healthStripHeader}>
@@ -959,32 +1039,78 @@ export function CardioSessionScreen({
   }
 
   function renderLiveSetup() {
+    const gpsOn = wantsGps;
     return (
       <>
-        {profile.gps || profile.gpsOptional ? (
-          <Pressable
-            style={s.gpsToggleRow}
-            onPress={() => {
-              setGpsDeclined(false);
-              setGpsEnabled((v) => !v);
-            }}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={s.gpsToggleTitle}>Track route with GPS</Text>
-              <Text style={s.gpsToggleSub}>
-                Live distance, pace, splits, and a route map of your session.
-              </Text>
-            </View>
-            <Ionicons
-              name={gpsEnabled && !gpsDeclined ? "checkmark-circle" : "ellipse-outline"}
-              size={26}
-              color={gpsEnabled && !gpsDeclined ? c.primary : c.textMuted}
-            />
-          </Pressable>
-        ) : null}
+        {/* Strava-style record stage: the zeroed stat block you're about to
+            fill, so starting feels like stepping onto the start line. */}
+        <View style={s.recordStage}>
+          <View style={s.recordStatBlock}>
+            <Text style={s.recordStatLabel}>TIME</Text>
+            <Text style={s.recordStatHero} translate={false}>
+              00:00
+            </Text>
+          </View>
+          {gpsOn ? (
+            <>
+              <View style={s.recordDivider} />
+              <View style={s.recordStatPair}>
+                <View style={s.recordStatHalf}>
+                  <Text style={s.recordStatLabel} translate={false}>
+                    DISTANCE ({unit})
+                  </Text>
+                  <Text style={s.recordStatBig} translate={false}>
+                    0.00
+                  </Text>
+                </View>
+                <View style={s.recordPairDivider} />
+                <View style={s.recordStatHalf}>
+                  <Text style={s.recordStatLabel} translate={false}>
+                    {profile.speedBased
+                      ? `AVG SPEED (${speedUnitLabel(unit)})`
+                      : `AVG PACE (${paceUnitLabel(unit)})`}
+                  </Text>
+                  <Text style={s.recordStatBig} translate={false}>
+                    --
+                  </Text>
+                </View>
+              </View>
+            </>
+          ) : null}
+        </View>
 
-        <View style={s.unitRow}>
-          <Text style={s.label}>Units</Text>
+        <View style={s.recordOptionsRow}>
+          {profile.gps || profile.gpsOptional ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                gpsOn ? "GPS on — tap to track time only" : "GPS off — tap to track your route"
+              }
+              onPress={() => {
+                setGpsDeclined(false);
+                setGpsEnabled((v) => !v);
+              }}
+              style={[s.recordOptionPill, gpsOn ? s.recordOptionPillOn : null]}
+            >
+              <Ionicons
+                name={gpsOn ? "navigate" : "navigate-outline"}
+                size={14}
+                color={gpsOn ? c.primary : c.textMuted}
+              />
+              <Text
+                style={[s.recordOptionText, gpsOn ? s.recordOptionTextOn : null]}
+                translate={false}
+              >
+                {gpsOn ? "GPS" : "GPS off"}
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={s.recordOptionPill}>
+              <Ionicons name="stopwatch-outline" size={14} color={c.textMuted} />
+              <Text style={s.recordOptionText}>Timer</Text>
+            </View>
+          )}
+
           <View style={s.unitToggle}>
             {(["mi", "km"] as DistanceUnit[]).map((u) => {
               const on = unit === u;
@@ -1127,15 +1253,25 @@ export function CardioSessionScreen({
             <>
               <Text style={s.footerHint}>
                 {wantsGps
-                  ? "Starts your timer and tracks live distance, pace, and route with GPS."
+                  ? "Live distance, pace, splits, and your route — like a race day."
                   : "Starts your timer — you can add distance and details when you finish."}
               </Text>
-              <Pressable style={s.primaryFull} onPress={() => void startSession()}>
-                <Ionicons name="play" size={20} color={inkOnPrimary} />
-                <Text style={s.primaryText} translate={false}>
-                  Start {profile.label}
-                </Text>
-              </Pressable>
+              <View style={s.recordControlRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Start ${profile.label}`}
+                  onPress={() => void startSession()}
+                  style={({ pressed }) => [
+                    s.recordCircle,
+                    s.recordCirclePrimary,
+                    pressed ? s.recordCirclePressed : null,
+                  ]}
+                >
+                  <Text style={s.recordCircleLabel} translate={false}>
+                    START
+                  </Text>
+                </Pressable>
+              </View>
             </>
           )}
         </View>
@@ -1157,52 +1293,110 @@ export function CardioSessionScreen({
           contentContainerStyle={s.liveContent}
           showsVerticalScrollIndicator={false}
         >
-          <Text style={s.liveModality}>{profile.label}</Text>
-          <Text style={s.clock} translate={false}>
-            {formatDuration(sec)}
-          </Text>
-          {goalMin > 0 ? (
-            <Text style={s.goal} translate={false}>
-              Goal {formatDuration(goalMin * 60)}
-            </Text>
-          ) : null}
+          <View style={s.liveTopRow}>
+            <Text style={s.liveModality}>{profile.label}</Text>
+            {goalMin > 0 ? (
+              <Text style={s.goal} translate={false}>
+                Goal {formatDuration(goalMin * 60)}
+              </Text>
+            ) : null}
+            {!running ? <Text style={s.pausedBadge}>PAUSED</Text> : null}
+          </View>
 
-          <View style={s.statGrid}>
+          {/* Strava-style stat stack: hairline-separated rows of huge numerals. */}
+          <View style={s.recordStage}>
+            <View style={s.recordStatBlock}>
+              <Text style={s.recordStatLabel}>TIME</Text>
+              <Text style={s.recordStatHero} translate={false}>
+                {formatDuration(sec)}
+              </Text>
+            </View>
+
             {gpsLive ? (
               <>
-                <StatTile
-                  s={s}
-                  value={formatDistance(distanceMeters, unit)}
-                  label={`Distance (${unit})`}
-                />
-                {profile.speedBased ? (
-                  <StatTile
-                    s={s}
-                    value={formatSpeed(tracker?.currentSpeedMps ?? null, unit)}
-                    label={`Speed (${speedUnitLabel(unit)})`}
-                  />
-                ) : (
-                  <StatTile
-                    s={s}
-                    value={formatPace(currentPace)}
-                    label={`Pace (${paceUnitLabel(unit)})`}
-                  />
-                )}
-                <StatTile
-                  s={s}
-                  value={formatPace(avgPace)}
-                  label={`Avg pace (${paceUnitLabel(unit)})`}
-                />
-                <StatTile s={s} value={String(liveCalories)} label="Calories" />
+                <View style={s.recordDivider} />
+                <View style={s.recordStatBlock}>
+                  <Text style={s.recordStatLabel} translate={false}>
+                    DISTANCE ({unit})
+                  </Text>
+                  <Text style={s.recordStatHero} translate={false}>
+                    {formatDistance(distanceMeters, unit)}
+                  </Text>
+                </View>
+                <View style={s.recordDivider} />
+                <View style={s.recordStatPair}>
+                  <View style={s.recordStatHalf}>
+                    <Text style={s.recordStatLabel} translate={false}>
+                      {profile.speedBased
+                        ? `SPEED (${speedUnitLabel(unit)})`
+                        : `PACE (${paceUnitLabel(unit)})`}
+                    </Text>
+                    <Text style={s.recordStatBig} translate={false}>
+                      {profile.speedBased
+                        ? formatSpeed(tracker?.currentSpeedMps ?? null, unit)
+                        : formatPace(currentPace)}
+                    </Text>
+                  </View>
+                  <View style={s.recordPairDivider} />
+                  <View style={s.recordStatHalf}>
+                    <Text style={s.recordStatLabel} translate={false}>
+                      {profile.speedBased
+                        ? `AVG (${speedUnitLabel(unit)})`
+                        : `AVG PACE (${paceUnitLabel(unit)})`}
+                    </Text>
+                    <Text style={s.recordStatBig} translate={false}>
+                      {profile.speedBased
+                        ? formatSpeed(
+                            sec > 0 ? distanceMeters / sec : null,
+                            unit,
+                          )
+                        : formatPace(avgPace)}
+                    </Text>
+                  </View>
+                </View>
+                <View style={s.recordDivider} />
+                <View style={s.recordStatPair}>
+                  <View style={s.recordStatHalf}>
+                    <Text style={s.recordStatLabel}>CALORIES</Text>
+                    <Text style={s.recordStatBig} translate={false}>
+                      {String(liveCalories)}
+                    </Text>
+                  </View>
+                  {tracker && tracker.elevationGainM > 1 ? (
+                    <>
+                      <View style={s.recordPairDivider} />
+                      <View style={s.recordStatHalf}>
+                        <Text style={s.recordStatLabel}>ELEV GAIN (FT)</Text>
+                        <Text style={s.recordStatBig} translate={false}>
+                          {String(Math.round(tracker.elevationGainM * 3.28084))}
+                        </Text>
+                      </View>
+                    </>
+                  ) : null}
+                </View>
               </>
             ) : (
               <>
-                <StatTile s={s} value={String(liveCalories)} label="Calories" />
-                <StatTile
-                  s={s}
-                  value={intensity === "easy" ? "Easy" : intensity === "hard" ? "Hard" : "Moderate"}
-                  label="Intensity"
-                />
+                <View style={s.recordDivider} />
+                <View style={s.recordStatPair}>
+                  <View style={s.recordStatHalf}>
+                    <Text style={s.recordStatLabel}>CALORIES</Text>
+                    <Text style={s.recordStatBig} translate={false}>
+                      {String(liveCalories)}
+                    </Text>
+                  </View>
+                  <View style={s.recordPairDivider} />
+                  <View style={s.recordStatHalf}>
+                    <Text style={s.recordStatLabel}>INTENSITY</Text>
+                    <Text style={s.recordStatBig}>
+                      {intensity === "easy"
+                        ? "Easy"
+                        : intensity === "hard"
+                          ? "Hard"
+                          : "Moderate"}
+                    </Text>
+                  </View>
+                </View>
               </>
             )}
           </View>
@@ -1271,23 +1465,59 @@ export function CardioSessionScreen({
           ) : null}
         </ScrollView>
 
-        <View style={s.footerRow}>
-          <Pressable
-            style={[s.secondary, running ? null : s.secondaryOn]}
-            onPress={pauseResume}
-            disabled={isSaving}
-          >
-            <Ionicons
-              name={running ? "pause" : "play"}
-              size={18}
-              color={c.textPrimary}
-            />
-            <Text style={s.secondaryText}>{running ? "Pause" : "Resume"}</Text>
-          </Pressable>
-          <Pressable style={s.primary} onPress={confirmFinish} disabled={isSaving}>
-            <Ionicons name="stop" size={18} color={inkOnPrimary} />
-            <Text style={s.primaryText}>Finish</Text>
-          </Pressable>
+        {/* Strava control cluster: one pause circle while moving; paused splits
+            into Resume + Finish so a stray tap can't end the workout. */}
+        <View style={s.recordControlRow}>
+          {running ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Pause workout"
+              onPress={pauseResume}
+              disabled={isSaving}
+              style={({ pressed }) => [
+                s.recordCircle,
+                s.recordCirclePrimary,
+                pressed ? s.recordCirclePressed : null,
+              ]}
+            >
+              <Ionicons name="pause" size={34} color={inkOnPrimary} />
+            </Pressable>
+          ) : (
+            <>
+              <View style={s.recordControlCol}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Resume workout"
+                  onPress={pauseResume}
+                  disabled={isSaving}
+                  style={({ pressed }) => [
+                    s.recordCircle,
+                    s.recordCirclePrimary,
+                    pressed ? s.recordCirclePressed : null,
+                  ]}
+                >
+                  <Ionicons name="play" size={32} color={inkOnPrimary} />
+                </Pressable>
+                <Text style={s.recordCircleCaption}>Resume</Text>
+              </View>
+              <View style={s.recordControlCol}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Finish workout"
+                  onPress={confirmFinish}
+                  disabled={isSaving}
+                  style={({ pressed }) => [
+                    s.recordCircle,
+                    s.recordCircleDark,
+                    pressed ? s.recordCirclePressed : null,
+                  ]}
+                >
+                  <Ionicons name="stop" size={30} color={c.textPrimary} />
+                </Pressable>
+                <Text style={s.recordCircleCaption}>Finish</Text>
+              </View>
+            </>
+          )}
         </View>
       </>
     );
@@ -1303,17 +1533,49 @@ export function CardioSessionScreen({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={s.summaryHero}>
-            <Text style={s.summaryModality}>{profile.label}</Text>
-            <Text style={s.summaryTime} translate={false}>
-              {formatDuration(sec)}
-            </Text>
-            {usedGps && snap ? (
-              <Text style={s.summarySub} translate={false}>
-                {formatDistance(snap.distanceMeters, unit)} {unit} ·{" "}
-                {formatPace(averagePaceSecPerUnit(snap.distanceMeters, sec, unit))}
-                {paceUnitLabel(unit)}
+          {/* Strava-style save: name it first, then the numbers. */}
+          <TextInput
+            value={sessionTitle}
+            onChangeText={setSessionTitle}
+            placeholder={defaultCardioTitle(sessionStartWallRef.current, profile.label)}
+            placeholderTextColor={c.textMuted}
+            style={s.titleInput}
+            maxLength={80}
+          />
+          <Text style={s.summaryModality}>{profile.label}</Text>
+
+          <View style={s.summaryStatStrip}>
+            <View style={s.summaryStatCell}>
+              <Text style={s.recordStatLabel}>TIME</Text>
+              <Text style={s.summaryStatValue} translate={false}>
+                {formatDuration(sec)}
               </Text>
+            </View>
+            {usedGps && snap ? (
+              <>
+                <View style={s.recordPairDivider} />
+                <View style={s.summaryStatCell}>
+                  <Text style={s.recordStatLabel} translate={false}>
+                    DISTANCE ({unit})
+                  </Text>
+                  <Text style={s.summaryStatValue} translate={false}>
+                    {formatDistance(snap.distanceMeters, unit)}
+                  </Text>
+                </View>
+                <View style={s.recordPairDivider} />
+                <View style={s.summaryStatCell}>
+                  <Text style={s.recordStatLabel} translate={false}>
+                    {profile.speedBased
+                      ? `AVG (${speedUnitLabel(unit)})`
+                      : `AVG PACE (${paceUnitLabel(unit)})`}
+                  </Text>
+                  <Text style={s.summaryStatValue} translate={false}>
+                    {profile.speedBased
+                      ? formatSpeed(sec > 0 ? snap.distanceMeters / sec : null, unit)
+                      : formatPace(averagePaceSecPerUnit(snap.distanceMeters, sec, unit))}
+                  </Text>
+                </View>
+              </>
             ) : null}
           </View>
 
@@ -1343,7 +1605,9 @@ export function CardioSessionScreen({
             ) : (
               <>
                 <Ionicons name="checkmark" size={20} color={inkOnPrimary} />
-                <Text style={s.primaryText}>{saveLabel}</Text>
+                <Text style={s.primaryText}>
+                  {saveLabel === "Save session" ? "Save activity" : saveLabel}
+                </Text>
               </>
             )}
           </Pressable>
@@ -1351,25 +1615,6 @@ export function CardioSessionScreen({
       </>
     );
   }
-}
-
-function StatTile({
-  s,
-  value,
-  label,
-}: {
-  s: ReturnType<typeof createStyles>;
-  value: string;
-  label: string;
-}) {
-  return (
-    <View style={s.statTile}>
-      <Text style={s.statValue} translate={false}>
-        {value}
-      </Text>
-      <Text style={s.statLabel}>{label}</Text>
-    </View>
-  );
 }
 
 /** Minimal Strava-style route sketch (no map tiles — just the path). */
@@ -1572,6 +1817,198 @@ function createStyles(theme: ReturnType<typeof getTheme>, isDark: boolean) {
       gap: 8,
     },
     healthStripHeader: { flexDirection: "row", alignItems: "center", gap: 6 },
+    recentStrip: {
+      borderRadius: 16,
+      backgroundColor: c.surfaceMuted,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      padding: 12,
+      gap: 10,
+    },
+    recentChipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    recentChip: {
+      maxWidth: "100%",
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 12,
+      backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "#FFFFFF",
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+
+    /* ── Strava-style record stage ─────────────────────────────────── */
+    recordStage: {
+      borderRadius: 20,
+      backgroundColor: isDark ? "rgba(255,255,255,0.03)" : "#FFFFFF",
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      paddingVertical: 18,
+      paddingHorizontal: 16,
+    },
+    recordStatBlock: {
+      alignItems: "center",
+      paddingVertical: 10,
+      gap: 2,
+    },
+    recordStatLabel: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.4,
+      color: c.textMuted,
+    },
+    recordStatHero: {
+      fontFamily: F.black,
+      fontSize: 64,
+      letterSpacing: -1.5,
+      fontVariant: ["tabular-nums"],
+      color: c.textPrimary,
+    },
+    recordStatBig: {
+      fontFamily: F.black,
+      fontSize: 30,
+      letterSpacing: -0.5,
+      fontVariant: ["tabular-nums"],
+      color: c.textPrimary,
+    },
+    recordDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: c.borderSoft,
+      marginVertical: 6,
+    },
+    recordStatPair: {
+      flexDirection: "row",
+      alignItems: "stretch",
+    },
+    recordStatHalf: {
+      flex: 1,
+      alignItems: "center",
+      paddingVertical: 10,
+      gap: 2,
+    },
+    recordPairDivider: {
+      width: StyleSheet.hairlineWidth,
+      backgroundColor: c.borderSoft,
+    },
+    recordOptionsRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginTop: 12,
+    },
+    recordOptionPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: isDark ? "rgba(255,255,255,0.04)" : "#FFFFFF",
+    },
+    recordOptionPillOn: {
+      borderColor: c.primary,
+      backgroundColor: isDark ? "rgba(255,111,34,0.12)" : c.primarySoftText,
+    },
+    recordOptionText: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      color: c.textMuted,
+    },
+    recordOptionTextOn: {
+      color: c.primary,
+    },
+    recordControlRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      justifyContent: "center",
+      gap: 36,
+      paddingTop: 6,
+    },
+    recordControlCol: {
+      alignItems: "center",
+      gap: 6,
+    },
+    recordCircle: {
+      width: 84,
+      height: 84,
+      borderRadius: 42,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    recordCirclePrimary: {
+      backgroundColor: c.primary,
+      shadowColor: c.primary,
+      shadowOpacity: 0.45,
+      shadowRadius: 16,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 8,
+    },
+    recordCircleDark: {
+      backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "#FFFFFF",
+      borderWidth: 2,
+      borderColor: isDark ? "rgba(255,255,255,0.28)" : c.border,
+    },
+    recordCirclePressed: {
+      opacity: 0.85,
+      transform: [{ scale: 0.96 }],
+    },
+    recordCircleLabel: {
+      fontFamily: F.black,
+      fontSize: 17,
+      letterSpacing: 1.6,
+      color: isDark ? "#1a1208" : "#fff",
+    },
+    recordCircleCaption: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      color: c.textSecondary,
+    },
+    liveTopRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      marginBottom: 10,
+    },
+    pausedBadge: {
+      fontFamily: F.black,
+      fontSize: 11,
+      letterSpacing: 1.6,
+      color: c.primary,
+    },
+    titleInput: {
+      fontFamily: F.black,
+      fontSize: 24,
+      letterSpacing: -0.4,
+      color: c.textPrimary,
+      paddingVertical: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: c.borderSoft,
+      marginBottom: 6,
+    },
+    summaryStatStrip: {
+      flexDirection: "row",
+      alignItems: "stretch",
+      borderRadius: 16,
+      backgroundColor: isDark ? "rgba(255,255,255,0.03)" : "#FFFFFF",
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      paddingVertical: 12,
+      marginTop: 10,
+    },
+    summaryStatCell: {
+      flex: 1,
+      alignItems: "center",
+      gap: 2,
+    },
+    summaryStatValue: {
+      fontFamily: F.black,
+      fontSize: 22,
+      letterSpacing: -0.4,
+      fontVariant: ["tabular-nums"],
+      color: c.textPrimary,
+    },
     healthStripTitle: {
       fontFamily: F.bold,
       fontSize: 12,

@@ -873,7 +873,7 @@ function AdminUsersPageInner() {
         title="Users"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <UsersSubNavLink href="/admin/data">Data</UsersSubNavLink>
+            <UsersSubNavLink href="/admin/board?s=hub">Data</UsersSubNavLink>
             <UsersSubNavLink href="/admin/power-users">Power users</UsersSubNavLink>
             <UsersSubNavLink href="/admin/churn">Churn</UsersSubNavLink>
             <UsersSubNavLink href="/admin/cancellations">Cancellations</UsersSubNavLink>
@@ -1585,7 +1585,7 @@ function UserDetail({
             />
           ) : null}
           <Link
-            href={`/admin/data?user=${encodeURIComponent(p.id)}`}
+            href={`/admin/board?s=hub&user=${encodeURIComponent(p.id)}`}
             className="inline-flex items-center rounded-full border border-border-soft bg-surface-raised px-3 py-1 text-xs font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
           >
             Data dump

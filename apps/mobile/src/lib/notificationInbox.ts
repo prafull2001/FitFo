@@ -14,6 +14,7 @@ const FRIEND_PASSED_NOTIFICATION_KIND = "friend-passed";
 const FRIEND_CHALLENGE_NOTIFICATION_KIND = "friend-challenge";
 const FRIEND_WORKOUT_TOGETHER_NOTIFICATION_KIND = "friend-workout-together";
 const FRIEND_REQUEST_NOTIFICATION_KIND = "friend-request";
+const FRIEND_DM_NOTIFICATION_KIND = "friend-dm";
 const POST_WORKOUT_RECOVERY_NOTIFICATION_KIND = "post-workout-recovery";
 const TRIAL_PRE_CHARGE_NOTIFICATION_KIND = "trial-pre-charge-48h";
 const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
@@ -23,6 +24,12 @@ const COACHING_FIRST_STREAM_NOTIFICATION_KIND = "coaching-first-stream-coaching2
 const COACHING_ONE_WEEK_NOTIFICATION_KIND = "coaching-stream-1week-offer";
 const COACHING_LOG_REMINDER_NOTIFICATION_KIND = "coaching-log-reminder";
 const COACHING_PLANS_WELCOME_NOTIFICATION_KIND = "coaching-plans-welcome";
+
+// Community social pushes (reactions/comments/replies on a friend's feed post).
+export const COMMUNITY_REACTION_KIND = "community-reaction";
+export const COMMUNITY_COMMENT_KIND = "community-comment";
+export const COMMUNITY_REPLY_KIND = "community-reply";
+export const COMMUNITY_COMMENT_REACTION_KIND = "community-comment-reaction";
 
 type EngagementNotificationScreen = "import" | "workouts" | "library" | "coach";
 
@@ -39,6 +46,7 @@ export type InboxNotificationAction =
   | { type: "leaderboard" }
   | { type: "recovery" }
   | { type: "settings" }
+  | { type: "community_post"; postId: string; commentId?: string | null }
   | { type: "none" };
 
 export interface InboxNotification {
@@ -217,6 +225,19 @@ function engagementScreenToAction(
   }
 }
 
+function communityFallbackTitle(kind: string): string {
+  switch (kind) {
+    case COMMUNITY_COMMENT_KIND:
+      return "New comment";
+    case COMMUNITY_REPLY_KIND:
+      return "New reply";
+    case COMMUNITY_REACTION_KIND:
+    case COMMUNITY_COMMENT_REACTION_KIND:
+    default:
+      return "New reaction";
+  }
+}
+
 export function inboxItemFromPushPayload(args: {
   title?: string | null;
   body?: string | null;
@@ -327,6 +348,53 @@ export function inboxItemFromPushPayload(args: {
       title: title || "Friend activity",
       body,
       action: { type: "leaderboard" },
+    };
+  }
+
+  if (kind === FRIEND_DM_NOTIFICATION_KIND) {
+    const friendUserId =
+      typeof data.friendUserId === "string" ? data.friendUserId.trim() : "";
+    return {
+      id: `${kind}-${friendUserId || "friend"}-${Date.now()}`,
+      dedupeKey: null,
+      category: "social",
+      title: title || "New message",
+      body,
+      // No dedicated DM deep-link yet; route to the feed tab for now.
+      // Follow-up: add a DM-thread action variant once the DM screen
+      // supports deep links.
+      action: { type: "tab", tab: "feed" },
+    };
+  }
+
+  if (
+    kind === COMMUNITY_REACTION_KIND ||
+    kind === COMMUNITY_COMMENT_KIND ||
+    kind === COMMUNITY_REPLY_KIND ||
+    kind === COMMUNITY_COMMENT_REACTION_KIND
+  ) {
+    const postId = typeof data.postId === "string" ? data.postId.trim() : "";
+    const commentId =
+      typeof data.commentId === "string" ? data.commentId.trim() : "";
+    const rawDedupeKey =
+      typeof data.dedupeKey === "string" && data.dedupeKey.trim()
+        ? data.dedupeKey.trim()
+        : null;
+    // Backend always sends dedupeKey for these kinds; synthesize a stable
+    // (content-based, not time-based) one defensively if it's ever missing
+    // so repeat delivery of the same malformed payload still dedupes.
+    const dedupeKey =
+      rawDedupeKey ?? `${kind}-${postId || "post"}-${commentId || "root"}`;
+    const rawTitle = args.title?.trim();
+    return {
+      id: rawDedupeKey ?? `${kind}-${postId || "post"}-${Date.now()}`,
+      dedupeKey,
+      category: "social",
+      title: rawTitle ? title : communityFallbackTitle(kind),
+      body,
+      action: postId
+        ? { type: "community_post", postId, commentId: commentId || null }
+        : { type: "tab", tab: "feed" },
     };
   }
 

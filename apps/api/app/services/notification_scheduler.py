@@ -28,6 +28,7 @@ from app.services.push_send_window import is_local_daytime
 from app.services.coaching_stream_funnel import fire_coaching_stream_followups
 from app.services.coaching_next_task_nudge import fire_next_task_reminders
 from app.services.sms_missed_day_nudge import fire_sms_engagement_notifications
+from app.services.streak_risk import fire_streak_risk_pushes
 from app.services.supabase_db import get_profile_timezone, list_expo_push_tokens_for_user_delivery
 
 _LOG = logging.getLogger(__name__)
@@ -376,6 +377,21 @@ def start_scheduler() -> None:
         coalesce=True,
         misfire_grace_time=300,
     )
+    # Every 15 minutes rather than a single daily UTC job: with users spread
+    # across every timezone, one daily tick can't land at 18:00 local for all
+    # of them. Ticking every 15 minutes lets the per-user local-hour window
+    # check (is_local_streak_risk_window) gate who actually gets a push on
+    # any given run, so everyone's evening window gets covered as UTC rolls
+    # through the day.
+    sched.add_job(
+        fire_streak_risk_pushes,
+        trigger="interval",
+        minutes=15,
+        id="streak_risk_pushes",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     sched.add_job(
         _coaching_next_task_tick,
         trigger="interval",
@@ -428,7 +444,8 @@ def start_scheduler() -> None:
         "(pre_charge=15m, converted=5m, plans=5m, engagement=30m, "
         "coaching_stream_followup=30m, sms_nudge=30m, launch_calendar=15m, "
         "coaching_next_task=30m, vc_outreach_autopilot=30m, "
-        "creator_brain_sync=6h, creator_brain_data=30m, escrow_release=1h)"
+        "creator_brain_sync=6h, creator_brain_data=30m, escrow_release=1h, "
+        "streak_risk_pushes=15m)"
     )
 
 

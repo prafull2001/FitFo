@@ -12,7 +12,7 @@ import { ScrollView as GHScrollView } from "react-native-gesture-handler";
 
 import type { AppTab } from "../types";
 
-export const MAIN_SWIPE_TABS: AppTab[] = ["saved", "coaching"];
+export const MAIN_SWIPE_TABS: AppTab[] = ["saved", "feed", "coaching"];
 
 /** Android nested vertical scrolls need RNGH; iOS paging is reliable with RN ScrollView. */
 const PagerScrollView = Platform.OS === "android" ? GHScrollView : RNScrollView;
@@ -26,7 +26,8 @@ interface MainTabPagerProps {
 }
 
 /**
- * Horizontal pager for the two primary bottom-nav tabs. Uses a native
+ * Horizontal pager for the primary bottom-nav tabs (Workouts, Feed,
+ * Coaching). Uses a native
  * paging ScrollView so swipes track the finger and settle with momentum.
  * Programmatic tab changes (bottom nav, Workouts back control) animate so
  * they feel like a swipe; resize / first layout snaps without a slide.

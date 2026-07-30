@@ -19,6 +19,7 @@ from app.services.program_agent_v2_candidates import (
     RankedExerciseCandidate,
     SplitCandidateBundle,
     build_split_candidate_bundle,
+    exercise_has_active_pain_trigger,
 )
 from app.services.program_agent_v2_context import (
     ProgramAgentV2Context,
@@ -102,18 +103,6 @@ def normalize_pain_trigger_token(raw: object) -> str | None:
     return text
 
 
-def _flatten_pain_triggers(context: ProgramAgentV2Context) -> frozenset[str]:
-    out: set[str] = set()
-    for values in (context.client.limitations.pain_triggers or {}).values():
-        if not isinstance(values, (list, tuple)):
-            continue
-        for item in values:
-            token = normalize_pain_trigger_token(item)
-            if token:
-                out.add(token)
-    return frozenset(out)
-
-
 def _is_noop_pain_flag(flag: str) -> bool:
     normalized = flag.strip().lower().replace("-", " ")
     while "  " in normalized:
@@ -189,8 +178,6 @@ def _cross_input_issues(
     skeleton_slots = {
         w.workout_id: {s.slot_id: s for s in w.slots} for w in split.workouts
     }
-    pain_triggers = _flatten_pain_triggers(context)
-
     for d_workout, skeleton in zip(decision.workouts, split.workouts, strict=False):
         if d_workout.workout_id != skeleton.workout_id:
             continue
@@ -258,8 +245,7 @@ def _cross_input_issues(
                     f"exercise does not support role: "
                     f"{d_workout.workout_id}/{slot_decision.slot_id}/{exercise_id}"
                 )
-            ex_triggers = {t.value for t in ex.pain_trigger_tags}
-            if ex_triggers & set(pain_triggers):
+            if exercise_has_active_pain_trigger(context, ex):
                 issues.append(
                     f"pain-trigger conflict: "
                     f"{d_workout.workout_id}/{slot_decision.slot_id}/{exercise_id}"

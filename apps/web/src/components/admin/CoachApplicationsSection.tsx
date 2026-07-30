@@ -18,11 +18,11 @@ interface CoachPartnerApplication {
   tiktok: string | null;
   youtube: string | null;
   website_url: string | null;
-  niche: string;
-  community_size: string;
+  niche: string | null;
+  community_size: string | null;
   current_monetization: string | null;
-  why_fitfo: string;
-  community_plan: string;
+  why_fitfo: string | null;
+  community_plan: string | null;
   anything_else: string | null;
   agree_terms: boolean;
   status: ApplicationStatus;
@@ -30,6 +30,14 @@ interface CoachPartnerApplication {
   reviewed_at: string | null;
   reviewed_by: string | null;
   created_at: string;
+  handle: string | null;
+  other_handles: string | null;
+  combined_following: string | null;
+  interest_level: string | null;
+  monthly_estimate: string | null;
+  plans_offered: string | null;
+  unique_value: string | null;
+  source: string | null;
 }
 
 const STATUS_FILTERS: { id: ApplicationStatus | "all"; label: string }[] = [
@@ -41,6 +49,8 @@ const STATUS_FILTERS: { id: ApplicationStatus | "all"; label: string }[] = [
 ];
 
 const LONG_FIELDS: { key: keyof CoachPartnerApplication; label: string }[] = [
+  { key: "plans_offered", label: "Plans they'd offer" },
+  { key: "unique_value", label: "What makes them unique" },
   { key: "why_fitfo", label: "Why FitFo" },
   { key: "community_plan", label: "Launch plan" },
   { key: "anything_else", label: "Anything else" },
@@ -118,6 +128,8 @@ export function CoachApplicationsSection() {
     [items, selectedId],
   );
 
+  const isLegacyApplication = selected ? selected.source !== "applications_v2" : true;
+
   useEffect(() => {
     if (selected) {
       setNotesDraft(selected.admin_notes ?? "");
@@ -174,7 +186,7 @@ export function CoachApplicationsSection() {
         </div>
         <div className="flex items-center gap-2">
           <Link
-            href="/coaching/apply"
+            href="/coaching/applications"
             target="_blank"
             className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
           >
@@ -219,7 +231,9 @@ export function CoachApplicationsSection() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate font-medium text-text-primary">{item.full_name}</p>
-                      <p className="truncate text-xs text-text-muted">{item.instagram}</p>
+                      <p className="truncate text-xs text-text-muted">
+                        {item.handle ?? item.instagram ?? "—"}
+                      </p>
                     </div>
                     <span
                       className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${statusClass(item.status)}`}
@@ -227,7 +241,14 @@ export function CoachApplicationsSection() {
                       {item.status}
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] text-text-muted">{fmtDate(item.created_at)}</p>
+                  <div className="mt-1 flex items-center gap-2">
+                    <p className="text-[11px] text-text-muted">{fmtDate(item.created_at)}</p>
+                    {item.source === "applications_v2" ? (
+                      <span className="rounded-full border border-border bg-surface-muted px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-text-muted">
+                        New form
+                      </span>
+                    ) : null}
+                  </div>
                 </button>
               ))
             )}
@@ -254,12 +275,21 @@ export function CoachApplicationsSection() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <Info label="Email" value={selected.email} href={`mailto:${selected.email}`} />
                 <Info label="Phone" value={selected.phone} href={selected.phone ? `tel:${selected.phone}` : undefined} />
+                <Info label="Handle" value={selected.handle} link />
+                <Info label="Other handles" value={selected.other_handles} />
+                <Info label="Combined following" value={selected.combined_following} />
+                <Info label="Interest level" value={selected.interest_level} />
+                <Info label="Est. people / month" value={selected.monthly_estimate} />
                 <Info label="Instagram" value={selected.instagram} link />
                 <Info label="TikTok" value={selected.tiktok} link />
                 <Info label="YouTube" value={selected.youtube} link />
                 <Info label="Website" value={selected.website_url} link />
-                <Info label="Niche" value={selected.niche} />
-                <Info label="Community size" value={selected.community_size} />
+                {isLegacyApplication || selected.niche ? (
+                  <Info label="Niche" value={selected.niche} />
+                ) : null}
+                {isLegacyApplication || selected.community_size ? (
+                  <Info label="Community size" value={selected.community_size} />
+                ) : null}
                 <Info label="Monetization" value={selected.current_monetization} />
               </div>
 

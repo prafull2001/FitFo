@@ -15,6 +15,7 @@ import logging
 from app.services.program_agent_v2_candidates import (
     client_equipment_tokens,
     exercise_equipment_available,
+    rank_exercises_for_role,
 )
 from app.services.program_agent_v2_context import ProgramAgentV2Context
 from app.services.program_agent_v2_exercise_catalog import list_v2_exercises_for_role
@@ -269,6 +270,93 @@ def _append_slot(
     return workout.model_copy(update={"slots": (*workout.slots, slot)})
 
 
+def _slot_is_pain_limited(
+    context: ProgramAgentV2Context,
+    slot: RoleSlotSpec,
+    cache: dict[ProgramRoleId, tuple[bool, bool]],
+) -> bool:
+    """True when every allowed role is empty specifically because of pain."""
+    saw_pain_exclusion = False
+    for role in slot.allowed_role_ids:
+        cached = cache.get(role)
+        if cached is None:
+            ranked = rank_exercises_for_role(context, role, limit=3)
+            cached = (
+                bool(ranked.candidates),
+                ranked.coverage.excluded_by_pain_trigger > 0,
+            )
+            cache[role] = cached
+        has_candidates, excluded_by_pain = cached
+        if has_candidates:
+            return False
+        saw_pain_exclusion = saw_pain_exclusion or excluded_by_pain
+    return saw_pain_exclusion
+
+
+def _relax_pain_limited_required_slots(
+    context: ProgramAgentV2Context,
+    split: SplitSkeleton,
+) -> tuple[SplitSkeleton, tuple[str, ...]]:
+    """Move pain-eliminated required roles to optional coach-review slots.
+
+    Safe required work remains mandatory. The empty pain-limited slots stay in
+    the planner input so the model must explicitly omit them, preserving an
+    auditable record instead of blocking the entire week.
+    """
+    cache: dict[ProgramRoleId, tuple[bool, bool]] = {}
+    reasons: list[str] = []
+    workouts: list[WorkoutRoleSkeleton] = []
+    changed = False
+
+    for workout in split.workouts:
+        required: list[RoleSlotSpec] = []
+        optional: list[RoleSlotSpec] = []
+        pain_limited: list[RoleSlotSpec] = []
+        for slot in workout.slots:
+            if slot.required and _slot_is_pain_limited(context, slot, cache):
+                pain_limited.append(slot)
+                reasons.append(
+                    f"pain-limited slot requires coach substitution: "
+                    f"{workout.workout_id}/{slot.slot_id}/"
+                    f"{slot.default_role_id.value}"
+                )
+                changed = True
+            elif slot.required:
+                required.append(slot)
+            else:
+                optional.append(slot)
+
+        reordered = [*required, *optional, *pain_limited]
+        rebuilt: list[RoleSlotSpec] = []
+        previous_minutes = 0
+        pain_ids = {slot.slot_id for slot in pain_limited}
+        for index, slot in enumerate(reordered, start=1):
+            is_pain_limited = slot.slot_id in pain_ids
+            required_now = slot.required and not is_pain_limited
+            minimum = 15 if required_now else max(previous_minutes, slot.min_session_minutes)
+            rebuilt_slot = slot.model_copy(
+                update={
+                    "order": index,
+                    "required": required_now,
+                    "min_session_minutes": minimum,
+                    "purpose": (
+                        f"Pain-limited coach substitution required. {slot.purpose}"
+                        if is_pain_limited
+                        else slot.purpose
+                    ),
+                }
+            )
+            rebuilt.append(rebuilt_slot)
+            previous_minutes = minimum
+
+        workouts.append(workout.model_copy(update={"slots": tuple(rebuilt)}))
+
+    if not changed:
+        return split, ()
+    relaxed = split.model_copy(update={"workouts": tuple(workouts)})
+    return SplitSkeleton.model_validate(relaxed.model_dump()), tuple(reasons)
+
+
 def build_augmented_skeleton(
     context: ProgramAgentV2Context,
     base: SplitSkeleton,
@@ -377,7 +465,15 @@ def augmented_skeleton_for_context(
         build_weekly_volume_targets,
     )
 
-    return build_augmented_skeleton(context, base, build_weekly_volume_targets(context))
+    augmented, augmentation_reasons = build_augmented_skeleton(
+        context,
+        base,
+        build_weekly_volume_targets(context),
+    )
+    relaxed, pain_reasons = _relax_pain_limited_required_slots(context, augmented)
+    return relaxed, tuple(
+        dict.fromkeys((*augmentation_reasons, *pain_reasons))
+    )
 
 
 __all__ = [

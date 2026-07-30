@@ -1,7 +1,7 @@
 import type { CompletedWorkoutRecord } from "../types";
 
-const NON_WORKOUT_TYPES = new Set(["rest_day", "admin_streak_restore"]);
-const NON_WORKOUT_TAGS = new Set(["rest_day", "admin_streak_restore"]);
+const NON_WORKOUT_TYPES = new Set(["rest_day", "admin_streak_restore", "streak_freeze"]);
+const NON_WORKOUT_TAGS = new Set(["rest_day", "admin_streak_restore", "streak_freeze"]);
 
 export function isRestDayWorkout(workout: CompletedWorkoutRecord): boolean {
   if ((workout.tags ?? []).includes("rest_day")) return true;

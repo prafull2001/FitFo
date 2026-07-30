@@ -64,6 +64,11 @@ interface LeaderboardScreenProps {
   onClose?: () => void;
   themeMode?: ThemeMode;
   onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
+  /**
+   * Open a DM with a member from their profile sheet. Omitted = no Message
+   * button, so this stays optional for callers that can't route to Messages.
+   */
+  onMessageMember?: (userId: string) => void;
 }
 
 const MEDAL_COLORS = ["#E8B923", "#B8BFC8", "#C4884A"] as const;
@@ -898,7 +903,6 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
             opacity: paused ? 1 : pulse,
           },
         ]}
-        translate={false}
       >
         {paused ? "Paused" : "Live"}
       </Animated.Text>
@@ -1551,6 +1555,7 @@ export function LeaderboardScreen({
   onClose,
   themeMode = "dark",
   onHopInWorkout,
+  onMessageMember,
 }: LeaderboardScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -2466,6 +2471,14 @@ export function LeaderboardScreen({
             : undefined
         }
         onClose={() => setProfileUserId(null)}
+        onMessagePress={
+          onMessageMember
+            ? (memberId) => {
+                setProfileUserId(null);
+                onMessageMember(memberId);
+              }
+            : undefined
+        }
         themeMode={theme.mode}
         userId={profileUserId}
         viewerUserId={userId}

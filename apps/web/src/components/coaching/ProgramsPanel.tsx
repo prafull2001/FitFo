@@ -76,6 +76,8 @@ interface DraftExercise {
   sets: string;
   reps: string;
   notes: string;
+  /** Generated safety warning shown only in the coach editor. */
+  coachReviewWarning?: string;
   /** Set when the row is linked to a shared catalog exercise. */
   exerciseId?: string;
   /** Demo poster URL for the linked catalog exercise (preview thumbnail). */
@@ -224,6 +226,7 @@ function programToWeeks(p: CoachProgram | { weeks: ProgramWeek[] }): DraftWeek[]
         sets: e.sets ?? "",
         reps: e.reps ?? "",
         notes: e.notes ?? "",
+        coachReviewWarning: e.coach_review_warning ?? undefined,
         exerciseId: e.exercise_id ?? undefined,
         posterUrl: e.poster_url ?? undefined,
       })),
@@ -3849,7 +3852,13 @@ function CardioWeekEditor({
             {modality.trim() || "Set modality, minutes, and which days it runs"}
           </p>
         </div>
-        <span className="shrink-0 text-[12px] text-text-muted">{daySummary}</span>
+        <span
+          className={`shrink-0 text-[12px] font-semibold ${
+            sessions.length > 0 ? "text-[#34d399]" : "text-text-muted"
+          }`}
+        >
+          {daySummary}
+        </span>
         {sessions.length > 0 ? (
           <button
             type="button"
@@ -4285,10 +4294,12 @@ function BuildStep(props: {
 
                         <div className="space-y-2 px-4 py-3">
                           {day.exercises.map((exercise, ei) => {
-                            const conflict = getExerciseConflictWarning(
-                              exercise.name,
-                              exerciseConflictCtx,
-                            );
+                            const conflict =
+                              exercise.coachReviewWarning ??
+                              getExerciseConflictWarning(
+                                exercise.name,
+                                exerciseConflictCtx,
+                              );
                             return (
                               <div key={ei} className="space-y-1">
                                 <div
@@ -4338,6 +4349,7 @@ function BuildStep(props: {
                                         const target =
                                           current.weeks[wi].workouts[di].exercises[ei];
                                         target.name = name;
+                                        target.coachReviewWarning = undefined;
                                         target.exerciseId = undefined;
                                         target.posterUrl = undefined;
                                       })
@@ -4349,6 +4361,7 @@ function BuildStep(props: {
                                         const changed =
                                           target.name.trim() !== found.name.trim();
                                         target.name = found.name;
+                                        target.coachReviewWarning = undefined;
                                         target.exerciseId = found.id;
                                         target.posterUrl = found.poster_url ?? undefined;
                                         if (!target.sets.trim()) {

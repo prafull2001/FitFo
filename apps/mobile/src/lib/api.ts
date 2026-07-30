@@ -104,6 +104,8 @@ import type {
   ChallengeMessage,
   ChallengeVerificationPost,
   ChallengeVoteValue,
+  PublicChallengeDetail,
+  PublicChallengeListResponse,
 } from "../types";
 
 import Constants from "expo-constants";
@@ -604,7 +606,7 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
   });
 }
 
-async function request<T>(path: string, init?: RequestOptions): Promise<T> {
+export async function request<T>(path: string, init?: RequestOptions): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   const idempotent = method === "GET" || method === "HEAD";
   const maxRetries = init?.retries ?? (idempotent ? DEFAULT_IDEMPOTENT_RETRIES : 0);
@@ -3313,6 +3315,76 @@ export async function declineChallenge(
     method: "PUT",
     accessToken,
   });
+}
+
+// --- Open public challenges (Strava-style) ---
+
+export async function fetchPublicChallenges(
+  accessToken: string,
+): Promise<PublicChallengeListResponse> {
+  // `/challenges/public` is shadowed by `/{challenge_id}` on some deployed
+  // API builds (Postgres: invalid uuid "public"). Prefer shadow-safe URLs.
+  const attempts = [
+    "/challenges/browse/public",
+    "/challenges?browse=public",
+    "/challenges/public",
+  ] as const;
+
+  let lastError: unknown;
+  for (const path of attempts) {
+    try {
+      return await request<PublicChallengeListResponse>(path, {
+        method: "GET",
+        accessToken,
+      });
+    } catch (err) {
+      lastError = err;
+      const message = err instanceof Error ? err.message : "";
+      const shadowed =
+        message.includes('"public"') ||
+        message.includes("invalid input syntax for type uuid");
+      if (shadowed) {
+        continue;
+      }
+      if (err instanceof ApiError && err.status === 404) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Failed to load challenges.");
+}
+
+export async function fetchPublicChallengeDetail(
+  accessToken: string,
+  challengeId: string,
+): Promise<PublicChallengeDetail> {
+  return request<PublicChallengeDetail>(
+    `/challenges/public/${encodeURIComponent(challengeId)}`,
+    { method: "GET", accessToken },
+  );
+}
+
+export async function joinPublicChallenge(
+  accessToken: string,
+  challengeId: string,
+): Promise<PublicChallengeDetail> {
+  return request<PublicChallengeDetail>(
+    `/challenges/public/${encodeURIComponent(challengeId)}/join`,
+    { method: "PUT", accessToken },
+  );
+}
+
+export async function leavePublicChallenge(
+  accessToken: string,
+  challengeId: string,
+): Promise<PublicChallengeDetail> {
+  return request<PublicChallengeDetail>(
+    `/challenges/public/${encodeURIComponent(challengeId)}/leave`,
+    { method: "PUT", accessToken },
+  );
 }
 
 export async function voteOnChallengeProof(

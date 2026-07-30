@@ -32,7 +32,7 @@ const CREATORS: Creator[] = [
     src: "/assets/team/jacob.jpg",
     instagram: "https://www.instagram.com/jacoboestreichercoaching/",
     tiktok: "https://www.tiktok.com/@jacoboestreichercoaching?lang=en",
-    href: "/jacob",
+    href: "/jacoboestreichercoaching",
   },
   {
     name: "Jesse",
@@ -52,7 +52,7 @@ const CREATORS: Creator[] = [
     src: "/assets/team/nuno.png",
     instagram: "https://www.instagram.com/nunoliftz/",
     tiktok: "https://www.tiktok.com/@nunoliftz",
-    href: "/nuno",
+    href: "/nunoliftz",
   },
   {
     name: "Gabe",

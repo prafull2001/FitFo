@@ -1,9 +1,9 @@
 import {
-  BarChart3,
   Bell,
   Briefcase,
   Code2,
   Filter,
+  Gauge,
   KeyRound,
   Mail,
   Network,
@@ -38,10 +38,10 @@ export const ADMIN_NAV_CATEGORIES: AdminNavCategory[] = [
 export const ADMIN_NAV: AdminNavItem[] = [
   {
     label: "Data",
-    href: "/admin/data",
-    icon: BarChart3,
+    href: "/admin/board",
+    icon: Gauge,
     description:
-      "PostHog, per-user data dumps, product pulse, revenue, and linked analytics.",
+      "Company metrics, coaching ops, PostHog, and per-user lookups — the full data board on one page.",
     category: "Users & insights",
   },
   {

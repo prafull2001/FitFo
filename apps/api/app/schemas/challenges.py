@@ -4,7 +4,9 @@ from pydantic import BaseModel, Field
 
 ChallengeScope = Literal["micro_friends", "macro_public"]
 ChallengeLogicMode = Literal["competitive_race", "collaborative_coop"]
-ChallengeMetricType = Literal["workout_count", "exercise_pr", "total_volume"]
+ChallengeMetricType = Literal[
+    "workout_count", "exercise_pr", "total_volume", "total_reps"
+]
 ChallengeStatus = Literal["pending", "active", "completed", "archived"]
 ParticipantInviteStatus = Literal["pending", "accepted", "declined", "removed"]
 VerificationStatus = Literal["pending_peer_vote", "approved", "rejected"]

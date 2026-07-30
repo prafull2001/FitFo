@@ -69,12 +69,12 @@ class PostHogAdminSummaryTests(TestCase):
 
     def test_2on1_funnel_orders_core_steps_and_exposes_signup(self) -> None:
         # Query order inside get_2on1_funnel_summary:
-        # 1) ordered sourced people (view, contact, application, checkout, trial)
+        # 1) ordered sourced people (view, contact, application, checkout, trial) → s0..s4
         # 2) raw event/people by name
         # 3) signup people join
         # 4) signup events
         # 5) recent trials list
-        # 6) intent uniq (join clicks) — during step assembly
+        # 6) intent uniq (join clicks, multiple aliases) — during step assembly
         people_row = [100, 40, 35, 30, 12]  # view → contact → app → checkout → trial
         raw_rows = [
             ["landing_page_opened", 130, 100],

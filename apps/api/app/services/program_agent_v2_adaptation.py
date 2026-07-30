@@ -54,8 +54,8 @@ from app.services.program_agent_v2_candidates import (
     RankedExerciseCandidate,
     SplitCandidateBundle,
     client_equipment_tokens,
-    client_pain_trigger_tokens,
     exercise_equipment_available,
+    exercise_has_active_pain_trigger,
     exercise_matches_preference_token,
     preference_lists_for_context,
 )
@@ -333,9 +333,7 @@ def _candidate_is_safe(
     _, _, avoid, _ = preference_lists_for_context(context)
     if any(exercise_matches_preference_token(token, ex) for token in avoid):
         issues.append("avoid")
-    pain_triggers = client_pain_trigger_tokens(context)
-    ex_triggers = {t.value for t in ex.pain_trigger_tags}
-    if ex_triggers & set(pain_triggers):
+    if exercise_has_active_pain_trigger(context, ex):
         issues.append("pain_trigger")
     return len(issues) == 0, issues
 
@@ -371,9 +369,7 @@ def _exercise_pain_trigger_conflict(
         ex = get_v2_exercise(exercise_id)
     except KeyError:
         return False
-    pain_triggers = client_pain_trigger_tokens(context)
-    ex_triggers = {t.value for t in ex.pain_trigger_tags}
-    return bool(ex_triggers & set(pain_triggers))
+    return exercise_has_active_pain_trigger(context, ex)
 
 
 def _exact_safe_candidate_ids(
