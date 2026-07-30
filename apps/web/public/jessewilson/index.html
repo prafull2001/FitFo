@@ -421,20 +421,11 @@
       <button class="close" id="closeApply" aria-label="Close">✕</button>
       <div class="m-head">
         <span class="label">The application</span>
-        <span class="m-progress" id="mProgress">1 of 5</span>
+        <span class="m-progress" id="mProgress">1 of 4</span>
       </div>
 
       <form class="apply" id="applyForm" novalidate>
         <div class="qstep active">
-          <h3 class="m-q">What's your goal?</h3>
-          <div class="choices">
-            <label class="choice"><input type="radio" name="goal" value="Lose fat" /><span>Lose fat</span></label>
-            <label class="choice"><input type="radio" name="goal" value="Gain muscle" /><span>Gain muscle</span></label>
-            <label class="choice"><input type="radio" name="goal" value="Recomp" /><span>Recomp</span></label>
-          </div>
-        </div>
-
-        <div class="qstep">
           <h3 class="m-q">First, the basics.</h3>
           <div class="row2">
             <div class="field">
@@ -453,9 +444,11 @@
         </div>
 
         <div class="qstep">
-          <h3 class="m-q">Why is this important to you?</h3>
-          <div class="field">
-            <textarea id="f-why" name="why" placeholder="Tell us in your own words." required></textarea>
+          <h3 class="m-q">What's your goal?</h3>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="goal" value="Lose fat" /><span>Lose fat</span></label>
+            <label class="choice"><input type="radio" name="goal" value="Gain muscle" /><span>Gain muscle</span></label>
+            <label class="choice"><input type="radio" name="goal" value="Recomp" /><span>Recomp</span></label>
           </div>
         </div>
 
@@ -608,7 +601,6 @@
         name: document.getElementById("f-name").value,
         phone: document.getElementById("f-phone").value,
         email: document.getElementById("f-email").value,
-        why: document.getElementById("f-why").value,
         struggle: (document.querySelector('input[name="struggle"]:checked') || {}).value || "",
         commitment: (document.querySelector('input[name="commitment"]:checked') || {}).value || ""
       };
@@ -633,7 +625,6 @@
             name: answers.name,
             phone: answers.phone,
             email: answers.email,
-            "Why is this important to them?": answers.why,
             "Struggles most with": answers.struggle,
             "Ready to make a financial commitment?": answers.commitment,
             _subject: "New coaching application: " + answers.name,
