@@ -656,6 +656,11 @@ def get_data_status(
         },
         "url_history_count": history_count,
         "recent_urls": history,
+        "announce_drafts": (
+            _load_blob(cid, handle=resolved_handle).get("announce_drafts")
+            if cid
+            else None
+        ),
     }
 
 

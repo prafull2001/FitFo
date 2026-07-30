@@ -74,6 +74,12 @@ def _job_payload(job: Dict[str, Any]) -> Dict[str, Any]:
         "current_stage": job.get("current_stage"),
         "videos_discovered": int(job.get("videos_discovered") or 0),
         "videos_skipped": int(job.get("videos_skipped") or 0),
+        # Duplicate skips for this run (same counter as videos_skipped; also in stats).
+        "videos_duplicates": int(
+            stats.get("duplicates")
+            if stats.get("duplicates") is not None
+            else (job.get("videos_skipped") or 0)
+        ),
         "videos_processed": int(job.get("videos_processed") or 0),
         "videos_failed": int(job.get("videos_failed") or 0),
         "progress_percent": int(job.get("progress_percent") or 0),

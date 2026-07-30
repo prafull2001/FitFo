@@ -52,10 +52,20 @@ class UniqueViolation(Exception):
 class ConstrainedSupabase(FakeSupabase):
     """FakeSupabase that actually enforces the migration's unique indexes."""
 
+    # Each entry is one unique key. None values mean the partial index does not
+    # apply (same as Postgres WHERE col IS NOT NULL).
     UNIQUE_KEYS = {
-        "content_items": ("creator_id", "platform", "external_id"),
-        "content_sources": ("creator_id", "platform", "platform_video_id"),
-        "creator_audience_comments": ("creator_id", "platform", "external_comment_id"),
+        "content_items": [
+            ("creator_id", "platform", "external_id"),
+            ("creator_id", "platform", "canonical_url"),
+            ("creator_id", "platform", "media_hash"),
+        ],
+        "content_sources": [
+            ("creator_id", "platform", "platform_video_id"),
+        ],
+        "creator_audience_comments": [
+            ("creator_id", "platform", "external_comment_id"),
+        ],
     }
 
     def table(self, name: str):
@@ -64,17 +74,21 @@ class ConstrainedSupabase(FakeSupabase):
 
         def guarded_execute():
             if query._op == "insert" and name in self.UNIQUE_KEYS:
-                keys = self.UNIQUE_KEYS[name]
+                key_sets = self.UNIQUE_KEYS[name]
                 payloads = (
                     query._payload
                     if isinstance(query._payload, list)
                     else [query._payload]
                 )
                 for payload in payloads:
-                    signature = tuple(payload.get(k) for k in keys)
-                    for row in self.tables.setdefault(name, []):
-                        if tuple(row.get(k) for k in keys) == signature:
-                            raise UniqueViolation(f"{name}_unique_key")
+                    for keys in key_sets:
+                        signature = tuple(payload.get(k) for k in keys)
+                        # Partial unique indexes skip NULL identity columns.
+                        if any(v is None or v == "" for v in signature):
+                            continue
+                        for row in self.tables.setdefault(name, []):
+                            if tuple(row.get(k) for k in keys) == signature:
+                                raise UniqueViolation(f"{name}_{'_'.join(keys)}_uidx")
             # Partial unique index: one non-terminal job per lane.
             if query._op == "insert" and name == "creator_import_jobs":
                 payloads = (
@@ -366,6 +380,126 @@ class VideoDedupeTests(unittest.TestCase):
         with _wired(db):
             known = jobs_db.known_external_ids(CREATOR_A, ["v1", "v2"])
         self.assertEqual(known, {"v1"})
+
+    def test_normalize_video_url_strips_noise(self):
+        self.assertEqual(
+            jobs_db.normalize_video_url(
+                "https://m.tiktok.com/@Jacob/video/7412?is_from_webapp=1#x"
+            ),
+            "https://www.tiktok.com/@jacob/video/7412",
+        )
+        self.assertEqual(jobs_db.normalize_video_url(""), "")
+
+    def test_duplicate_via_canonical_url_does_not_insert(self):
+        db = ConstrainedSupabase({"content_items": []})
+        url_a = "https://www.tiktok.com/@jacob/video/999?utm=1"
+        url_b = "https://m.tiktok.com/@Jacob/video/999"
+        with _wired(db):
+            first, created = jobs_db.upsert_video(
+                creator_id=CREATOR_A,
+                platform="tiktok",
+                external_id="vid-a",
+                fields={"url": url_a, "caption": "one"},
+            )
+            second, created_again = jobs_db.upsert_video(
+                creator_id=CREATOR_A,
+                platform="tiktok",
+                external_id="vid-b-different-id",
+                fields={"url": url_b, "caption": "two"},
+            )
+        self.assertTrue(created)
+        self.assertFalse(created_again)
+        self.assertEqual(first["id"], second["id"])
+        self.assertEqual(len(db.tables["content_items"]), 1)
+        self.assertEqual(
+            first["canonical_url"],
+            "https://www.tiktok.com/@jacob/video/999",
+        )
+
+    def test_duplicate_via_media_hash_does_not_insert(self):
+        db = ConstrainedSupabase({"content_items": []})
+        cover = "https://cdn.example.com/covers/abc123.jpg?sig=1"
+        item = {"videoMeta": {"coverUrl": cover, "duration": 12.5}}
+        media_hash = jobs_db.media_hash_from_scrape_item(item)
+        self.assertTrue(media_hash)
+        with _wired(db):
+            first, created = jobs_db.upsert_video(
+                creator_id=CREATOR_A,
+                platform="tiktok",
+                external_id="id-1",
+                fields={
+                    "url": "https://www.tiktok.com/@a/video/1",
+                    "media_hash": media_hash,
+                },
+            )
+            second, created_again = jobs_db.upsert_video(
+                creator_id=CREATOR_A,
+                platform="tiktok",
+                external_id="id-2",
+                fields={
+                    "url": "https://www.tiktok.com/@a/video/2",
+                    "media_hash": media_hash,
+                },
+            )
+        self.assertTrue(created)
+        self.assertFalse(created_again)
+        self.assertEqual(first["id"], second["id"])
+        self.assertEqual(len(db.tables["content_items"]), 1)
+
+    def test_second_scrape_run_creates_zero_duplicate_rows(self):
+        db = ConstrainedSupabase(
+            {
+                "content_items": [],
+                "creator_import_jobs": [],
+            }
+        )
+        items = [
+            {
+                "id": "v1",
+                "webVideoUrl": "https://www.tiktok.com/@j/video/1?x=1",
+                "text": "one",
+                "videoMeta": {
+                    "coverUrl": "https://cdn.example.com/c1.jpg?t=1",
+                    "duration": 10,
+                },
+            },
+            {
+                "id": "v2",
+                "webVideoUrl": "https://m.tiktok.com/@j/video/2",
+                "text": "two",
+                "videoMeta": {
+                    "coverUrl": "https://cdn.example.com/c2.jpg",
+                    "duration": 11,
+                },
+            },
+        ]
+
+        async def fetch(handle, **kwargs):
+            return items
+
+        with _wired(db), patch(
+            "app.services.apify_tiktok_profile.fetch_profile_videos", side_effect=fetch
+        ):
+            job, _ = jobs_db.claim_import_job(CREATOR_A)
+            job_id = str(job["id"])
+            first = asyncio.run(
+                creator_brain_ingest.scrape_videos(
+                    job_id=job_id, creator_id=CREATOR_A, handle="j", initial=True
+                )
+            )
+            second = asyncio.run(
+                creator_brain_ingest.scrape_videos(
+                    job_id=job_id, creator_id=CREATOR_A, handle="j", initial=True
+                )
+            )
+
+        self.assertEqual(first["created"], 2)
+        self.assertEqual(second["created"], 0)
+        self.assertEqual(second["duplicates"], 2)
+        self.assertEqual(len(db.tables["content_items"]), 2)
+        job_row = db.tables["creator_import_jobs"][0]
+        self.assertEqual(job_row["videos_skipped"], 2)
+        self.assertEqual(job_row["stats"]["duplicates"], 2)
 
 
 # ── stage idempotency ────────────────────────────────────────────────────

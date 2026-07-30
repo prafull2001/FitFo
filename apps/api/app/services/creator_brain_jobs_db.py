@@ -13,22 +13,29 @@ helpers below are written to cooperate with them instead of racing them:
   * ``creator_import_jobs_one_active_idx`` — at most one non-terminal job per
     (creator_id, platform, job_type). ``claim_import_job`` catches the unique
     violation and returns the winner.
-  * ``content_items`` ``unique (creator_id, platform, external_id)`` — one row
-    per video per creator. ``upsert_video`` catches the violation and re-reads.
+  * ``content_items`` uniqueness — ``external_id``, then ``canonical_url``, then
+    ``media_hash`` (partial indexes). ``upsert_video`` looks up in that order
+    and absorbs unique violations.
 
-See apps/api/sql/210_creator_brain_ingestion.sql.
+See apps/api/sql/210_creator_brain_ingestion.sql and
+``232_creator_brain_video_dedupe.sql``.
 """
 
 import hashlib
 import logging
+import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Iterable, Optional, Tuple
+from urllib.parse import urlparse, urlunparse
 
 from app.services.supabase_db import get_supabase
 
 _log = logging.getLogger(__name__)
 
 PLATFORM_TIKTOK = "tiktok"
+_TIKTOK_HOSTS = frozenset(
+    {"tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"}
+)
 
 JOB_TYPE_VIDEOS = "brain_videos"
 JOB_TYPE_COMMENTS = "brain_comments"
@@ -61,7 +68,69 @@ def _is_unique_violation(exc: BaseException) -> bool:
     )
 
 
-# ── content hash ─────────────────────────────────────────────────────────
+# ── identity / hashes ────────────────────────────────────────────────────
+
+
+def normalize_video_url(url: Optional[str]) -> str:
+    """Canonical page URL for dedupe: https host + path, no query/fragment/slash.
+
+    TikTok mobile/www hosts collapse to ``www.tiktok.com``. Short-link hosts
+    (vm/vt) keep their host because expanding them needs a network resolve.
+    """
+    text = (url or "").strip()
+    if not text:
+        return ""
+    if "://" not in text:
+        text = "https://" + text
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return text.split("?")[0].split("#")[0].rstrip("/")
+    host = (parsed.netloc or "").lower()
+    if host in {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}:
+        host = "www.tiktok.com"
+    elif host not in _TIKTOK_HOSTS and host.endswith(".tiktok.com"):
+        # Unknown tiktok subdomain — keep as-is after lowercasing.
+        pass
+    path = (parsed.path or "").rstrip("/")
+    # Handles are case-insensitive; keep the /video/<id> digits intact.
+    path = re.sub(
+        r"^/@([^/]+)",
+        lambda m: "/@" + m.group(1).lower(),
+        path,
+        count=1,
+    )
+    if not host:
+        return path
+    return urlunparse(("https", host, path, "", "", ""))
+
+
+def media_hash_from_scrape_item(item: Optional[Dict[str, Any]]) -> Optional[str]:
+    """Optional tertiary identity from scrape media signals (not file bytes).
+
+    Uses cover URL path (query stripped) + duration when present. Returns None
+    when there is nothing stable enough to fingerprint.
+    """
+    if not isinstance(item, dict):
+        return None
+    meta = item.get("videoMeta") if isinstance(item.get("videoMeta"), dict) else {}
+    cover = None
+    for key in ("coverUrl", "originalCoverUrl", "dynamicCover", "cover"):
+        value = meta.get(key) if meta else None
+        if not (isinstance(value, str) and value.startswith("http")):
+            value = item.get(key)
+        if isinstance(value, str) and value.startswith("http"):
+            cover = normalize_video_url(value)
+            if cover:
+                break
+    if not cover:
+        return None
+    duration_norm = ""
+    duration = meta.get("duration") if meta else None
+    if isinstance(duration, (int, float)) and duration > 0:
+        duration_norm = f"{float(duration):.2f}"
+    payload = f"{cover}\x1f{duration_norm}" if duration_norm else cover
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def content_hash(
@@ -75,9 +144,9 @@ def content_hash(
 ) -> str:
     """SHA-256 over normalized identity + content fields.
 
-    Secondary signal only: ``external_id`` remains the identity. A changed hash
-    means the caption/duration moved, so the corpus copy is stale and the video
-    is worth re-chunking even though it is not a new video.
+    Staleness signal only (caption/duration edits). Not used as a uniqueness key
+    — see ``media_hash`` for tertiary identity and ``external_id`` / ``canonical_url``
+    for primary/secondary.
     """
     caption_norm = " ".join((caption or "").split()).lower()
     duration_norm = ""
@@ -95,6 +164,40 @@ def content_hash(
         duration_norm,
     ]
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
+
+
+def _find_existing_video(
+    creator_id: str,
+    platform: str,
+    *,
+    external_id: Optional[str] = None,
+    canonical_url: Optional[str] = None,
+    media_hash: Optional[str] = None,
+) -> Tuple[Optional[dict[str, Any]], Optional[str]]:
+    """Lookup by identity order. Returns ``(row, matched_on)``."""
+    supa = get_supabase()
+    checks: list[tuple[str, str]] = []
+    if external_id:
+        checks.append(("external_id", external_id))
+    if canonical_url:
+        checks.append(("canonical_url", canonical_url))
+    if media_hash:
+        checks.append(("media_hash", media_hash))
+    for column, value in checks:
+        rows = (
+            supa.table("content_items")
+            .select("*")
+            .eq("creator_id", creator_id)
+            .eq("platform", platform)
+            .eq(column, value)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            return rows[0], column
+    return None, None
 
 
 # ── import jobs ──────────────────────────────────────────────────────────
@@ -349,12 +452,30 @@ def upsert_video(
 
     Returns ``(row, created)``.
 
+    Dedupe order before insert:
+      1. ``external_id`` (platform video id)
+      2. ``canonical_url`` (normalized page URL)
+      3. ``media_hash`` (optional scrape media fingerprint)
+
     On an existing row we update only cheap metadata (counts, caption,
     last_seen_at) and NEVER touch transcript_status / corpus_status — those are
     owned by the processing stages, so a re-scrape can't cause re-transcription.
     """
     supa = get_supabase()
     now = _utc_now_iso()
+    external_id = str(external_id or "").strip()
+    if not external_id:
+        raise ValueError("external_id_required")
+
+    raw_url = fields.get("url") or fields.get("canonical_url")
+    canonical = normalize_video_url(
+        str(fields.get("canonical_url") or raw_url or "")
+    ) or None
+    media_hash = fields.get("media_hash")
+    if isinstance(media_hash, str):
+        media_hash = media_hash.strip() or None
+    else:
+        media_hash = None
 
     hashed = content_hash(
         creator_id=creator_id,
@@ -365,28 +486,38 @@ def upsert_video(
         duration_seconds=fields.get("duration_seconds"),
     )
 
-    existing = (
-        supa.table("content_items")
-        .select("*")
-        .eq("creator_id", creator_id)
-        .eq("platform", platform)
-        .eq("external_id", external_id)
-        .limit(1)
-        .execute()
-        .data
-        or []
+    existing, matched_on = _find_existing_video(
+        creator_id,
+        platform,
+        external_id=external_id,
+        canonical_url=canonical,
+        media_hash=media_hash,
     )
 
     if existing:
-        row = existing[0]
+        row = existing
         patch = {k: v for k, v in fields.items() if v is not None}
+        if canonical:
+            patch["canonical_url"] = canonical
+        if media_hash and not row.get("media_hash"):
+            patch["media_hash"] = media_hash
+        # Never rewrite the identity key that already owns the row.
+        patch.pop("external_id", None)
         patch["last_seen_at"] = now
         patch["content_hash"] = hashed
         if job_id:
             patch["last_import_job_id"] = job_id
-        # Guard against a caller sneaking stage fields into `fields`.
         for owned in ("transcript_status", "corpus_status", "status", "current_stage"):
             patch.pop(owned, None)
+        if matched_on and matched_on != "external_id":
+            _log.info(
+                "creator_brain creator_id=%s stage=dedupe status=skipped "
+                "reason=duplicate_via_%s external_video_id=%s existing_id=%s",
+                creator_id,
+                matched_on,
+                external_id,
+                row.get("external_id"),
+            )
         updated = (
             supa.table("content_items").update(patch).eq("id", row["id"]).execute().data
         )
@@ -400,32 +531,45 @@ def upsert_video(
         "first_seen_at": now,
         "last_seen_at": now,
     }
+    if canonical:
+        payload["canonical_url"] = canonical
+    if media_hash:
+        payload["media_hash"] = media_hash
     if source_id:
         payload["source_id"] = source_id
     if job_id:
         payload["last_import_job_id"] = job_id
     payload.update({k: v for k, v in fields.items() if v is not None})
+    # Prefer the normalized forms we computed above.
+    if canonical:
+        payload["canonical_url"] = canonical
+    if media_hash:
+        payload["media_hash"] = media_hash
+    for owned in ("transcript_status", "corpus_status", "status", "current_stage"):
+        payload.pop(owned, None)
 
     try:
         result = supa.table("content_items").insert(payload).execute()
     except Exception as exc:  # noqa: BLE001
         if not _is_unique_violation(exc):
             raise
-        # Concurrent import inserted it first. The DB constraint did its job;
-        # treat this as "already known" rather than an error.
-        again = (
-            supa.table("content_items")
-            .select("*")
-            .eq("creator_id", creator_id)
-            .eq("platform", platform)
-            .eq("external_id", external_id)
-            .limit(1)
-            .execute()
-            .data
-            or []
+        # Concurrent insert or alternate unique key won the race.
+        again, matched_on = _find_existing_video(
+            creator_id,
+            platform,
+            external_id=external_id,
+            canonical_url=canonical,
+            media_hash=media_hash,
         )
         if again:
-            return again[0], False
+            _log.info(
+                "creator_brain creator_id=%s stage=dedupe status=skipped "
+                "reason=unique_constraint external_video_id=%s matched_on=%s",
+                creator_id,
+                external_id,
+                matched_on or "unknown",
+            )
+            return again, False
         raise
     if not result.data:
         raise RuntimeError("Supabase insert (content_items) returned no data")

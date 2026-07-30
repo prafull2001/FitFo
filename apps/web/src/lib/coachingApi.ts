@@ -1546,7 +1546,46 @@ export interface CreatorBrainDataStatus {
     caption_chars?: number;
     play_count?: number;
   }>;
+  /** Clickbait announcement drafts from last scraped video (never auto-posted). */
+  announce_drafts?: CreatorBrainAnnounceDraft | null;
 }
+
+export type CreatorBrainAnnounceDraft = {
+  published?: boolean;
+  generated_at?: string;
+  model?: string;
+  source_video?: {
+    url?: string;
+    video_id?: string;
+    handle?: string;
+    caption?: string;
+    transcript_excerpt?: string;
+    play_count?: number;
+    scraped_at?: string;
+  };
+  creator_page?: {
+    component?: string;
+    responseBody?: {
+      kind?: string;
+      channel?: string;
+      title?: string;
+      body?: string;
+      cta?: string;
+      hooks?: string[];
+      media_urls?: string[];
+      hashtags?: string[];
+    };
+  };
+  chat_announcement?: {
+    component?: string;
+    responseBody?: {
+      room_type?: string;
+      content?: string;
+      hooks?: string[];
+      media_hint?: string | null;
+    };
+  };
+};
 
 /** VC-cron style data layer: URL history, daily 100-cap, resume cursor. */
 export function getCreatorBrainData(): Promise<CreatorBrainDataStatus> {
@@ -1580,6 +1619,20 @@ export function runCreatorBrainDataPass(options?: {
     },
     // Dry-run still waits on Apify for the next feed window.
     timeoutMs: options?.dryRun ? 90_000 : 30_000,
+  });
+}
+
+/** LLM: last scraped TikTok → 2 clickbait announcement drafts (not posted). */
+export function generateCreatorBrainAnnounceDraft(): Promise<{
+  ok: boolean;
+  published: boolean;
+  draft: CreatorBrainAnnounceDraft;
+}> {
+  return request("/creator-brain/data/announce-draft", {
+    method: "POST",
+    auth: "coach",
+    // Apify + Whisper + LLM.
+    timeoutMs: 180_000,
   });
 }
 
