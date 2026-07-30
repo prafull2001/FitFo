@@ -1059,12 +1059,19 @@ function SectionDetail({
   // switching sections remounts it, and after a save the refreshed props match
   // the draft, which clears `dirty` on its own.
 
-  // Points the distillation found, minus anything the coach also wrote, so the
-  // two lists never show the same rule twice.
+  // Rules the distillation found, minus anything the coach also wrote, so the
+  // two lists never show the same rule twice. Prefer structured `rules` (with
+  // linked videos) and fall back to plain `points` for older brains.
   const distilled = useMemo(() => {
     const mine = new Set(manualPoints.map((p) => p.trim().toLowerCase()));
-    return section.points.filter((p) => !mine.has(p.trim().toLowerCase()));
-  }, [manualPoints, section.points]);
+    const structured = Array.isArray(section.rules) ? section.rules : [];
+    if (structured.length) {
+      return structured.filter((rule) => !mine.has((rule.text || "").trim().toLowerCase()));
+    }
+    return section.points
+      .filter((p) => !mine.has(p.trim().toLowerCase()))
+      .map((text) => ({ text, sources: [] as { video_id: string; url: string; quote?: string | null }[] }));
+  }, [manualPoints, section.points, section.rules]);
 
   const dirty =
     draftSummary.trim() !== manualSummary.trim() ||
@@ -1118,15 +1125,54 @@ function SectionDetail({
             <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
               Rules we extracted
             </p>
-            <ol className="mt-3 space-y-3">
-              {distilled.map((point, index) => (
-                <li key={point} className="flex gap-3 text-[14px] leading-snug text-text-primary">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-muted text-[11px] font-bold text-text-muted">
-                    {index + 1}
-                  </span>
-                  <span className="pt-0.5">{point}</span>
-                </li>
-              ))}
+            <ol className="mt-3 space-y-4">
+              {distilled.map((rule, index) => {
+                const sources = (rule.sources || []).filter((s) => s.url || s.video_id);
+                return (
+                  <li
+                    key={`${rule.text}-${index}`}
+                    className="flex gap-3 text-[14px] leading-snug text-text-primary"
+                  >
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-muted text-[11px] font-bold text-text-muted">
+                      {index + 1}
+                    </span>
+                    <div className="min-w-0 flex-1 pt-0.5">
+                      <p>{rule.text}</p>
+                      {sources.length ? (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {sources.map((source) => {
+                            const href =
+                              source.url ||
+                              (source.video_id
+                                ? `https://www.tiktok.com/video/${source.video_id}`
+                                : "");
+                            if (!href) return null;
+                            const label = source.video_id
+                              ? `Video · ${source.video_id.slice(-6)}`
+                              : "Source video";
+                            return (
+                              <a
+                                key={`${href}-${label}`}
+                                href={href}
+                                target="_blank"
+                                rel="noreferrer"
+                                title={source.quote || undefined}
+                                className="inline-flex items-center gap-1 rounded-full border border-border-soft bg-surface-muted/60 px-2.5 py-1 text-[11px] font-semibold text-primary transition hover:border-primary/40 hover:bg-primary/10"
+                              >
+                                {label}
+                              </a>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="mt-1.5 text-[11px] text-text-muted">
+                          No linked video yet — re-run Learn more to cite sources.
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
           </div>
         ) : (
@@ -1386,11 +1432,11 @@ function ActivePhase({
     <div className="w-full space-y-4">
       {stillBuilding ? <SyncProgressCard brain={brain} /> : null}
       {!stillBuilding && showDebugPanel ? <DebugProcessPanel brain={brain} /> : null}
-      <div className="flex w-full flex-col gap-4 rounded-2xl border border-border-soft bg-surface px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div className="min-w-0 flex-1 space-y-1.5">
+      <div className="grid w-full grid-cols-1 gap-4 rounded-2xl border border-border-soft bg-surface px-4 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)] sm:items-center sm:px-5">
+        <div className="min-w-0 w-full space-y-1.5">
           <p className="text-[11px] font-bold uppercase tracking-wide text-primary">I&apos;m live</p>
           {brain.source_handle ? (
-            <p className="break-all text-[15px] font-semibold text-text-primary">
+            <p className="break-words text-[15px] font-semibold text-text-primary">
               @{brain.source_handle}
             </p>
           ) : null}
@@ -1411,11 +1457,7 @@ function ActivePhase({
             I only learn when you ask. Each pass digests up to {batchSize} more videos.
           </p>
         </div>
-        <div
-          className={`flex w-full flex-col items-stretch gap-2 ${
-            scrapeBusy ? "sm:max-w-none" : "sm:max-w-xs sm:shrink-0"
-          }`}
-        >
+        <div className="flex w-full min-w-0 flex-col items-stretch gap-2">
           {onLearnMore ? (
             <button
               type="button"

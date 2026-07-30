@@ -1359,12 +1359,31 @@ export function getClientProgramNotes(clientId: string): Promise<ProgramMessageN
   );
 }
 
+/** Creator video a distilled rule was traced back to. */
+export interface CreatorBrainRuleSource {
+  video_id: string;
+  url: string;
+  quote?: string | null;
+}
+
+/** One rule with optional linked TikTok sources. */
+export interface CreatorBrainRule {
+  text: string;
+  sources: CreatorBrainRuleSource[];
+  quote?: string | null;
+}
+
 export interface CreatorBrainSection {
   title: string;
   /** The coach's own summary when they wrote one, else the distilled summary. */
   summary: string;
   /** Distilled points followed by any the coach added by hand. */
   points: string[];
+  /**
+   * Structured rules with linked creator videos. Prefer this over `points`
+   * when rendering the Brain UI so each claim can open its source clip.
+   */
+  rules?: CreatorBrainRule[];
   evidence: string[];
   confidence: "high" | "medium" | "low";
   /** The coach-authored subset of `points`, editable in the dashboard. */
