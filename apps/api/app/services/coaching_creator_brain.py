@@ -18,12 +18,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Set
 
-from app.services import (
-    apify_tiktok_profile,
-    creator_brain_dedupe,
-    llm_json,
-    transcribe_only,
-)
+from app.services import apify_tiktok_profile, llm_json, transcribe_only
 from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -121,34 +116,10 @@ _MERGE_SECTION_PROMPT = """You are updating ONE section of a fitness creator's e
 
 Section: {section_key} — {section_title}
 
-You receive:
-- existing_points: every rule this section ALREADY has
-- new_video_captions / new_video_transcripts: material not seen before
-
-Your job is to find what the new material adds that existing_points does not
-already say.
-
-Return ONLY the NEW points in "points" — do NOT repeat existing_points back. The
-system appends your output to what's already there.
-
-A point is NEW only if it states something existing_points does not. These are
-the SAME rule and only one belongs in the brain:
-  "Train each muscle 2x/week"
-  "Hit every muscle group twice weekly"
-If your point is a rephrasing of an existing one, leave it out.
-
-If the new material genuinely adds nothing to THIS section, return an empty
-points list. That is a correct and expected answer — most clips are only relevant
-to one or two of the eight sections, and inventing a rule to look productive is
-the worst outcome here.
-
-Return JSON with exactly one top-level key "{section_key}":
-{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
-
-points: up to {point_limit} NEW points only.
-evidence: up to {evidence_limit} short verbatim quotes from the NEW material.
-summary: rewrite the section summary to account for the new material, in the
-creator's voice. If nothing changed, return the existing summary unchanged.
+You receive existing_brain_section (current section) plus new_video_captions and new_video_transcripts.
+ADD new points supported by the new material; do not duplicate. Keep the creator's voice.
+Return JSON with exactly one top-level key "{section_key}" in the same shape as the initial brain section.
+points: max 8. evidence: max 3.
 """
 
 
@@ -377,46 +348,6 @@ def _merge_manual_into_sections(
     return base
 
 
-def _stats_batch_size(stats: Optional[Mapping[str, Any]]) -> int:
-    """Batch size for this run (request override or env default)."""
-    if isinstance(stats, Mapping):
-        try:
-            raw = int(stats.get("batch_size") or 0)
-            if raw >= 1:
-                return max(1, min(30, raw))
-        except (TypeError, ValueError):
-            pass
-    return _process_batch_size()
-
-
-def _clamp_batch_size(value: Optional[int]) -> int:
-    if value is None:
-        return _process_batch_size()
-    try:
-        return max(1, min(30, int(value)))
-    except (TypeError, ValueError):
-        return _process_batch_size()
-
-
-def _append_debug_log(
-    coach_id: str,
-    event: str,
-    *,
-    detail: Optional[Mapping[str, Any]] = None,
-) -> None:
-    """Append a timestamped debug event (kept for scrape-1 debugging UI)."""
-    row = _row(coach_id) or {}
-    stats = row.get("source_stats") if isinstance(row.get("source_stats"), Mapping) else {}
-    if not stats.get("debug_mode"):
-        return
-    log = list(stats.get("debug_log") or [])
-    entry: Dict[str, Any] = {"at": _now_iso(), "event": event}
-    if detail:
-        entry["detail"] = dict(detail)
-    log.append(entry)
-    _patch_source_stats(coach_id, {"debug_log": log[-60:]})
-
-
 def serialize(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     if not row:
         return {
@@ -448,8 +379,7 @@ def serialize(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
         "started_at": row.get("started_at"),
         "generated_at": row.get("generated_at"),
         "last_synced_at": row.get("last_synced_at"),
-        # Canonical Learn-more size (not the last debug/override pass).
-        "batch_size": _process_batch_size(),
+        "batch_size": _VIDEO_BATCH,
         "can_learn_more": status == "active" and bool(row.get("sections")),
     }
 
@@ -581,14 +511,8 @@ def _resolve_handle(coach: Mapping[str, Any], handle: Optional[str]) -> str:
     return cleaned
 
 
-def start_build(
-    coach: Mapping[str, Any],
-    handle: Optional[str],
-    *,
-    batch_size: Optional[int] = None,
-    debug: bool = False,
-) -> Dict[str, Any]:
-    """Start a learning batch (first connect, Learn N more, or debug scrape-1)."""
+def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, Any]:
+    """Start a 10-video learning batch (first connect or Learn 10 more)."""
     coach_id = str(coach["id"])
     cleaned = _resolve_handle(coach, handle)
     existing = _row(coach_id)
@@ -606,27 +530,6 @@ def start_build(
             return serialize(existing)
 
     initial = not bool(existing and existing.get("sections"))
-    resolved_batch = 1 if debug else _clamp_batch_size(batch_size)
-    source_stats: Dict[str, Any] = {
-        "stage": "scraping",
-        "sync_mode": "initial" if initial else "incremental",
-        "batch_size": resolved_batch,
-        "videos_found": 0,
-        "transcribed": 0,
-    }
-    if debug or resolved_batch == 1:
-        source_stats["debug_mode"] = True
-        source_stats["debug_log"] = [
-            {
-                "at": _now_iso(),
-                "event": "build_started",
-                "detail": {
-                    "batch_size": resolved_batch,
-                    "sync_mode": "initial" if initial else "incremental",
-                    "handle": cleaned,
-                },
-            }
-        ]
     row = _upsert(
         coach_id,
         {
@@ -634,7 +537,13 @@ def start_build(
             "sync_enabled": False,
             "status": "running",
             "source_handle": cleaned,
-            "source_stats": source_stats,
+            "source_stats": {
+                "stage": "scraping",
+                "sync_mode": "initial" if initial else "incremental",
+                "batch_size": _VIDEO_BATCH,
+                "videos_found": 0,
+                "transcribed": 0,
+            },
             "error": None,
             "started_at": _now_iso(),
         },
@@ -816,19 +725,6 @@ async def _transcribe_urls(
     return transcripts, snippets, attempted
 
 
-def _debug_video_from_item(item: Mapping[str, Any]) -> Dict[str, Any]:
-    caption = apify_tiktok_profile.pick_caption(item) or ""
-    return {
-        "id": _video_key(item),
-        "url": apify_tiktok_profile.pick_video_url(item),
-        "play_count": _play_count(item),
-        "caption": caption[:1200],
-        "caption_chars": len(caption),
-        "transcript": None,
-        "transcript_chars": 0,
-    }
-
-
 async def _gather_new_material(
     coach_id: str,
     handle: str,
@@ -837,11 +733,7 @@ async def _gather_new_material(
     initial: bool,
     resume_stats: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    row_stats = (_row(coach_id) or {}).get("source_stats")
-    row_stats = row_stats if isinstance(row_stats, Mapping) else {}
-    batch_size = _stats_batch_size(resume_stats or row_stats)
-    debug_mode = bool((resume_stats or row_stats).get("debug_mode")) or batch_size == 1
-    target = min(_transcribe_target(initial=initial), batch_size)
+    target = _transcribe_target(initial=initial)
 
     if resume_stats and str(resume_stats.get("stage") or "") == "transcribing":
         saved = _corpus_from_stats(resume_stats)
@@ -856,7 +748,6 @@ async def _gather_new_material(
                     {
                         "stage": "transcribing",
                         "sync_mode": "initial" if initial else "incremental",
-                        "batch_size": batch_size,
                         "videos_found": saved["videos_found"],
                         "new_items": saved["new_items"],
                         "captions": len(resume_captions),
@@ -893,17 +784,13 @@ async def _gather_new_material(
             _persist_corpus_stats(coach_id, corpus)
             return corpus
 
-    _append_debug_log(
-        coach_id,
-        "scrape_started",
-        detail={"handle": handle, "batch_size": batch_size, "fetch_limit": _fetch_limit(initial=initial)},
-    )
-    scrape_limit = max(batch_size, _fetch_limit(initial=initial) if not initial else batch_size)
+    scrape_limit = _fetch_limit(initial=initial)
+    batch_size = _process_batch_size()
+    target = min(target, batch_size)
     videos = await apify_tiktok_profile.fetch_profile_videos(
         handle, results_per_page=scrape_limit
     )
     if not videos:
-        _append_debug_log(coach_id, "scrape_empty", detail={"handle": handle})
         if initial:
             raise CreatorBrainError("no_videos_found")
         return {
@@ -914,37 +801,14 @@ async def _gather_new_material(
             "new_video_ids": [],
         }
 
-    # Prefer durable URL history (data/) when present; fall back to ingested ids.
-    try:
-        from app.services import creator_brain_data
-
-        url_history = creator_brain_data.load_url_history()
-    except Exception:  # noqa: BLE001
-        creator_brain_data = None  # type: ignore[assignment]
-        url_history = {}
-
-    def _unseen(item: Mapping[str, Any]) -> bool:
-        vid = _video_key(item) or ""
-        if vid and vid in ingested:
-            return False
-        url = apify_tiktok_profile.pick_video_url(item)
-        if url and creator_brain_data and creator_brain_data.is_url_scraped(url, url_history):
-            return False
-        return True
-
     if initial:
-        pool = [item for item in videos if _unseen(item)][:batch_size]
-        if not pool:
-            pool = list(videos)[:batch_size]
+        pool = list(videos)[:batch_size]
     else:
-        pool = [item for item in videos if _unseen(item)][:batch_size]
+        pool = [item for item in videos if (_video_key(item) or "") not in ingested][
+            :batch_size
+        ]
 
     if not initial and not pool:
-        _append_debug_log(
-            coach_id,
-            "no_new_videos",
-            detail={"videos_found": len(videos), "already_ingested": len(ingested)},
-        )
         return {
             "videos_found": len(videos),
             "new_items": 0,
@@ -970,41 +834,20 @@ async def _gather_new_material(
         if vid and vid not in new_video_ids:
             new_video_ids.append(vid)
 
-    # Only claim a "video under test" when the batch really is one video.
-    # Transcripts come back from `_transcribe_urls` in completion order over a
-    # play-count-ranked queue, so with a multi-video pool `transcripts[0]` is not
-    # `pool[0]`'s transcript — pairing them positionally would show one video's
-    # caption above another video's words. `debug_mode` can be stale-true from an
-    # earlier 1-video run, so batch size is what decides this, not the flag.
-    debug_video = (
-        _debug_video_from_item(pool[0]) if debug_mode and len(pool) == 1 else None
-    )
     snippets: List[str] = []
-    scrape_patch: Dict[str, Any] = {
-        "stage": "transcribing",
-        "sync_mode": "initial" if initial else "incremental",
-        "batch_size": batch_size,
-        "debug_mode": debug_mode,
-        "videos_found": len(videos),
-        "new_items": len(pool),
-        "captions": len(captions),
-        "scraped_samples": captions[:_MAX_SCRAPED_SAMPLES],
-        "transcribe_target": target,
-        "transcribed": 0,
-        "recent_snippets": [],
-    }
-    if debug_video:
-        scrape_patch["debug_video"] = debug_video
-    _patch_source_stats(coach_id, scrape_patch)
-    _append_debug_log(
+    _patch_source_stats(
         coach_id,
-        "scrape_done",
-        detail={
+        {
+            "stage": "transcribing",
+            "sync_mode": "initial" if initial else "incremental",
+            "batch_size": batch_size,
             "videos_found": len(videos),
-            "pool": len(pool),
+            "new_items": len(pool),
             "captions": len(captions),
-            "video_id": (debug_video or {}).get("id"),
-            "play_count": (debug_video or {}).get("play_count"),
+            "scraped_samples": captions[:_MAX_SCRAPED_SAMPLES],
+            "transcribe_target": target,
+            "transcribed": 0,
+            "recent_snippets": [],
         },
     )
 
@@ -1014,13 +857,12 @@ async def _gather_new_material(
         url = apify_tiktok_profile.pick_video_url(item)
         if url:
             transcribe_queue.append(url)
-    transcribe_queue = transcribe_queue[: max(target * 2, 1)]
+    transcribe_queue = transcribe_queue[: target * 2]
     _patch_source_stats(
         coach_id,
         {
             "stage": "transcribing",
             "sync_mode": "initial" if initial else "incremental",
-            "batch_size": batch_size,
             "videos_found": len(videos),
             "new_items": len(pool),
             "captions": len(captions),
@@ -1032,11 +874,6 @@ async def _gather_new_material(
             "corpus_transcripts": [],
             "corpus_video_ids": new_video_ids,
         },
-    )
-    _append_debug_log(
-        coach_id,
-        "transcribe_started",
-        detail={"queue": len(transcribe_queue), "target": target},
     )
 
     transcripts, snippets, attempted = await _transcribe_urls(
@@ -1051,44 +888,6 @@ async def _gather_new_material(
         transcribe_queue=transcribe_queue,
         existing_snippets=snippets,
     )
-
-    # Same reasoning as above: attach the transcript only when there is exactly
-    # one video, so the caption and the transcript are guaranteed to be the same
-    # video's.
-    if debug_video and len(pool) == 1 and transcripts:
-        existing_debug = ((_row(coach_id) or {}).get("source_stats") or {}).get("debug_video")
-        debug_video_update = dict(existing_debug) if isinstance(existing_debug, Mapping) else {}
-        debug_video_update["transcript"] = transcripts[0]
-        debug_video_update["transcript_chars"] = len(transcripts[0])
-        _patch_source_stats(coach_id, {"debug_video": debug_video_update})
-    _append_debug_log(
-        coach_id,
-        "transcribe_done",
-        detail={
-            "transcribed": len(transcripts),
-            "attempted": attempted,
-            "transcript_chars": len(transcripts[0]) if transcripts else 0,
-        },
-    )
-
-    # Persist every URL we processed into data/ history (shared with the 100/day cron).
-    if creator_brain_data is not None:
-        for item in pool:
-            url = apify_tiktok_profile.pick_video_url(item)
-            if not url:
-                continue
-            caption = apify_tiktok_profile.pick_caption(item) or ""
-            creator_brain_data.record_scraped_url(
-                url,
-                handle=handle,
-                video_id=_video_key(item),
-                coach_id=coach_id,
-                status="debug" if debug_mode else "ingested",
-                transcript_chars=len(transcripts[0]) if transcripts and debug_mode else 0,
-                caption_chars=len(caption),
-                play_count=_play_count(item),
-                source="debug" if debug_mode else "learn",
-            )
 
     if initial and not transcripts and captions:
         _LOG.info(
@@ -1175,13 +974,9 @@ async def _distill_sections_incremental(
 
     total = len(SECTION_ORDER)
     start_index = max(0, min(start_index, total))
-    prior_stats = (_row(coach_id) or {}).get("source_stats")
-    prior_stats = prior_stats if isinstance(prior_stats, Mapping) else {}
-    batch_size = _stats_batch_size(prior_stats)
     base_stats = {
         "stage": "distilling",
         "sync_mode": "initial" if initial else "incremental",
-        "batch_size": batch_size,
         "videos_found": corpus["videos_found"],
         "new_items": corpus["new_items"],
         "captions": len(corpus["captions"]),
@@ -1197,27 +992,10 @@ async def _distill_sections_incremental(
         },
     )
     _persist_corpus_stats(coach_id, corpus, extra=base_stats)
-    _append_debug_log(
-        coach_id,
-        "distill_started",
-        detail={"sections_total": total, "start_index": start_index},
-    )
-
-    total_added = 0
-    total_rejected = 0
-    sections_touched: List[str] = []
-    # Per-section contribution for this batch — debug UI shows all eight
-    # (tone, programming, never-recommends, …), not only the last key finished.
-    batch_section_previews: List[Dict[str, Any]] = []
 
     for index, (key, title) in enumerate(SECTION_ORDER):
         if index < start_index:
             continue
-        _append_debug_log(
-            coach_id,
-            "distill_section_started",
-            detail={"section_key": key, "index": index + 1, "total": total},
-        )
         if initial:
             payload = {
                 "creator_tiktok_handle": handle,
@@ -1236,18 +1014,13 @@ async def _distill_sections_incremental(
                 "creator_tiktok_handle": handle,
                 "section_key": key,
                 "section_title": title,
-                # The full existing rule list, so the model can tell what's
-                # actually new instead of guessing from a summary.
-                "existing_points": list((sections.get(key) or {}).get("points") or []),
-                "existing_summary": (sections.get(key) or {}).get("summary") or "",
+                "existing_brain_section": (existing_sections or {}).get(key),
                 "new_video_captions": corpus["captions"],
                 "new_video_transcripts": corpus["transcripts"],
             }
             prompt = _MERGE_SECTION_PROMPT.format(
                 section_key=key,
                 section_title=title,
-                point_limit=_distilled_point_limit(),
-                evidence_limit=_distilled_evidence_limit(),
             )
             label = "creator_brain_section_merge"
 
@@ -1256,127 +1029,24 @@ async def _distill_sections_incremental(
             payload,
             label=label,
             temperature=0.25 if initial else 0.2,
-            max_tokens=1800,
+            max_tokens=1200,
         )
         section_raw = raw.get(key) if isinstance(raw, Mapping) else {}
         new_section = _normalize_one_section(key, title, section_raw)
-
-        prior_points = list((sections.get(key) or {}).get("points") or [])
-        duplicates: List[Dict[str, Any]] = []
-
-        if initial:
-            # First run: the model's points ARE the section. Still de-dupe within
-            # the batch so one video can't contribute three phrasings of a rule.
-            novelty = await creator_brain_dedupe.filter_novel(
-                new_section.get("points") or [], []
-            )
-            added_points = novelty.novel
-            duplicates = novelty.duplicates
-            new_section["points"] = added_points
-            carried_over = 0
-        else:
-            # The merge prompt returns ONLY new points. Gate them on semantic
-            # novelty against every existing rule, then append — a rephrasing of
-            # something the brain already says is not a contribution.
-            novelty = await creator_brain_dedupe.filter_novel(
-                new_section.get("points") or [], prior_points
-            )
-            added_points = novelty.novel
-            duplicates = novelty.duplicates
-            # merge_points guarantees new rules survive the cap; the old
-            # `(existing + new)[:limit]` silently dropped them once full.
-            new_section["points"] = creator_brain_dedupe.merge_points(
-                prior_points, added_points, limit=_distilled_point_limit()
-            )
-            carried_over = len(new_section["points"]) - len(added_points)
-            # An empty summary from the model must not blank an existing one.
-            if not new_section.get("summary"):
-                new_section["summary"] = (sections.get(key) or {}).get("summary") or ""
-
         if initial or new_section["points"] or new_section["summary"]:
             sections[key] = new_section
-        section_preview: Dict[str, Any] = {
-            "section_key": key,
-            "section_title": title,
-            "summary": new_section.get("summary") or "",
-            "points": list(new_section.get("points") or [])[:4],
-            "confidence": new_section.get("confidence") or "low",
-            "evidence_count": len(new_section.get("evidence") or []),
-            # Provenance so the UI can separate "the brain so far" from
-            # "what this run added".
-            "cumulative": not initial,
-            "added_points": added_points[:6],
-            "added_count": len(added_points),
-            "carried_over_count": max(0, carried_over),
-            "batch_video_ids": list(corpus.get("new_video_ids") or [])[:5],
-            # Rules the model proposed that the brain already said. Surfaced
-            # so "0 new rules" is explainable rather than mysterious.
-            "rejected_duplicates": [
-                {
-                    "candidate": d["candidate"][:160],
-                    "duplicate_of": str(d.get("duplicate_of") or "")[:160],
-                    "similarity": d.get("similarity"),
-                }
-                for d in duplicates[:4]
-            ],
-            "rejected_count": len(duplicates),
-        }
-        batch_section_previews.append(section_preview)
-        section_patch = {
-            **base_stats,
-            "sections_done": index + 1,
-            "last_section_key": key,
-            "last_section_preview": section_preview,
-            "last_batch_section_previews": batch_section_previews,
-        }
         _upsert(
             coach_id,
             {
                 "sections": sections,
-                "source_stats": _merge_source_stats(coach_id, section_patch),
+                "source_stats": _merge_source_stats(
+                    coach_id,
+                    {**base_stats, "sections_done": index + 1},
+                ),
             },
         )
-        _persist_corpus_stats(coach_id, corpus, extra=section_patch)
-        _append_debug_log(
-            coach_id,
-            "distill_section_done",
-            detail={
-                "section_key": key,
-                "points": len(new_section.get("points") or []),
-                "added": len(added_points),
-                "rejected_duplicates": len(duplicates),
-                "carried_over": max(0, carried_over),
-                "confidence": new_section.get("confidence"),
-                "summary_chars": len(new_section.get("summary") or ""),
-            },
-        )
-        total_added += len(added_points)
-        total_rejected += len(duplicates)
-        if added_points:
-            sections_touched.append(key)
+        _persist_corpus_stats(coach_id, corpus, extra={**base_stats, "sections_done": index + 1})
 
-    # Did this batch teach the brain anything at all? A batch that adds nothing
-    # across all eight sections is either duplicate content or a pipeline problem,
-    # and either way it should be visible rather than silent.
-    _patch_source_stats(
-        coach_id,
-        {
-            "last_batch_added_rules": total_added,
-            "last_batch_rejected_duplicates": total_rejected,
-            "last_batch_sections_touched": sections_touched,
-            "last_batch_section_previews": batch_section_previews,
-        },
-    )
-    _append_debug_log(
-        coach_id,
-        "distill_done",
-        detail={
-            "sections": len(sections),
-            "rules_added": total_added,
-            "duplicates_rejected": total_rejected,
-            "sections_touched": sections_touched,
-        },
-    )
     return sections
 
 
@@ -1542,14 +1212,6 @@ async def generate_from_corpus(
         )
         section_raw = raw.get(key) if isinstance(raw, Mapping) else {}
         new_section = _normalize_one_section(key, title, section_raw)
-
-        # Same novelty gate as the merge path: a regenerate must not turn one
-        # rule into three phrasings of it.
-        novelty = await creator_brain_dedupe.filter_novel(
-            new_section.get("points") or [], []
-        )
-        new_section["points"] = novelty.novel
-
         if new_section["points"] or new_section["summary"]:
             sections[key] = new_section
 
@@ -1609,33 +1271,6 @@ async def generate_from_corpus(
     return sections
 
 
-def _debug_stats_carry(stats: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
-    """Keep scrape-1 debug fields after a run finishes so the UI can inspect them."""
-    if not isinstance(stats, Mapping) or not stats.get("debug_mode"):
-        return {}
-    carry: Dict[str, Any] = {"debug_mode": True}
-    for key in (
-        "debug_log",
-        "debug_video",
-        "batch_size",
-        "scraped_samples",
-        "recent_snippets",
-        "corpus_captions",
-        "corpus_transcripts",
-        "corpus_video_ids",
-        "transcribe_queue",
-        "last_section_key",
-        "last_section_preview",
-        "last_batch_section_previews",
-        "last_batch_added_rules",
-        "last_batch_rejected_duplicates",
-        "last_batch_sections_touched",
-    ):
-        if key in stats:
-            carry[key] = stats[key]
-    return carry
-
-
 async def run_build(coach_id: str, handle: str) -> None:
     """Run one ingestion pass (initial or incremental). Never raises."""
     await run_sync(coach_id, handle)
@@ -1692,20 +1327,6 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
                     list(corpus.get("new_video_ids") or []),
                 )
                 now = _now_iso()
-                live_stats = (_row(coach_id) or {}).get("source_stats")
-                done_stats = {
-                    "stage": "done",
-                    "sync_mode": str(stats.get("sync_mode") or ("initial" if initial else "incremental")),
-                    "batch_size": _stats_batch_size(stats),
-                    "videos_found": corpus["videos_found"],
-                    "new_items": corpus["new_items"],
-                    "captions": len(corpus["captions"]),
-                    "transcribed": len(corpus["transcripts"]),
-                    "total_ingested": next_ingestion["total_ingested"],
-                    **_debug_stats_carry(
-                        live_stats if isinstance(live_stats, Mapping) else stats
-                    ),
-                }
                 _upsert(
                     coach_id,
                     {
@@ -1715,13 +1336,16 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
                         "generated_at": now,
                         "last_synced_at": now,
                         "ingestion_state": next_ingestion,
-                        "source_stats": done_stats,
+                        "source_stats": {
+                            "stage": "done",
+                            "sync_mode": str(stats.get("sync_mode") or ("initial" if initial else "incremental")),
+                            "videos_found": corpus["videos_found"],
+                            "new_items": corpus["new_items"],
+                            "captions": len(corpus["captions"]),
+                            "transcribed": len(corpus["transcripts"]),
+                            "total_ingested": next_ingestion["total_ingested"],
+                        },
                     },
-                )
-                _append_debug_log(
-                    coach_id,
-                    "build_done",
-                    detail={"total_ingested": next_ingestion["total_ingested"], "resumed": True},
                 )
                 _LOG.info(
                     "creator brain resumed distill for coach %s (@%s) from section %d",
@@ -1741,7 +1365,6 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
         )
 
         if not initial and corpus["new_items"] == 0:
-            live_stats = (_row(coach_id) or {}).get("source_stats")
             _upsert(
                 coach_id,
                 {
@@ -1751,18 +1374,13 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
                     "source_stats": {
                         "stage": "done",
                         "sync_mode": "incremental",
-                        "batch_size": _stats_batch_size(stats),
                         "videos_found": corpus["videos_found"],
                         "new_items": 0,
                         "captions": 0,
                         "transcribed": 0,
-                        **_debug_stats_carry(
-                            live_stats if isinstance(live_stats, Mapping) else stats
-                        ),
                     },
                 },
             )
-            _append_debug_log(coach_id, "build_done", detail={"noop": True})
             _LOG.info("creator brain sync noop for coach %s (@%s)", coach_id, handle)
             return
 
@@ -1781,20 +1399,6 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
 
         next_ingestion = _merge_ingestion_state(ingestion_state, corpus["new_video_ids"])
         now = _now_iso()
-        live_stats = (_row(coach_id) or {}).get("source_stats")
-        done_stats = {
-            "stage": "done",
-            "sync_mode": "initial" if initial else "incremental",
-            "batch_size": _stats_batch_size(
-                live_stats if isinstance(live_stats, Mapping) else stats
-            ),
-            "videos_found": corpus["videos_found"],
-            "new_items": corpus["new_items"],
-            "captions": len(corpus["captions"]),
-            "transcribed": len(corpus["transcripts"]),
-            "total_ingested": next_ingestion["total_ingested"],
-            **_debug_stats_carry(live_stats if isinstance(live_stats, Mapping) else stats),
-        }
         _upsert(
             coach_id,
             {
@@ -1804,16 +1408,15 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
                 "generated_at": now,
                 "last_synced_at": now,
                 "ingestion_state": next_ingestion,
-                "source_stats": done_stats,
-            },
-        )
-        _append_debug_log(
-            coach_id,
-            "build_done",
-            detail={
-                "total_ingested": next_ingestion["total_ingested"],
-                "new_items": corpus["new_items"],
-                "transcripts": len(corpus["transcripts"]),
+                "source_stats": {
+                    "stage": "done",
+                    "sync_mode": "initial" if initial else "incremental",
+                    "videos_found": corpus["videos_found"],
+                    "new_items": corpus["new_items"],
+                    "captions": len(corpus["captions"]),
+                    "transcribed": len(corpus["transcripts"]),
+                    "total_ingested": next_ingestion["total_ingested"],
+                },
             },
         )
         _LOG.info(

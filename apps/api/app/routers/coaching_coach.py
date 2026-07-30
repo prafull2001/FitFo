@@ -3996,16 +3996,6 @@ def edit_client_message(
 
 class CreatorBrainBuildRequest(BaseModel):
     tiktok_handle: Optional[str] = Field(default=None, max_length=80)
-    batch_size: Optional[int] = Field(
-        default=None,
-        ge=1,
-        le=30,
-        description="Override videos processed this pass (1-30). Defaults to env / 10.",
-    )
-    debug: bool = Field(
-        default=False,
-        description="Scrape-1 debug mode: forces batch_size=1 and keeps a step-by-step log.",
-    )
 
 
 class CreatorBrainSectionRequest(BaseModel):
@@ -4046,16 +4036,11 @@ def build_creator_brain(
     background_tasks: BackgroundTasks,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    """Start a Creator Brain batch (Connect, Learn more, or debug scrape-1)."""
+    """Start a 10-video Creator Brain batch (first Connect or Learn more)."""
     if not coaching_creator_brain.is_enabled_for(coach):
         raise HTTPException(status_code=403, detail="creator_brain_not_available")
     try:
-        brain = coaching_creator_brain.start_build(
-            coach,
-            body.tiktok_handle,
-            batch_size=body.batch_size,
-            debug=bool(body.debug),
-        )
+        brain = coaching_creator_brain.start_build(coach, body.tiktok_handle)
     except coaching_creator_brain.CreatorBrainError as exc:
         detail = str(exc)
         status_code = 409 if detail in ("build_already_running", "brain_already_enabled") else 400
@@ -4070,110 +4055,6 @@ def build_creator_brain(
             coaching_creator_brain.run_build, str(coach["id"]), brain["source_handle"]
         )
     return {"enabled": True, "brain": brain}
-
-
-class CreatorBrainDataToggleRequest(BaseModel):
-    enabled: bool = True
-
-
-class CreatorBrainDataRunRequest(BaseModel):
-    limit: Optional[int] = Field(default=None, ge=1, le=100)
-    dry_run: bool = False
-
-
-@router.get("/creator-brain/data")
-def get_creator_brain_data(
-    coach: Dict[str, Any] = Depends(require_coach),
-) -> Dict[str, Any]:
-    """URL history, daily 100-cap progress, and resume cursor (VC-cron style)."""
-    if not coaching_creator_brain.is_enabled_for(coach):
-        raise HTTPException(status_code=403, detail="creator_brain_not_available")
-    from app.services import creator_brain_data
-
-    brain = coaching_creator_brain.get_brain(str(coach["id"]))
-    handle = str(brain.get("source_handle") or coaching_creator_brain.default_handle(coach) or "")
-    return creator_brain_data.get_data_status(handle=handle or None, coach_id=str(coach["id"]))
-
-
-@router.post("/creator-brain/data/cron")
-def toggle_creator_brain_data_cron(
-    body: CreatorBrainDataToggleRequest,
-    coach: Dict[str, Any] = Depends(require_coach),
-) -> Dict[str, Any]:
-    """Enable/disable the 100/day scrape cron for this coach's TikTok handle."""
-    if not coaching_creator_brain.is_enabled_for(coach):
-        raise HTTPException(status_code=403, detail="creator_brain_not_available")
-    from app.services import creator_brain_data
-
-    brain = coaching_creator_brain.get_brain(str(coach["id"]))
-    handle = str(brain.get("source_handle") or coaching_creator_brain.default_handle(coach) or "")
-    if body.enabled:
-        if not handle:
-            raise HTTPException(status_code=400, detail="tiktok_handle_required")
-        return creator_brain_data.enable_data_cron(handle=handle, coach_id=str(coach["id"]))
-    return creator_brain_data.disable_data_cron("stopped_by_coach")
-
-
-@router.post("/creator-brain/data/run", status_code=202)
-def run_creator_brain_data_pass(
-    body: CreatorBrainDataRunRequest,
-    background_tasks: BackgroundTasks,
-    coach: Dict[str, Any] = Depends(require_coach),
-) -> Dict[str, Any]:
-    """Run one data pass now (or dry-run preview). Respects the daily 100 cap."""
-    if not coaching_creator_brain.is_enabled_for(coach):
-        raise HTTPException(status_code=403, detail="creator_brain_not_available")
-    from app.services import creator_brain_data
-
-    brain = coaching_creator_brain.get_brain(str(coach["id"]))
-    handle = str(brain.get("source_handle") or coaching_creator_brain.default_handle(coach) or "")
-    if not handle:
-        raise HTTPException(status_code=400, detail="tiktok_handle_required")
-    coach_id = str(coach["id"])
-
-    if body.dry_run:
-        try:
-            import asyncio
-
-            result = asyncio.run(
-                creator_brain_data.run_data_pass(
-                    handle=handle,
-                    coach_id=coach_id,
-                    limit=body.limit or 5,
-                    dry_run=True,
-                    source="manual",
-                )
-            )
-        except creator_brain_data.CreatorBrainDataError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except Exception as exc:  # noqa: BLE001
-            _LOG.exception("creator brain data dry-run failed")
-            raise HTTPException(status_code=503, detail=str(exc)[:200]) from exc
-        return {"ok": True, "result": result.__dict__}
-
-    def _job() -> None:
-        try:
-            import asyncio
-
-            asyncio.run(
-                creator_brain_data.run_data_pass(
-                    handle=handle,
-                    coach_id=coach_id,
-                    limit=body.limit,
-                    dry_run=False,
-                    source="manual",
-                )
-            )
-        except Exception:
-            _LOG.exception("creator brain data manual run failed coach=%s", coach_id)
-
-    background_tasks.add_task(_job)
-    return {
-        "ok": True,
-        "queued": True,
-        "daily": creator_brain_data.daily_progress(),
-        "status": creator_brain_data.get_data_status(handle=handle, coach_id=coach_id),
-    }
 
 
 @router.put("/creator-brain/sections/{section_key}")
