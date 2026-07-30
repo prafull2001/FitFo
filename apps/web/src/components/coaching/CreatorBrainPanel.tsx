@@ -332,6 +332,32 @@ function CreatorBrainMotionStyles() {
       .creator-brain-cta:not(:disabled):hover::after {
         animation: creator-brain-sheen 0.85s ease;
       }
+      @keyframes creator-brain-debug-pulse {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.25); }
+        50% { box-shadow: 0 0 0 6px rgba(251, 191, 36, 0); }
+      }
+      .creator-brain-debug-btn {
+        position: relative;
+        overflow: hidden;
+        transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+      }
+      .creator-brain-debug-btn::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,0.22) 50%, transparent 65%);
+        transform: translateX(-120%);
+        pointer-events: none;
+      }
+      .creator-brain-debug-btn-busy {
+        animation: creator-brain-debug-pulse 1.4s ease-in-out infinite;
+      }
+      .creator-brain-debug-btn-busy::after {
+        animation: creator-brain-sheen 1.1s ease-in-out infinite;
+      }
+      .creator-brain-debug-panel {
+        animation: creator-brain-fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
       .creator-brain-input:focus-within {
         border-color: rgba(255,90,20,0.45);
         box-shadow: 0 0 0 3px rgba(255,90,20,0.08);
@@ -342,7 +368,10 @@ function CreatorBrainMotionStyles() {
         .creator-brain-orb-ring,
         .creator-brain-orb-busy,
         .creator-brain-dot,
-        .creator-brain-cta:not(:disabled):hover::after {
+        .creator-brain-cta:not(:disabled):hover::after,
+        .creator-brain-debug-btn-busy,
+        .creator-brain-debug-btn-busy::after,
+        .creator-brain-debug-panel {
           animation: none !important;
         }
       }
@@ -707,7 +736,7 @@ function DebugProcessPanel({ brain }: { brain: CreatorBrain | null }) {
   if (!stats?.debug_mode) return null;
 
   return (
-    <div className="space-y-4 rounded-2xl border border-amber-500/25 bg-amber-500/5 px-5 py-5 sm:px-6">
+    <div className="creator-brain-debug-panel w-full space-y-4 rounded-2xl border border-amber-500/25 bg-amber-500/5 px-5 py-5 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-amber-300">
@@ -1303,6 +1332,7 @@ function ActivePhase({
   brain,
   stillBuilding = false,
   learningMore = false,
+  debugging = false,
   onLearnMore,
   onDebugOne,
   onSaveSection,
@@ -1311,6 +1341,8 @@ function ActivePhase({
   brain: CreatorBrain;
   stillBuilding?: boolean;
   learningMore?: boolean;
+  /** Scrape-1 pass in flight — animate that button, not Learn more. */
+  debugging?: boolean;
   onLearnMore?: () => void;
   onDebugOne?: () => void;
   onSaveSection: (
@@ -1347,16 +1379,19 @@ function ActivePhase({
   const totalIngested =
     brain.ingestion?.total_ingested ?? brain.source_stats?.total_ingested ?? 0;
   const lastSynced = brain.last_synced_at || brain.generated_at;
-  const canLearnMore = Boolean(brain.can_learn_more ?? true) && !stillBuilding && !learningMore;
+  const busy = stillBuilding || learningMore || debugging;
+  const canLearnMore = Boolean(brain.can_learn_more ?? true) && !busy;
   const showDebugPanel =
     Boolean(brain.source_stats?.debug_mode) &&
-    (stillBuilding || Boolean(brain.source_stats?.debug_log?.length));
+    (stillBuilding || debugging || Boolean(brain.source_stats?.debug_log?.length));
+  const scrapeBusy = debugging || (stillBuilding && Boolean(brain.source_stats?.debug_mode));
+  const learnBusy = (stillBuilding || learningMore) && !scrapeBusy;
 
   return (
-    <div className="space-y-4">
+    <div className="w-full space-y-4">
       {stillBuilding ? <SyncProgressCard brain={brain} /> : null}
       {!stillBuilding && showDebugPanel ? <DebugProcessPanel brain={brain} /> : null}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-4 sm:px-5">
+      <div className="flex w-full flex-col gap-4 rounded-2xl border border-border-soft bg-surface px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="min-w-0 flex-1 space-y-1.5">
           <p className="text-[11px] font-bold uppercase tracking-wide text-primary">I&apos;m live</p>
           {brain.source_handle ? (
@@ -1381,31 +1416,44 @@ function ActivePhase({
             I only learn when you ask. Each pass digests up to {batchSize} more videos.
           </p>
         </div>
-        <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
+        <div
+          className={`flex w-full flex-col items-stretch gap-2 ${
+            scrapeBusy ? "sm:max-w-none" : "sm:max-w-xs sm:shrink-0"
+          }`}
+        >
           {onLearnMore ? (
             <button
               type="button"
               onClick={onLearnMore}
               disabled={!canLearnMore}
-              className="creator-brain-cta inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13px] font-semibold text-black transition duration-200 hover:-translate-y-px hover:shadow-[0_12px_28px_-12px_rgba(255,90,20,0.75)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-none"
+              className="creator-brain-cta inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13px] font-semibold text-black transition duration-200 hover:-translate-y-px hover:shadow-[0_12px_28px_-12px_rgba(255,90,20,0.75)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-none"
             >
-              {stillBuilding || learningMore ? (
+              {learnBusy ? (
                 <Loader2 className="animate-spin" size={15} />
               ) : (
                 <Sparkles size={15} />
               )}
-              {stillBuilding || learningMore ? "Learning…" : `Learn ${batchSize} more`}
+              {learnBusy ? "Learning…" : `Learn ${batchSize} more`}
             </button>
           ) : null}
           {onDebugOne ? (
             <button
               type="button"
               onClick={onDebugOne}
-              disabled={!canLearnMore}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-[12px] font-semibold text-amber-200 transition hover:border-amber-500/55 hover:bg-amber-500/15 disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={!canLearnMore && !scrapeBusy}
+              aria-busy={scrapeBusy}
+              className={`creator-brain-debug-btn inline-flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[13px] font-semibold transition disabled:cursor-not-allowed ${
+                scrapeBusy
+                  ? "creator-brain-debug-btn-busy border-amber-400/60 bg-amber-500/20 text-amber-100"
+                  : "border-amber-500/35 bg-amber-500/10 text-amber-200 hover:border-amber-500/55 hover:bg-amber-500/15 disabled:opacity-40"
+              }`}
             >
-              <Bug size={14} />
-              Scrape 1 video
+              {scrapeBusy ? (
+                <Loader2 className="animate-spin" size={15} />
+              ) : (
+                <Bug size={15} />
+              )}
+              {scrapeBusy ? "Scraping 1…" : "Scrape 1 video"}
             </button>
           ) : null}
         </div>
@@ -1660,10 +1708,15 @@ function DataPhase({
             type="button"
             disabled={busy || !canDebug}
             onClick={onDebugOne}
-            className="inline-flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-[12px] font-semibold text-amber-200 transition hover:bg-amber-500/15 disabled:opacity-40"
+            aria-busy={debugging}
+            className={`creator-brain-debug-btn inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold transition disabled:opacity-40 sm:flex-none ${
+              debugging
+                ? "creator-brain-debug-btn-busy border-amber-400/60 bg-amber-500/20 text-amber-100"
+                : "border-amber-500/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15"
+            }`}
           >
             {debugging ? <Loader2 className="animate-spin" size={14} /> : <Bug size={14} />}
-            Debug scrape 1
+            {debugging ? "Scraping 1…" : "Debug scrape 1"}
           </button>
           <button
             type="button"
@@ -1765,6 +1818,8 @@ export function CreatorBrainPanel() {
   const [handle, setHandle] = useState("");
   const [handleTouched, setHandleTouched] = useState(false);
   const [starting, setStarting] = useState(false);
+  /** True from Scrape-1 click until that debug pass finishes. */
+  const [debugPass, setDebugPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<CreatorBrainTab>("brain");
   const pollTimer = useRef<number | null>(null);
@@ -1772,6 +1827,8 @@ export function CreatorBrainPanel() {
   const brain = state?.brain ?? null;
   const syncing = brainIsSyncing(brain);
   const running = brain?.status === "running";
+  const debugging =
+    debugPass || (syncing && Boolean(brain?.source_stats?.debug_mode));
 
   const load = useCallback(async () => {
     try {
@@ -1805,9 +1862,16 @@ export function CreatorBrainPanel() {
     };
   }, [load, syncing]);
 
+  useEffect(() => {
+    if (!syncing && !starting) {
+      setDebugPass(false);
+    }
+  }, [starting, syncing]);
+
   const startBuild = async (options?: { batchSize?: number; debug?: boolean }) => {
     if (starting || running) return;
     setStarting(true);
+    setDebugPass(Boolean(options?.debug));
     setError(null);
     try {
       const next = await buildCreatorBrain(
@@ -1817,6 +1881,7 @@ export function CreatorBrainPanel() {
       setState((prev) => ({ ...(prev ?? { enabled: true }), ...next }));
     } catch (e) {
       setError(e instanceof CoachingApiError ? e.message : "Couldn't start the build.");
+      setDebugPass(false);
     } finally {
       setStarting(false);
     }
@@ -1963,7 +2028,8 @@ export function CreatorBrainPanel() {
             <ActivePhase
               brain={brain ?? { status: "idle" }}
               entries={entries}
-              learningMore={starting}
+              learningMore={starting && !debugPass}
+              debugging={debugging}
               onLearnMore={() => void startBuild()}
               onDebugOne={() => void startBuild({ debug: true, batchSize: 1 })}
               onSaveSection={saveSection}
@@ -1976,7 +2042,7 @@ export function CreatorBrainPanel() {
       {tab === "data" ? (
         <DataPhase
           canDebug={Boolean(handle.trim() || brain?.source_handle) && !running && !starting}
-          debugging={starting && Boolean(brain?.source_stats?.debug_mode)}
+          debugging={debugging}
           onDebugOne={() => void startBuild({ debug: true, batchSize: 1 })}
         />
       ) : null}
