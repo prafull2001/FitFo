@@ -715,11 +715,63 @@ function DebugProcessPanel({ brain }: { brain: CreatorBrain | null }) {
               That&apos;s normal when the clip has no training content for it.
             </p>
           )}
+
+          {/* Why nothing was added, when the model did propose something. */}
+          {preview.rejected_duplicates?.length ? (
+            <div className="space-y-1 rounded-lg border border-border-soft/60 bg-black/20 px-3 py-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                Rejected as already known ({preview.rejected_count})
+              </p>
+              {preview.rejected_duplicates.map((dupe) => (
+                <p key={dupe.candidate} className="text-[12px] leading-snug text-text-muted">
+                  &ldquo;{dupe.candidate}&rdquo;
+                  {dupe.duplicate_of ? (
+                    <>
+                      {" "}
+                      — same as &ldquo;{dupe.duplicate_of}&rdquo;
+                      {typeof dupe.similarity === "number"
+                        ? ` (${Math.round(dupe.similarity * 100)}% match)`
+                        : ""}
+                    </>
+                  ) : null}
+                </p>
+              ))}
+            </div>
+          ) : null}
+
           {typeof preview.carried_over_count === "number" && preview.carried_over_count > 0 ? (
             <p className="text-[11px] text-text-muted">
               {preview.carried_over_count} existing rule
               {preview.carried_over_count === 1 ? "" : "s"} carried over from earlier
               videos
+            </p>
+          ) : null}
+
+          {/* Batch-wide tally: did this video teach the brain anything at all? */}
+          {typeof stats.last_batch_added_rules === "number" ? (
+            <p
+              className={`text-[11px] leading-relaxed ${
+                stats.last_batch_added_rules > 0 ? "text-text-muted" : "text-amber-300/80"
+              }`}
+            >
+              {stats.last_batch_added_rules > 0 ? (
+                <>
+                  This batch added {stats.last_batch_added_rules} rule
+                  {stats.last_batch_added_rules === 1 ? "" : "s"} across{" "}
+                  {stats.last_batch_sections_touched?.length ?? 0} section
+                  {(stats.last_batch_sections_touched?.length ?? 0) === 1 ? "" : "s"}
+                  {stats.last_batch_rejected_duplicates
+                    ? ` · ${stats.last_batch_rejected_duplicates} duplicate${
+                        stats.last_batch_rejected_duplicates === 1 ? "" : "s"
+                      } rejected`
+                    : ""}
+                </>
+              ) : (
+                <>
+                  This batch added no new rules to any section — the content was
+                  either already covered or had nothing extractable.
+                </>
+              )}
             </p>
           ) : null}
         </div>

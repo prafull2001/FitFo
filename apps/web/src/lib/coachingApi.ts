@@ -1410,7 +1410,18 @@ export interface CreatorBrain {
       added_count?: number;
       carried_over_count?: number;
       batch_video_ids?: string[];
+      /** Proposed rules the brain already said, with what they duplicated. */
+      rejected_duplicates?: Array<{
+        candidate: string;
+        duplicate_of?: string;
+        similarity?: number;
+      }>;
+      rejected_count?: number;
     } | null;
+    /** Rules added across all eight sections by the most recent batch. */
+    last_batch_added_rules?: number;
+    last_batch_rejected_duplicates?: number;
+    last_batch_sections_touched?: string[];
     corpus_captions?: string[];
     corpus_transcripts?: string[];
     corpus_video_ids?: string[];

@@ -18,7 +18,12 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Set
 
-from app.services import apify_tiktok_profile, llm_json, transcribe_only
+from app.services import (
+    apify_tiktok_profile,
+    creator_brain_dedupe,
+    llm_json,
+    transcribe_only,
+)
 from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -116,10 +121,34 @@ _MERGE_SECTION_PROMPT = """You are updating ONE section of a fitness creator's e
 
 Section: {section_key} — {section_title}
 
-You receive existing_brain_section (current section) plus new_video_captions and new_video_transcripts.
-ADD new points supported by the new material; do not duplicate. Keep the creator's voice.
-Return JSON with exactly one top-level key "{section_key}" in the same shape as the initial brain section.
-points: max 8. evidence: max 3.
+You receive:
+- existing_points: every rule this section ALREADY has
+- new_video_captions / new_video_transcripts: material not seen before
+
+Your job is to find what the new material adds that existing_points does not
+already say.
+
+Return ONLY the NEW points in "points" — do NOT repeat existing_points back. The
+system appends your output to what's already there.
+
+A point is NEW only if it states something existing_points does not. These are
+the SAME rule and only one belongs in the brain:
+  "Train each muscle 2x/week"
+  "Hit every muscle group twice weekly"
+If your point is a rephrasing of an existing one, leave it out.
+
+If the new material genuinely adds nothing to THIS section, return an empty
+points list. That is a correct and expected answer — most clips are only relevant
+to one or two of the eight sections, and inventing a rule to look productive is
+the worst outcome here.
+
+Return JSON with exactly one top-level key "{section_key}":
+{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
+
+points: up to {point_limit} NEW points only.
+evidence: up to {evidence_limit} short verbatim quotes from the NEW material.
+summary: rewrite the section summary to account for the new material, in the
+creator's voice. If nothing changed, return the existing summary unchanged.
 """
 
 
@@ -1174,6 +1203,10 @@ async def _distill_sections_incremental(
         detail={"sections_total": total, "start_index": start_index},
     )
 
+    total_added = 0
+    total_rejected = 0
+    sections_touched: List[str] = []
+
     for index, (key, title) in enumerate(SECTION_ORDER):
         if index < start_index:
             continue
@@ -1200,13 +1233,18 @@ async def _distill_sections_incremental(
                 "creator_tiktok_handle": handle,
                 "section_key": key,
                 "section_title": title,
-                "existing_brain_section": (existing_sections or {}).get(key),
+                # The full existing rule list, so the model can tell what's
+                # actually new instead of guessing from a summary.
+                "existing_points": list((sections.get(key) or {}).get("points") or []),
+                "existing_summary": (sections.get(key) or {}).get("summary") or "",
                 "new_video_captions": corpus["captions"],
                 "new_video_transcripts": corpus["transcripts"],
             }
             prompt = _MERGE_SECTION_PROMPT.format(
                 section_key=key,
                 section_title=title,
+                point_limit=_distilled_point_limit(),
+                evidence_limit=_distilled_evidence_limit(),
             )
             label = "creator_brain_section_merge"
 
@@ -1215,21 +1253,42 @@ async def _distill_sections_incremental(
             payload,
             label=label,
             temperature=0.25 if initial else 0.2,
-            max_tokens=1200,
+            max_tokens=1800,
         )
         section_raw = raw.get(key) if isinstance(raw, Mapping) else {}
         new_section = _normalize_one_section(key, title, section_raw)
 
-        # What THIS batch actually contributed. On a merge run the prompt is told
-        # to keep existing points, so most of `points` predates this batch —
-        # reporting the whole section as the batch's output is what made the
-        # debug panel look like an unrelated video produced these rules.
         prior_points = list((sections.get(key) or {}).get("points") or [])
-        prior_lookup = {p.strip().lower() for p in prior_points}
-        added_points = [
-            p for p in (new_section.get("points") or []) if p.strip().lower() not in prior_lookup
-        ]
-        carried_over = len(new_section.get("points") or []) - len(added_points)
+        duplicates: List[Dict[str, Any]] = []
+
+        if initial:
+            # First run: the model's points ARE the section. Still de-dupe within
+            # the batch so one video can't contribute three phrasings of a rule.
+            novelty = await creator_brain_dedupe.filter_novel(
+                new_section.get("points") or [], []
+            )
+            added_points = novelty.novel
+            duplicates = novelty.duplicates
+            new_section["points"] = added_points
+            carried_over = 0
+        else:
+            # The merge prompt returns ONLY new points. Gate them on semantic
+            # novelty against every existing rule, then append — a rephrasing of
+            # something the brain already says is not a contribution.
+            novelty = await creator_brain_dedupe.filter_novel(
+                new_section.get("points") or [], prior_points
+            )
+            added_points = novelty.novel
+            duplicates = novelty.duplicates
+            # merge_points guarantees new rules survive the cap; the old
+            # `(existing + new)[:limit]` silently dropped them once full.
+            new_section["points"] = creator_brain_dedupe.merge_points(
+                prior_points, added_points, limit=_distilled_point_limit()
+            )
+            carried_over = len(new_section["points"]) - len(added_points)
+            # An empty summary from the model must not blank an existing one.
+            if not new_section.get("summary"):
+                new_section["summary"] = (sections.get(key) or {}).get("summary") or ""
 
         if initial or new_section["points"] or new_section["summary"]:
             sections[key] = new_section
@@ -1249,6 +1308,17 @@ async def _distill_sections_incremental(
                 "added_count": len(added_points),
                 "carried_over_count": max(0, carried_over),
                 "batch_video_ids": list(corpus.get("new_video_ids") or [])[:5],
+                # Rules the model proposed that the brain already said. Surfaced
+                # so "0 new rules" is explainable rather than mysterious.
+                "rejected_duplicates": [
+                    {
+                        "candidate": d["candidate"][:160],
+                        "duplicate_of": str(d.get("duplicate_of") or "")[:160],
+                        "similarity": d.get("similarity"),
+                    }
+                    for d in duplicates[:4]
+                ],
+                "rejected_count": len(duplicates),
             },
         }
         _upsert(
@@ -1266,13 +1336,38 @@ async def _distill_sections_incremental(
                 "section_key": key,
                 "points": len(new_section.get("points") or []),
                 "added": len(added_points),
+                "rejected_duplicates": len(duplicates),
                 "carried_over": max(0, carried_over),
                 "confidence": new_section.get("confidence"),
                 "summary_chars": len(new_section.get("summary") or ""),
             },
         )
+        total_added += len(added_points)
+        total_rejected += len(duplicates)
+        if added_points:
+            sections_touched.append(key)
 
-    _append_debug_log(coach_id, "distill_done", detail={"sections": len(sections)})
+    # Did this batch teach the brain anything at all? A batch that adds nothing
+    # across all eight sections is either duplicate content or a pipeline problem,
+    # and either way it should be visible rather than silent.
+    _patch_source_stats(
+        coach_id,
+        {
+            "last_batch_added_rules": total_added,
+            "last_batch_rejected_duplicates": total_rejected,
+            "last_batch_sections_touched": sections_touched,
+        },
+    )
+    _append_debug_log(
+        coach_id,
+        "distill_done",
+        detail={
+            "sections": len(sections),
+            "rules_added": total_added,
+            "duplicates_rejected": total_rejected,
+            "sections_touched": sections_touched,
+        },
+    )
     return sections
 
 
@@ -1438,6 +1533,14 @@ async def generate_from_corpus(
         )
         section_raw = raw.get(key) if isinstance(raw, Mapping) else {}
         new_section = _normalize_one_section(key, title, section_raw)
+
+        # Same novelty gate as the merge path: a regenerate must not turn one
+        # rule into three phrasings of it.
+        novelty = await creator_brain_dedupe.filter_novel(
+            new_section.get("points") or [], []
+        )
+        new_section["points"] = novelty.novel
+
         if new_section["points"] or new_section["summary"]:
             sections[key] = new_section
 
