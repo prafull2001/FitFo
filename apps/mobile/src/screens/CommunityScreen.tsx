@@ -234,7 +234,7 @@ export function CommunityScreen({
   );
 
   const [activeTab, setActiveTab] = useState<ResolvedTab>(
-    () => resolveTab(initialTab) ?? "challenges",
+    () => resolveTab(initialTab) ?? "chat",
   );
   /** Which conversation surface the Chat tab is showing. */
   const [chatSurface, setChatSurface] = useState<ChatSurface>(
@@ -294,7 +294,11 @@ export function CommunityScreen({
     isMutating: publicChallengesMutating,
     refresh: refreshPublicChallenges,
     join: joinPublicChallengeById,
-  } = usePublicChallenges(accessToken);
+  } = usePublicChallenges(accessToken, {
+    // Avoid competing with Community boot traffic (feed + RC sync). Fetch when
+    // the Challenges tab is actually shown (and again on each visit).
+    enabled: activeTab === "challenges",
+  });
 
   const didOpenTrack = useRef(false);
 
@@ -615,9 +619,13 @@ export function CommunityScreen({
     setRefreshing(true);
     const me = await getCommunityMe(accessToken).catch(() => null);
     if (me) setMemberCount(me.total_members);
-    await loadFeed();
+    if (activeTab === "challenges") {
+      await refreshPublicChallenges();
+    } else {
+      await loadFeed();
+    }
     setRefreshing(false);
-  }, [accessToken, loadFeed]);
+  }, [accessToken, activeTab, loadFeed, refreshPublicChallenges]);
 
   const openUpgrade = useCallback(() => {
     trackCommunity(accessToken, "viewed_paid", { from: activeTab });

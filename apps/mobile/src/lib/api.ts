@@ -3333,10 +3333,16 @@ export async function fetchPublicChallenges(
   let lastError: unknown;
   for (const path of attempts) {
     try {
-      return await request<PublicChallengeListResponse>(path, {
+      const result = await request<PublicChallengeListResponse>(path, {
         method: "GET",
         accessToken,
+        // Shelf load competes with boot traffic; allow a bit longer than default.
+        timeoutMs: 20_000,
+        retries: 2,
       });
+      return {
+        challenges: Array.isArray(result?.challenges) ? result.challenges : [],
+      };
     } catch (err) {
       lastError = err;
       const message = err instanceof Error ? err.message : "";
@@ -3346,7 +3352,12 @@ export async function fetchPublicChallenges(
       if (shadowed) {
         continue;
       }
-      if (err instanceof ApiError && err.status === 404) {
+      if (err instanceof ApiError && (err.status === 404 || err.status === 503)) {
+        continue;
+      }
+      // Transport failure on one path (connection reset / proxy blip) — try the
+      // next shadow-safe URL before giving up on the whole shelf.
+      if (err instanceof ApiError && err.status === 0) {
         continue;
       }
       throw err;

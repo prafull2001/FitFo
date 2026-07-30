@@ -436,3 +436,125 @@ def update_delivery_status(
     supa.table("sms_send_log").update(patch).eq(
         "telnyx_message_id", telnyx_message_id
     ).execute()
+
+
+# ---------------------------------------------------------------------------
+# Admin dashboard listings
+# ---------------------------------------------------------------------------
+
+# Batches are aggregated by scanning sms_send_log newest-first; cap the scan so
+# a huge history can't turn the batches endpoint into a full-table walk.
+_BATCH_SCAN_MAX_ROWS = 10_000
+
+
+def recent_batches(limit: int = 15) -> List[Dict[str, Any]]:
+    """Newest blasts first: per-batch status rollup + body preview."""
+    supa = get_supabase()
+    batches: Dict[str, Dict[str, Any]] = {}
+    order: List[str] = []
+    offset = 0
+    while offset < _BATCH_SCAN_MAX_ROWS:
+        result = (
+            supa.table("sms_send_log")
+            .select("batch_key, status, body, created_at, updated_at")
+            .order("created_at", desc=True)
+            .range(offset, offset + _PAGE_SIZE - 1)
+            .execute()
+        )
+        rows = result.data or []
+        for row in rows:
+            key = str(row.get("batch_key") or "")
+            if not key:
+                continue
+            entry = batches.get(key)
+            if entry is None:
+                if len(order) >= limit:
+                    # Past the newest `limit` batches — keep scanning only to
+                    # finish counting rows of batches already tracked.
+                    continue
+                entry = {
+                    "batch_key": key,
+                    "body": str(row.get("body") or ""),
+                    "first_created_at": row.get("created_at"),
+                    "last_updated_at": row.get("updated_at"),
+                    "total": 0,
+                    "by_status": {},
+                }
+                batches[key] = entry
+                order.append(key)
+            entry["total"] += 1
+            status = str(row.get("status") or "unknown")
+            entry["by_status"][status] = entry["by_status"].get(status, 0) + 1
+            created = row.get("created_at")
+            if created and (entry["first_created_at"] or "") > created:
+                entry["first_created_at"] = created
+            updated = row.get("updated_at")
+            if updated and (entry["last_updated_at"] or "") < updated:
+                entry["last_updated_at"] = updated
+        if len(rows) < _PAGE_SIZE:
+            break
+        offset += _PAGE_SIZE
+    return [batches[key] for key in order]
+
+
+def list_send_log(
+    *,
+    batch_key: str,
+    status: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> Dict[str, Any]:
+    """Rows for one batch (detail/failures view), newest first."""
+    supa = get_supabase()
+    query = (
+        supa.table("sms_send_log")
+        .select(
+            "phone, user_id, status, telnyx_message_id, error, created_at, updated_at",
+            count="exact",
+        )
+        .eq("batch_key", batch_key)
+    )
+    if status:
+        query = query.eq("status", status)
+    result = (
+        query.order("updated_at", desc=True).range(offset, offset + limit - 1).execute()
+    )
+    return {"total": result.count or 0, "rows": result.data or []}
+
+
+def list_opt_outs(
+    *, search: Optional[str] = None, limit: int = 50, offset: int = 0
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    query = supa.table("sms_opt_outs").select(
+        "phone, opted_out_at, source, last_message", count="exact"
+    )
+    if search:
+        query = query.ilike("phone", f"%{search.strip()}%")
+    result = (
+        query.order("opted_out_at", desc=True)
+        .range(offset, offset + limit - 1)
+        .execute()
+    )
+    return {"total": result.count or 0, "rows": result.data or []}
+
+
+def list_inbound(*, limit: int = 50, offset: int = 0) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = (
+        supa.table("sms_inbound_messages")
+        .select("phone, to_number, body, keyword, received_at", count="exact")
+        .order("received_at", desc=True)
+        .range(offset, offset + limit - 1)
+        .execute()
+    )
+    return {"total": result.count or 0, "rows": result.data or []}
+
+
+def tables_ready() -> bool:
+    """True when migration 166's tables are reachable."""
+    try:
+        get_supabase().table("sms_opt_outs").select("phone").limit(1).execute()
+        return True
+    except Exception:
+        return False
