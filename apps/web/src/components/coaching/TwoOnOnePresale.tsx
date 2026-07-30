@@ -54,10 +54,11 @@ const TRANSFORMATIONS = [
 const FREE_TRIAL_DAYS = 3;
 const CHECKOUT_CONTACT_KEY = "fitfo:2on1:checkout-contact";
 
-/** Application quiz screens before plan pricing (pricing is step 4 of 4). */
-const APPLY_STEPS = 3;
-const FLOW_STEPS = 4;
+/** Application quiz screens before plan pricing (pricing is step 5 of 5). */
+const APPLY_STEPS = 4;
+const FLOW_STEPS = 5;
 const STRUGGLE_OPTIONS = ["Consistency", "Workout Programming", "Diet"] as const;
+const COMMITMENT_OPTIONS = ["Yes", "No"] as const;
 
 const COACH_CARDS = [
   {
@@ -901,7 +902,9 @@ function PresaleModal({
   const [phone, setPhone] = useState("");
   const [why, setWhy] = useState("");
   const [struggle, setStruggle] = useState("");
-  // 0 = basics, 1 = why, 2 = struggle → then plan pricing → Stripe checkout
+  const [commitment, setCommitment] = useState("");
+  // 0 = basics, 1 = struggle, 2 = why, 3 = financial commitment
+  // → then plan pricing → Stripe checkout
   const [applyStep, setApplyStep] = useState(0);
   const [step, setStep] = useState<"plan" | "apply" | "checkout">("apply");
   // Prefer a tier if the buyer entered from a pricing card; still show plan at end.
@@ -965,6 +968,14 @@ function PresaleModal({
   function stepValid(i: number): boolean {
     if (i === 0) return basicsValid();
     if (i === 1) {
+      if (!struggle) {
+        setError("Pick the one you struggle with most.");
+        return false;
+      }
+      setError(null);
+      return true;
+    }
+    if (i === 2) {
       if (!why.trim()) {
         setError("Tell us why this matters to you.");
         return false;
@@ -972,9 +983,9 @@ function PresaleModal({
       setError(null);
       return true;
     }
-    if (i === 2) {
-      if (!struggle) {
-        setError("Pick the one you struggle with most.");
+    if (i === 3) {
+      if (!commitment) {
+        setError("Please answer yes or no.");
         return false;
       }
       setError(null);
@@ -984,12 +995,17 @@ function PresaleModal({
   }
 
   function persistApplyProgress(
-    stage: "basics" | "why" | "struggle" | "plan",
-    opts?: { struggleValue?: string; tierValue?: TierId },
+    stage: "basics" | "why" | "struggle" | "commitment" | "plan",
+    opts?: {
+      struggleValue?: string;
+      commitmentValue?: string;
+      tierValue?: TierId;
+    },
   ) {
     const e164 = buildE164Phone(phone, country);
     const trimmedEmail = email.trim();
     const struggleValue = opts?.struggleValue ?? struggle;
+    const commitmentValue = opts?.commitmentValue ?? commitment;
     void save2on1ApplyProgress({
       name: name.trim() || undefined,
       phone: e164,
@@ -1000,11 +1016,20 @@ function PresaleModal({
       audience_quiz: {
         ...(why.trim() ? { why: why.trim() } : {}),
         ...(struggleValue ? { struggle: struggleValue } : {}),
-        ...(stage === "plan" || stage === "struggle" ? { commitment: "Yes" } : {}),
+        ...(commitmentValue ? { commitment: commitmentValue } : {}),
       },
     }).catch(() => {
       /* soft-save must never block the apply UI */
     });
+  }
+
+  function finishApplication() {
+    setError(null);
+    setPlanView(
+      preferredTier === "coaching" || preferredTier === "bundle" ? "coaching" : "choose",
+    );
+    if (preferredTier) setTier(preferredTier);
+    setStep("plan");
   }
 
   function goApplyNext() {
@@ -1028,8 +1053,10 @@ function PresaleModal({
       });
       persistApplyProgress("basics");
     } else if (applyStep === 1) {
-      persistApplyProgress("why");
+      persistApplyProgress("struggle");
     } else if (applyStep === 2) {
+      persistApplyProgress("why");
+    } else if (applyStep === 3) {
       trackApplyApplicationCompleted({
         handle: source,
         source,
@@ -1037,21 +1064,16 @@ function PresaleModal({
         page: "2on1_presale",
         why: why.trim(),
         struggle,
+        commitment,
       });
-      persistApplyProgress("struggle");
+      persistApplyProgress("commitment");
     }
 
     if (applyStep < APPLY_STEPS - 1) {
       setApplyStep(applyStep + 1);
       return;
     }
-    // Application done → pricing
-    setError(null);
-    setPlanView(
-      preferredTier === "coaching" || preferredTier === "bundle" ? "coaching" : "choose",
-    );
-    if (preferredTier) setTier(preferredTier);
-    setStep("plan");
+    finishApplication();
   }
 
   function goApplyBack() {
@@ -1080,7 +1102,7 @@ function PresaleModal({
 
   async function startCheckoutForTier(nextTier: TierId) {
     setTier(nextTier);
-    if (!basicsValid() || !why.trim() || !struggle) {
+    if (!basicsValid() || !struggle || !why.trim() || !commitment) {
       setStep("apply");
       setApplyStep(0);
       return;
@@ -1100,7 +1122,7 @@ function PresaleModal({
         audience_quiz: {
           why: why.trim(),
           struggle,
-          commitment: "Yes",
+          commitment,
         },
       });
       if (!contactCapturedRef.current) {
@@ -1437,6 +1459,31 @@ function PresaleModal({
 
               {applyStep === 1 ? (
                 <div className="qstep active">
+                  <h3 className="m-q">Which do you struggle the most with?</h3>
+                  <div className="choices">
+                    {STRUGGLE_OPTIONS.map((opt) => (
+                      <label className="choice" key={opt}>
+                        <input
+                          type="radio"
+                          name="struggle"
+                          value={opt}
+                          checked={struggle === opt}
+                          onChange={() => {
+                            setStruggle(opt);
+                            setError(null);
+                            persistApplyProgress("struggle", { struggleValue: opt });
+                            window.setTimeout(() => setApplyStep(2), 250);
+                          }}
+                        />
+                        <span>{opt}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {applyStep === 2 ? (
+                <div className="qstep active">
                   <h3 className="m-q">Why is this important to you?</h3>
                   <div className="field">
                     <textarea
@@ -1451,19 +1498,21 @@ function PresaleModal({
                 </div>
               ) : null}
 
-              {applyStep === 2 ? (
+              {applyStep === 3 ? (
                 <div className="qstep active">
-                  <h3 className="m-q">Which do you struggle the most with?</h3>
+                  <h3 className="m-q">
+                    Are you ready to make a financial commitment to your coaching?
+                  </h3>
                   <div className="choices">
-                    {STRUGGLE_OPTIONS.map((opt) => (
+                    {COMMITMENT_OPTIONS.map((opt) => (
                       <label className="choice" key={opt}>
                         <input
                           type="radio"
-                          name="struggle"
+                          name="commitment"
                           value={opt}
-                          checked={struggle === opt}
+                          checked={commitment === opt}
                           onChange={() => {
-                            setStruggle(opt);
+                            setCommitment(opt);
                             setError(null);
                             trackApplyApplicationCompleted({
                               handle: source,
@@ -1471,18 +1520,13 @@ function PresaleModal({
                               offer: "2on1",
                               page: "2on1_presale",
                               why: why.trim(),
-                              struggle: opt,
+                              struggle,
+                              commitment: opt,
                             });
-                            persistApplyProgress("struggle", { struggleValue: opt });
-                            window.setTimeout(() => {
-                              setPlanView(
-                                preferredTier === "coaching" || preferredTier === "bundle"
-                                  ? "coaching"
-                                  : "choose",
-                              );
-                              if (preferredTier) setTier(preferredTier);
-                              setStep("plan");
-                            }, 250);
+                            persistApplyProgress("commitment", {
+                              commitmentValue: opt,
+                            });
+                            window.setTimeout(() => finishApplication(), 250);
                           }}
                         />
                         <span>{opt}</span>

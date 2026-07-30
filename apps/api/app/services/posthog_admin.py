@@ -271,6 +271,31 @@ def _quote_names(names: list[str]) -> str:
     return ", ".join(f"'{n}'" for n in names)
 
 
+def _landing_attribution_clause(safe_source: str) -> str:
+    """Match creator/JN events even when older clients only set ``handle``.
+
+    Live creator landings historically fired ``landing_page_opened`` /
+    ``checkout_started`` with ``handle=<slug>`` and a null ``source``. The
+    admin funnel used to require ``properties.source = slug``, which made
+    Jesse/Gabe/etc. show 0 views while drop-off rows (DB, coach_id) looked
+    healthy. Also accept handle matches when source is empty/null/same, but
+    ignore webinar/live RSVP rows that reuse the same handle.
+    """
+    return (
+        "("
+        f"properties.source = '{safe_source}' "
+        "OR ("
+        f"properties.handle = '{safe_source}' "
+        "AND ("
+        "properties.source IS NULL "
+        "OR properties.source = '' "
+        f"OR properties.source = '{safe_source}'"
+        ")"
+        ")"
+        ")"
+    )
+
+
 def _looks_like_email(value: Any) -> bool:
     text = str(value or "").strip().lower()
     return bool(text) and "@" in text and "." in text.split("@")[-1] and " " not in text
@@ -344,9 +369,10 @@ def get_2on1_funnel_summary(
         }
     )
 
+    attribution = _landing_attribution_clause(safe_source)
     sourced_where = (
         f"event IN ({_quote_names(sourced_aliases)}) "
-        f"AND properties.source = '{safe_source}' "
+        f"AND {attribution} "
         f"AND timestamp >= now() - INTERVAL {days_int} DAY"
     )
 
@@ -416,7 +442,7 @@ def get_2on1_funnel_summary(
             f"WITH trials AS ("
             f"  SELECT person_id, min(timestamp) AS t_trial FROM events "
             f"  WHERE event IN ({_quote_names(trial_aliases)}) "
-            f"  AND properties.source = '{safe_source}' "
+            f"  AND {attribution} "
             f"  AND timestamp >= now() - INTERVAL {days_int} DAY "
             f"  GROUP BY person_id"
             f"), signups AS ("
@@ -440,7 +466,7 @@ def get_2on1_funnel_summary(
             f"AND person_id IN ("
             f"  SELECT person_id FROM events "
             f"  WHERE event IN ({_quote_names(trial_aliases)}) "
-            f"  AND properties.source = '{safe_source}' "
+            f"  AND {attribution} "
             f"  AND timestamp >= now() - INTERVAL {days_int} DAY"
             f")"
         )
@@ -467,7 +493,7 @@ def get_2on1_funnel_summary(
         f"  any(distinct_id) AS distinct_id "
         f"FROM events "
         f"WHERE event IN ({_quote_names(sourced_ordered[trial_index]['aliases'])}) "
-        f"AND properties.source = '{safe_source}' "
+        f"AND {attribution} "
         f"AND timestamp >= now() - INTERVAL {days_int} DAY "
         f"GROUP BY person_id "
         f"ORDER BY last_at DESC "
@@ -502,7 +528,7 @@ def get_2on1_funnel_summary(
                 intent_rows = _run_hogql(
                     f"SELECT uniq(person_id) FROM events "
                     f"WHERE event IN ({_quote_names(aliases)}) "
-                    f"AND properties.source = '{safe_source}' "
+                    f"AND {attribution} "
                     f"AND timestamp >= now() - INTERVAL {days_int} DAY"
                 )
                 try:

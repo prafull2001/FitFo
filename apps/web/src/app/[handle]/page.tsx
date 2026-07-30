@@ -180,6 +180,7 @@ export default async function CoachStorefrontPage({
           page="creator_storefront"
           props={{
             handle,
+            source: handle,
             coach_id: store.coach_id,
             card_reserve: true,
             marketing_landing: true,
@@ -247,7 +248,7 @@ export default async function CoachStorefrontPage({
     <main className="flex min-h-screen flex-col bg-bg pb-28">
         <TrackLandingPageOpened
           page="creator_storefront"
-          props={{ handle, coach_id: store.coach_id }}
+          props={{ handle, source: handle, coach_id: store.coach_id }}
         />
       {/* Hero */}
       <section className="mx-auto w-full max-w-3xl px-5 pt-20 pb-8 sm:px-8 sm:pt-28">

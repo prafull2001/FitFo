@@ -576,13 +576,13 @@ export async function join2on1Presale(input: {
   });
 }
 
-/** Soft-save JN apply progress (basics / why / struggle / plan) before payment. */
+/** Soft-save JN apply progress (basics / struggle / why / commitment / plan) before payment. */
 export async function save2on1ApplyProgress(input: {
   name?: string;
   phone: string;
   email?: string;
   source?: string;
-  stage: "basics" | "why" | "struggle" | "plan" | "checkout";
+  stage: "basics" | "struggle" | "why" | "commitment" | "plan" | "checkout";
   tier?: "starter" | "coaching" | "bundle";
   audience_quiz?: PresaleAudienceQuizAnswers;
 }): Promise<{ ok: boolean; apply_stage?: string }> {

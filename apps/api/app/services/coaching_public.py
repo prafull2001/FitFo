@@ -2133,9 +2133,10 @@ _JACOB_NUNO_PRESALE_SOURCE = "jacob-and-nuno"
 _APPLY_STAGE_RANK: Dict[str, int] = {
     "basics": 10,
     "quiz": 15,
-    "why": 20,
-    "struggle": 30,
+    "struggle": 20,
+    "why": 25,
     "contact": 30,
+    "commitment": 35,
     "plan": 40,
     "checkout": 50,
     "paid": 60,

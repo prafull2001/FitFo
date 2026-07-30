@@ -75,13 +75,14 @@ class PostHogAdminSummaryTests(TestCase):
         # 4) signup events
         # 5) recent trials list
         # 6) intent uniq (join clicks, multiple aliases) — during step assembly
-        people_row = [100, 40, 35, 30, 12]  # view, contact, application, checkout, trial
+        people_row = [100, 40, 35, 30, 12]  # view → contact → app → checkout → trial
         raw_rows = [
             ["landing_page_opened", 130, 100],
             ["join_now_clicked", 55, 18],
             ["checkout_cta_clicked", 3, 3],
             ["contact_captured", 14, 12],
             ["email_phone_captured", 42, 40],
+            ["apply_application_completed", 38, 35],
             ["checkout_started", 33, 30],
             ["purchase_completed", 14, 12],
             ["free_trial_started", 0, 0],
@@ -141,6 +142,43 @@ class PostHogAdminSummaryTests(TestCase):
         for step in result["steps"]:
             self.assertLessEqual(step["conversion_from_prev"], 100.0)
             self.assertLessEqual(step["conversion_from_top"], 100.0)
+
+    def test_creator_funnel_matches_handle_when_source_missing(self) -> None:
+        """Creator landings historically set handle but left source null."""
+        queries: list[str] = []
+
+        def _capture(query: str):
+            queries.append(query)
+            # Minimal stubs for each call site in get_2on1_funnel_summary.
+            if "AS s0" in query:
+                return [[10, 4, 3, 2, 1]]
+            if "GROUP BY event" in query:
+                return [
+                    ["landing_page_opened", 12, 10],
+                    ["checkout_started", 4, 3],
+                    ["purchase_completed", 1, 1],
+                ]
+            if "INNER JOIN signups" in query:
+                return [[0]]
+            if "ORDER BY last_at DESC" in query:
+                return []
+            if "uniq(person_id)" in query:
+                return [[2]]
+            return [[0]]
+
+        with patch.object(posthog_admin, "_run_hogql", side_effect=_capture):
+            result = posthog_admin.get_2on1_funnel_summary(days=30, source="jesse")
+
+        self.assertTrue(queries)
+        self.assertTrue(
+            any(
+                "properties.handle = 'jesse'" in q and "properties.source = 'jesse'" in q
+                for q in queries
+            ),
+            msg="expected HogQL to attribute via source OR handle",
+        )
+        self.assertEqual(result["source"], "jesse")
+        self.assertEqual(result["totals"]["views"], 10)
 
     def test_reports_exact_missing_admin_configuration(self) -> None:
         with patch.dict("os.environ", {}, clear=True):

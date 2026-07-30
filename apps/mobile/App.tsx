@@ -12224,9 +12224,17 @@ export default function App() {
       <DeviceInsetsProvider>
       <SafeAreaView
         edges={
-          Platform.OS === "android"
-            ? ["top", "left", "right", "bottom"]
-            : ["left", "right"]
+          // Welcome landing is edge-to-edge under the status bar (video hero).
+          !currentUser &&
+          !coachSession &&
+          !coachAuthVisible &&
+          !coachingCodeEntryVisible &&
+          authMode !== "otp" &&
+          authLandingIndex === 0
+            ? ["left", "right"]
+            : Platform.OS === "android"
+              ? ["top", "left", "right", "bottom"]
+              : ["left", "right"]
         }
         style={styles.safeArea}
       >
