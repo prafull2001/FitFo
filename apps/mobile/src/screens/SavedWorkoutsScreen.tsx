@@ -953,7 +953,6 @@ function HubQuickLinksList({
   tourSpotlightsLink?: boolean;
 }) {
   const styles = createStyles(theme);
-  const accent = getBrandAccent(theme);
   const spotlightRef = useRef<View | null>(null);
 
   const reportSpotlightMeasure = useCallback(() => {
@@ -1043,18 +1042,12 @@ function HubQuickLinksList({
           pressed ? styles.bentoPressed : null,
         ]}
       >
-        <View
-          style={[
-            styles.hubQuickLinkIcon,
-            {
-              backgroundColor:
-                theme.mode === "dark"
-                  ? "rgba(255, 111, 34, 0.12)"
-                  : "rgba(71, 88, 240, 0.08)",
-            },
-          ]}
-        >
-          <Ionicons color={accent} name={link.iconName} size={20} />
+        <View style={styles.hubQuickLinkIcon}>
+          <Ionicons
+            color={theme.colors.textSecondary}
+            name={link.iconName}
+            size={24}
+          />
           {link.hasNotif ? <View style={styles.hubQuickLinkBadge} /> : null}
           {link.badgeText ? (
             <View style={styles.hubQuickLinkCount}>
@@ -2761,9 +2754,9 @@ export function SavedWorkoutsScreen({
               <View style={styles.hubUpcomingEmpty}>
                 <View style={styles.hubUpcomingEmptyIcon}>
                   <Ionicons
-                    color={accent}
+                    color={theme.colors.textSecondary}
                     name="calendar-outline"
-                    size={20}
+                    size={28}
                   />
                 </View>
                 <View style={styles.hubUpcomingEmptyCopy}>
@@ -2771,9 +2764,28 @@ export function SavedWorkoutsScreen({
                     Nothing upcoming
                   </Text>
                   <Text style={styles.hubUpcomingEmptyBody}>
-                    Use the calendar above when you&apos;re ready to schedule.
+                    Plan a session for any day — we&apos;ll hold it here until
+                    you&apos;re ready.
                   </Text>
                 </View>
+                <Pressable
+                  accessibilityLabel="Schedule workout"
+                  accessibilityRole="button"
+                  onPress={() => onOpenScheduleWorkout(selectedDate)}
+                  style={({ pressed }) => [
+                    styles.hubUpcomingEmptyButton,
+                    pressed ? styles.hubUpcomingEmptyButtonPressed : null,
+                  ]}
+                >
+                  <Ionicons
+                    color={theme.colors.textPrimary}
+                    name="add"
+                    size={18}
+                  />
+                  <Text style={styles.hubUpcomingEmptyButtonText}>
+                    Schedule workout
+                  </Text>
+                </Pressable>
               </View>
             )}
           </View>
@@ -3652,29 +3664,32 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubQuickLinksGrid: {
       flexDirection: "row",
       flexWrap: "wrap",
-      gap: 10,
+      gap: 12,
     },
     hubQuickLinkTile: {
-      borderRadius: 18,
+      borderRadius: 20,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.mode === "dark" ? "#111111" : theme.colors.surface,
+      backgroundColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
     },
     hubQuickLinkTileCompact: {
       flexBasis: "47%",
       flexGrow: 1,
-      minHeight: 88,
+      minHeight: 108,
       alignItems: "flex-start",
       justifyContent: "space-between",
-      padding: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 16,
     },
     hubQuickLinkIcon: {
-      width: 34,
-      height: 34,
-      borderRadius: 11,
+      width: 40,
+      height: 40,
+      borderRadius: 13,
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
     },
     hubQuickLinkBadge: {
       position: "absolute",
@@ -3683,15 +3698,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       width: 10,
       height: 10,
       borderRadius: 5,
-      backgroundColor: getBrandAccent(theme),
+      backgroundColor: theme.mode === "dark" ? "#A3A3A3" : "#6B7280",
       borderWidth: 2,
-      borderColor: theme.colors.surface,
+      borderColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
     },
     hubQuickLinkLabel: {
       minWidth: 0,
       color: theme.colors.textPrimary,
-      fontSize: 13,
-      lineHeight: 16,
+      fontSize: 15,
+      lineHeight: 18,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.2,
@@ -3707,7 +3722,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: getBrandAccent(theme),
+      backgroundColor: theme.mode === "dark" ? "#737373" : "#6B7280",
     },
     hubQuickLinkCountText: {
       color: "#FFFFFF",
@@ -3826,46 +3841,70 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 10,
     },
     hubUpcomingEmpty: {
-      minHeight: 82,
-      flexDirection: "row",
+      minHeight: 168,
       alignItems: "center",
-      gap: 12,
-      paddingHorizontal: 14,
-      paddingVertical: 14,
-      borderRadius: 18,
+      justifyContent: "center",
+      gap: 14,
+      paddingHorizontal: 20,
+      paddingVertical: 28,
+      borderRadius: 22,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.mode === "dark" ? "#111111" : theme.colors.surface,
+      backgroundColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
     },
     hubUpcomingEmptyIcon: {
-      width: 38,
-      height: 38,
-      borderRadius: 12,
+      width: 52,
+      height: 52,
+      borderRadius: 16,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.12)"
-          : "rgba(71, 88, 240, 0.08)",
+        theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
     },
     hubUpcomingEmptyCopy: {
-      flex: 1,
-      minWidth: 0,
-      gap: 2,
+      alignItems: "center",
+      gap: 6,
+      maxWidth: 280,
     },
     hubUpcomingEmptyTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 17,
+      lineHeight: 22,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      textAlign: "center",
+    },
+    hubUpcomingEmptyBody: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
+    },
+    hubUpcomingEmptyButton: {
+      marginTop: 4,
+      minHeight: 46,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingHorizontal: 18,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? "rgba(255,255,255,0.14)" : theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255,255,255,0.08)" : theme.colors.surfaceMuted,
+    },
+    hubUpcomingEmptyButtonPressed: {
+      opacity: 0.85,
+    },
+    hubUpcomingEmptyButtonText: {
       color: theme.colors.textPrimary,
       fontSize: 14,
       lineHeight: 18,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-    },
-    hubUpcomingEmptyBody: {
-      color: theme.colors.textSecondary,
-      fontSize: 12,
-      lineHeight: 16,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
     },
     todayHubEyebrowRow: {
       flexDirection: "row",

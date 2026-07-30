@@ -1858,6 +1858,17 @@ export default function App() {
     return previews.filter((preview) => !isCoachingProgramPreview(preview));
   }, [needsCoachingIntake, upcomingScheduledRows]);
 
+  /** Next upcoming scheduled workout for the Create modal Scheduled filter. */
+  const createModalScheduledRoutine = useMemo(() => {
+    const next = getNextUpcomingScheduledWorkout(upcomingScheduledRows);
+    if (!next) return null;
+    return (
+      hubScheduledRoutinePreviews.find(
+        (preview) => preview.scheduledWorkoutId === next.scheduledWorkoutId,
+      ) ?? null
+    );
+  }, [hubScheduledRoutinePreviews, upcomingScheduledRows]);
+
   const handledImportedWorkoutId = useRef<string | null>(null);
   const handledNativeShareUrls = useRef(new Set<string>());
   const handledImportLaunchNotificationRef = useRef(false);
@@ -13406,8 +13417,17 @@ export default function App() {
         ingestionJobId={jobId}
         onClose={handleCloseAddWorkout}
         onScheduleWorkout={() => {
+          cancelPendingAddWorkoutCleanup();
           setIsAddWorkoutVisible(false);
-          setIsSavedLibraryVisible(true);
+          // Present schedule picker after Create dismisses (same pattern as Cardio).
+          setTimeout(() => {
+            handleOpenScheduleWorkoutModal();
+          }, 380);
+        }}
+        scheduledRoutine={createModalScheduledRoutine}
+        onStartScheduled={(routine) => {
+          handleCloseAddWorkout();
+          handleStartSession(routine, "hub_scheduled");
         }}
         accessToken={accessToken}
         onVoiceWorkoutDraft={handleVoiceWorkoutDraft}
