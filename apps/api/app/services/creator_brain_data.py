@@ -667,7 +667,76 @@ def record_debug_video(
     )
 
 
-# ── Cron tick ───────────────────────────────────────────────────────────────
+# ── Manual / cron runners ───────────────────────────────────────────────────
+
+
+def mark_data_pass_queued(*, handle: str, coach_id: str) -> Dict[str, Any]:
+    """Flip running=true immediately so the Data tab poll shows activity."""
+    state = _load_autopilot()
+    state.update(
+        {
+            "running": True,
+            "note": "queued",
+            "handle": handle.lstrip("@").strip() or state.get("handle"),
+            "coach_id": coach_id or state.get("coach_id"),
+            "finished_reason": None,
+            "scraped_total": int(state.get("scraped_total") or 0),
+        }
+    )
+    _save_autopilot(state)
+    return get_data_status(handle=handle, coach_id=coach_id)
+
+
+def run_manual_data_pass(
+    *,
+    handle: str,
+    coach_id: str,
+    limit: Optional[int] = None,
+) -> Dict[str, Any]:
+    """One-shot scrape pass (does not require / toggle the cron enable flag)."""
+    state = _load_autopilot()
+    state.update(
+        {
+            "running": True,
+            "note": "scraping",
+            "handle": handle.lstrip("@").strip(),
+            "coach_id": coach_id,
+            "finished_reason": None,
+        }
+    )
+    _save_autopilot(state)
+    try:
+        result = asyncio.run(
+            run_data_pass(
+                handle=handle,
+                coach_id=coach_id,
+                limit=limit,
+                dry_run=False,
+                source="manual",
+            )
+        )
+        state = _load_autopilot()
+        state["scraped_total"] = int(state.get("scraped_total") or 0) + int(result.scraped)
+        if result.note == "caught_up" and result.scraped == 0:
+            state["note"] = "caught up — waiting for new posts"
+        elif result.remaining_today <= 0:
+            state["note"] = "daily cap reached — resumes tomorrow"
+        else:
+            state["note"] = (
+                f"scraped {result.scraped} "
+                f"(indexes {result.start_index}-{result.end_index}, next={result.next_index})"
+            )
+        state["running"] = False
+        state["last_result"] = asdict(result)
+        _save_autopilot(state)
+        return asdict(result)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("creator brain manual data pass failed")
+        state = _load_autopilot()
+        state["running"] = False
+        state["note"] = f"error: {exc}"[:240]
+        _save_autopilot(state)
+        return {"note": state["note"], "error": str(exc)[:300]}
 
 
 def run_data_cron_cycle(*, limit: Optional[int] = None) -> Optional[Dict[str, Any]]:
