@@ -2,7 +2,7 @@
 --
 -- Five things in one migration because they ship as one product surface:
 --   1) Threaded comments on feed posts (+ reactions on comments).
---   2) A LinkedIn-style reaction set instead of the 4 original kinds.
+--   2) A tightened three-kind reaction palette (see below).
 --   3) Member freeform posting reopened on the Feed channel (164 closed it),
 --      plus an optional general location pin on each post.
 --   4) A general (city-level) location pin on profiles so members can find
@@ -16,23 +16,64 @@
 create extension if not exists pgcrypto;
 
 -- ---------------------------------------------------------------------------
--- 1) Reactions — widen the kind set. The original check allowed only
---    fire/flex/clap/strong; a viral feed needs a fuller palette so a reaction
---    can mean something other than "nice lift".
+-- 1) Reactions — three kinds, deliberately.
+--
+--    The palette is fire / flex / clap: hype, respect, encouragement. Three
+--    distinct social signals with no overlap, all three already legal under the
+--    original 152 constraint, and few enough to render inline on a card with no
+--    picker modal. A long tail of general-purpose emoji (like / celebrate /
+--    funny / mind_blown / ...) was considered and rejected: it makes the feed
+--    read as cluttered rather than premium, and splits the same intent across
+--    near-synonyms so no single count ever looks meaningful.
+--
+--    `strong` is dropped from the original four (it duplicated `flex`), so any
+--    existing rows are remapped. The remap is written as "anything not in the
+--    final set" so this is safe to run over a database that briefly held a
+--    wider palette.
+--
+--    The remap CANNOT be a bare UPDATE. `unique (post_id, profile_id, kind)`
+--    means a member who reacted with two retired kinds on the same post (the
+--    wider palette allowed stacking) would collapse both rows onto 'fire' and
+--    abort the migration on a duplicate key. So redundant rows are deleted
+--    first, keeping exactly one reaction per member per post.
 -- ---------------------------------------------------------------------------
 alter table public.community_reactions
   drop constraint if exists community_reactions_kind_check;
 
+-- (a) Member already has a surviving 'fire' here — their retired rows are noise.
+delete from public.community_reactions r
+where r.kind not in ('fire','flex','clap')
+  and exists (
+    select 1
+    from public.community_reactions keep
+    where keep.post_id = r.post_id
+      and keep.profile_id = r.profile_id
+      and keep.kind = 'fire'
+  );
+
+-- (b) Multiple retired rows left for the same member+post — keep the earliest.
+--     Compared as text because uuid has no min() aggregate.
+delete from public.community_reactions r
+where r.kind not in ('fire','flex','clap')
+  and r.id::text <> (
+    select min(x.id::text)
+    from public.community_reactions x
+    where x.post_id = r.post_id
+      and x.profile_id = r.profile_id
+      and x.kind not in ('fire','flex','clap')
+  );
+
+-- (c) Now collision-free.
 update public.community_reactions
 set kind = 'fire'
-where kind not in ('like','fire','flex','clap','strong','celebrate','support','mind_blown','funny');
+where kind not in ('fire','flex','clap');
 
 alter table public.community_reactions
   add constraint community_reactions_kind_check
-  check (kind in ('like','fire','flex','clap','strong','celebrate','support','mind_blown','funny'));
+  check (kind in ('fire','flex','clap'));
 
 comment on constraint community_reactions_kind_check on public.community_reactions is
-  'Reaction palette. Keep in sync with community._REACTION_KINDS (api) and REACTION_EMOJI (mobile).';
+  'Reaction palette (3 kinds, intentionally). Keep in sync with community._REACTION_KINDS (api) and REACTION_EMOJI (mobile).';
 
 -- ---------------------------------------------------------------------------
 -- 2) Comments — one level of replies (parent_comment_id), denormalized author
@@ -75,11 +116,50 @@ create table if not exists public.community_comment_reactions (
   id          uuid primary key default gen_random_uuid(),
   comment_id  uuid not null references public.community_post_comments(id) on delete cascade,
   profile_id  uuid not null,
-  kind        text not null default 'like'
-                check (kind in ('like','fire','flex','clap','strong','celebrate','support','mind_blown','funny')),
+  kind        text not null default 'fire'
+                check (kind in ('fire','flex','clap')),
   created_at  timestamptz not null default now(),
   unique (comment_id, profile_id, kind)
 );
+
+-- `create table if not exists` above is a no-op on a database that already has
+-- this table, so the palette is reconciled explicitly — otherwise a database
+-- created while the set was wider would keep the wider constraint.
+alter table public.community_comment_reactions
+  drop constraint if exists community_comment_reactions_kind_check;
+
+-- Same two-step dedupe as community_reactions above: `unique (comment_id,
+-- profile_id, kind)` would reject two retired kinds collapsing onto 'fire'.
+delete from public.community_comment_reactions r
+where r.kind not in ('fire','flex','clap')
+  and exists (
+    select 1
+    from public.community_comment_reactions keep
+    where keep.comment_id = r.comment_id
+      and keep.profile_id = r.profile_id
+      and keep.kind = 'fire'
+  );
+
+delete from public.community_comment_reactions r
+where r.kind not in ('fire','flex','clap')
+  and r.id::text <> (
+    select min(x.id::text)
+    from public.community_comment_reactions x
+    where x.comment_id = r.comment_id
+      and x.profile_id = r.profile_id
+      and x.kind not in ('fire','flex','clap')
+  );
+
+update public.community_comment_reactions
+set kind = 'fire'
+where kind not in ('fire','flex','clap');
+
+alter table public.community_comment_reactions
+  alter column kind set default 'fire';
+
+alter table public.community_comment_reactions
+  add constraint community_comment_reactions_kind_check
+  check (kind in ('fire','flex','clap'));
 
 create index if not exists community_comment_reactions_comment_idx
   on public.community_comment_reactions (comment_id);
@@ -119,7 +199,9 @@ where key = 'general';
 -- one on paste, which silently ends the literal and turns the rest of the
 -- sentence into SQL tokens. They also split on semicolons even inside quotes,
 -- so a fragment like "(a < b)" can run as SQL and fail with relation "a"
--- does not exist. Keep prose apostrophe-free and use periods instead of ";".
+-- does not exist. Columns named a_hidden / b_hidden must be double-quoted in
+-- COMMENT ON COLUMN (public.dm_threads.a_hidden parses as relation "a" in some
+-- editors). Keep prose apostrophe-free and use periods instead of ";".
 alter table public.community_posts
   add column if not exists place_label text,
   add column if not exists place_lat numeric(8, 4),
@@ -308,7 +390,7 @@ on conflict (seed_key) do nothing;
 -- ---------------------------------------------------------------------------
 -- 6) Direct messages — 1:1 threads between friends.
 --
---     `user_a_id` / `user_b_id` are stored ordered (a < b) with a unique pair
+--     user_a_id / user_b_id are stored in ascending order with a unique pair
 --     index, so looking up "my thread with X" is a single point read and no
 --     duplicate thread can be created by a race.
 -- ---------------------------------------------------------------------------
@@ -374,6 +456,10 @@ alter table public.dm_reports force row level security;
 revoke all on public.dm_reports from anon, authenticated;
 
 comment on table public.dm_threads is
-  'Friend-to-friend DM threads. Pair columns stored with user_a_id less than user_b_id. Service-role API only.';
-comment on column public.dm_threads.a_hidden is
-  'user_a cleared this thread from their inbox. Does not delete messages or affect user_b.';
+  $cmt$Friend-to-friend DM threads. Profile-id pair stored in ascending order. Service-role API only.$cmt$;
+
+comment on column public.dm_threads."a_hidden" is
+  $cmt$Lower profile-id member cleared this thread from their inbox. Does not delete messages for the other member.$cmt$;
+
+comment on column public.dm_threads."b_hidden" is
+  $cmt$Higher profile-id member cleared this thread from their inbox. Does not delete messages for the other member.$cmt$;

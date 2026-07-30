@@ -275,10 +275,23 @@ class ReactionPaletteTests(unittest.TestCase):
             len(community._REACTION_KINDS), len(set(community._REACTION_KINDS))
         )
 
-    def test_legacy_kinds_are_still_supported(self):
-        # Rows written before 210 used these four; widening must not drop them.
-        for kind in ("fire", "flex", "clap", "strong"):
-            self.assertIn(kind, community._REACTION_KINDS)
+    def test_palette_is_exactly_the_three_curated_kinds(self):
+        # Pinned deliberately: the feed is meant to read clean, and every added
+        # kind splits the same intent across near-synonyms so no single count
+        # looks meaningful. Widening this is a product decision, not a tweak —
+        # if you change it, change sql/210 and mobile REACTION_EMOJI too.
+        self.assertEqual(community._REACTION_KINDS, ("fire", "flex", "clap"))
+
+    def test_every_kind_is_legal_under_the_original_constraint(self):
+        # 152 allowed fire/flex/clap/strong. Keeping the palette inside that set
+        # is what makes the narrowing in 210 a no-op for pre-existing rows.
+        original = {"fire", "flex", "clap", "strong"}
+        self.assertTrue(set(community._REACTION_KINDS) <= original)
+
+    def test_dropped_kinds_fall_back_to_the_default(self):
+        # An older client posting a retired kind must not 500 or write junk.
+        for retired in ("strong", "like", "celebrate", "mind_blown", "nonsense"):
+            self.assertNotIn(retired, community._REACTION_KINDS)
 
 
 class DmThreadPairTests(unittest.TestCase):

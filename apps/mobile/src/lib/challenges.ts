@@ -129,6 +129,39 @@ export function formatMetricValueCompact(
 
 // --- Public challenges ------------------------------------------------------
 
+/**
+ * Ionicons names, narrowed to the set we actually use, so this stays a pure
+ * logic module without importing the icon component.
+ */
+export type ChallengeIconName =
+  | "barbell-outline"
+  | "trophy-outline"
+  | "repeat-outline"
+  | "calendar-outline";
+
+/**
+ * The icon for a challenge card, derived from what it measures.
+ *
+ * Challenges deliberately do NOT render their `cover_emoji`: a shelf of cards
+ * each carrying a different unrelated emoji reads as noise, where one
+ * monochrome glyph per metric reads as a system. The column is still populated
+ * server-side for any future surface that wants it (e.g. a share card).
+ */
+export function publicChallengeIcon(
+  metric: ChallengeMetricType,
+): ChallengeIconName {
+  switch (metric) {
+    case "workout_count":
+      return "calendar-outline";
+    case "exercise_pr":
+      return "trophy-outline";
+    case "total_reps":
+      return "repeat-outline";
+    default:
+      return "barbell-outline";
+  }
+}
+
 /** 0..1 progress toward the goal for a public challenge card. */
 export function publicChallengeProgress(
   challenge: PublicChallengeSummary,

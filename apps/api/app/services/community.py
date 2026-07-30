@@ -36,20 +36,12 @@ _STAFF_ROLES = {"creator", "coach", "staff", "moderator"}
 # without permanently outranking fresh member activity. 4 hours.
 _STAFF_BOOST_SECONDS = 4 * 3600
 
-# The reaction palette. Ordered as the mobile picker shows it (lifting-first,
-# then the general-purpose ones). Keep in sync with sql/210_viral_social_feed.sql
-# and REACTION_EMOJI in apps/mobile/src/lib/community.ts.
-_REACTION_KINDS = (
-    "fire",
-    "flex",
-    "clap",
-    "celebrate",
-    "strong",
-    "like",
-    "support",
-    "mind_blown",
-    "funny",
-)
+# The reaction palette — three kinds, in display order: hype, respect,
+# encouragement. Kept deliberately small so the feed reads clean and all three
+# fit inline on a card without a picker. Keep in sync with the check constraint
+# in sql/210_viral_social_feed.sql and REACTION_EMOJI in
+# apps/mobile/src/lib/community.ts.
+_REACTION_KINDS = ("fire", "flex", "clap")
 
 _DEFAULT_REACTION = "fire"
 
@@ -962,7 +954,7 @@ def toggle_comment_reaction(
     profile_id: str, comment_id: str, kind: str
 ) -> Dict[str, Any]:
     if kind not in _REACTION_KINDS:
-        kind = "like"
+        kind = _DEFAULT_REACTION
     comment = _get_comment_or_raise(comment_id)
     if str(comment.get("status")) != "visible":
         raise CommentNotFound(comment_id)

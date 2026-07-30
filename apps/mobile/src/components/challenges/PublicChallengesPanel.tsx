@@ -8,6 +8,7 @@ import {
   formatMetricValueCompact,
   participantCountLabel,
   publicChallengeGoalLine,
+  publicChallengeIcon,
   publicChallengeProgress,
 } from "../../lib/challenges";
 import { F } from "../../lib/fonts";
@@ -106,10 +107,12 @@ export function PublicChallengesPanel({
                 style={({ pressed }) => [styles.card, pressed ? styles.pressed : null]}
               >
                 <View style={styles.cardTop}>
-                  <View style={styles.emojiTile}>
-                    <Text style={styles.emoji} translate={false}>
-                      {c.cover_emoji}
-                    </Text>
+                  <View style={styles.iconTile}>
+                    <Ionicons
+                      color={theme.colors.primary}
+                      name={publicChallengeIcon(c.metric_type)}
+                      size={18}
+                    />
                   </View>
                   <View style={styles.cardHeaderCopy}>
                     <View style={styles.titleRow}>
@@ -155,10 +158,12 @@ export function PublicChallengesPanel({
               style={({ pressed }) => [styles.card, pressed ? styles.pressed : null]}
             >
               <View style={styles.cardTop}>
-                <View style={styles.emojiTile}>
-                  <Text style={styles.emoji} translate={false}>
-                    {c.cover_emoji}
-                  </Text>
+                <View style={styles.iconTile}>
+                  <Ionicons
+                    color={theme.colors.primary}
+                    name={publicChallengeIcon(c.metric_type)}
+                    size={18}
+                  />
                 </View>
                 <View style={styles.cardHeaderCopy}>
                   <View style={styles.titleRow}>
@@ -241,15 +246,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 12,
     },
-    emojiTile: {
-      width: 44,
-      height: 44,
-      borderRadius: 14,
-      backgroundColor: theme.colors.surfaceMuted,
+    iconTile: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      backgroundColor: theme.colors.coachAccentSoft,
       alignItems: "center",
       justifyContent: "center",
     },
-    emoji: { fontSize: 22 },
     cardHeaderCopy: { flex: 1, gap: 2 },
     titleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
     cardTitle: { color: theme.colors.textPrimary, fontFamily: F.semiBold, fontSize: 16, flexShrink: 1 },

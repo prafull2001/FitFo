@@ -16,16 +16,7 @@ const UNREAD_CHANNELS: ChannelKey[] = ["wins"];
 /** First-open fallback window when the user has never opened community. */
 const FIRST_OPEN_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 
-export type ReactionKind =
-  | "fire"
-  | "flex"
-  | "clap"
-  | "celebrate"
-  | "strong"
-  | "like"
-  | "support"
-  | "mind_blown"
-  | "funny";
+export type ReactionKind = "fire" | "flex" | "clap";
 export type CommunityRole = "member" | "creator" | "coach" | "staff" | "moderator";
 export type ChannelKey =
   | "general"
@@ -49,58 +40,27 @@ export const REACTION_EMOJI: Record<ReactionKind, string> = {
   fire: "🔥",
   flex: "💪",
   clap: "👏",
-  celebrate: "🎉",
-  strong: "💯",
-  like: "👍",
-  support: "🫶",
-  mind_blown: "🤯",
-  funny: "😂",
 };
 
-/** Shown under the emoji in the picker, and used for accessibility labels. */
+/** Accessibility labels and the active-state caption. */
 export const REACTION_LABEL: Record<ReactionKind, string> = {
   fire: "Fire",
-  flex: "Strong",
-  clap: "Respect",
-  celebrate: "Celebrate",
-  strong: "Legit",
-  like: "Like",
-  support: "Support",
-  mind_blown: "No way",
-  funny: "Funny",
+  flex: "Respect",
+  clap: "Nice work",
 };
 
-/**
- * Picker order. Lifting-native reactions lead; the general-purpose ones follow.
- * Must stay a subset of the server palette (community._REACTION_KINDS).
- */
-export const REACTION_ORDER: ReactionKind[] = [
-  "fire",
-  "flex",
-  "clap",
-  "celebrate",
-  "strong",
-  "like",
-  "support",
-  "mind_blown",
-  "funny",
-];
+/** Display order on the card: hype, respect, encouragement. */
+export const REACTION_ORDER: ReactionKind[] = ["fire", "flex", "clap"];
 
-/** The one-tap default when someone taps the bar instead of holding it. */
+/** The kind a bare tap applies when the caller doesn't name one. */
 export const DEFAULT_REACTION: ReactionKind = "fire";
 
-/**
- * The reactions to show as summary chips on a card, most-used first, capped so
- * a busy post doesn't turn into a wall of emoji.
- */
-export function topReactionKinds(
+/** Total across every kind — the single number shown beside the glyphs. */
+export function totalReactionCount(
   counts: Partial<Record<ReactionKind, number>> | null | undefined,
-  max = 3,
-): ReactionKind[] {
-  if (!counts) return [];
-  return REACTION_ORDER.filter((kind) => (counts[kind] ?? 0) > 0)
-    .sort((a, b) => (counts[b] ?? 0) - (counts[a] ?? 0))
-    .slice(0, max);
+): number {
+  if (!counts) return 0;
+  return REACTION_ORDER.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);
 }
 
 export interface CommunityAuthor {

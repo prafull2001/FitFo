@@ -14,16 +14,16 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text, TextInput } from "../LocalizedText";
-import { ReactionPickerSheet } from "./ReactionBar";
 import { FitFoModal } from "../../lib/appInsets";
 import {
   createCommunityComment,
   deleteCommunityComment,
   getCommunityComments,
   reactToCommunityComment,
+  DEFAULT_REACTION,
   REACTION_EMOJI,
   REACTION_LABEL,
-  topReactionKinds,
+  REACTION_ORDER,
   type CommunityAuthor,
   type CommunityComment,
   type ReactionKind,
@@ -105,7 +105,6 @@ export function PostCommentsSheet({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [replyTo, setReplyTo] = useState<CommunityComment | null>(null);
-  const [pickerFor, setPickerFor] = useState<CommunityComment | null>(null);
 
   const load = useCallback(async () => {
     if (!postId || !accessToken) return;
@@ -298,13 +297,12 @@ export function PostCommentsSheet({
         comment={item.comment}
         isReply={item.type === "reply"}
         onLongPress={() => openActions(item.comment)}
-        onOpenPicker={() => setPickerFor(item.comment)}
         onOpenProfile={onOpenProfile}
+        onReact={(kind) => void react(item.comment, kind)}
         onReply={() => {
           setReplyTo(item.comment);
           requestAnimationFrame(() => inputRef.current?.focus());
         }}
-        onToggleLike={() => void react(item.comment, "like")}
         styles={styles}
         theme={theme}
       />
@@ -456,18 +454,6 @@ export function PostCommentsSheet({
           </View>
         </KeyboardAvoidingView>
       </View>
-
-      <ReactionPickerSheet
-        mine={pickerFor?.my_reactions ?? []}
-        onClose={() => setPickerFor(null)}
-        onPick={(kind) => {
-          const target = pickerFor;
-          setPickerFor(null);
-          if (target) void react(target, kind);
-        }}
-        themeMode={themeMode}
-        visible={pickerFor != null}
-      />
     </FitFoModal>
   );
 }
@@ -476,25 +462,21 @@ function CommentRow({
   comment,
   isReply,
   onLongPress,
-  onOpenPicker,
   onOpenProfile,
+  onReact,
   onReply,
-  onToggleLike,
   styles,
   theme,
 }: {
   comment: CommunityComment;
   isReply: boolean;
   onLongPress: () => void;
-  onOpenPicker: () => void;
   onOpenProfile?: (author: CommunityAuthor) => void;
+  onReact: (kind: ReactionKind) => void;
   onReply: () => void;
-  onToggleLike: () => void;
   styles: ReturnType<typeof createStyles>;
   theme: ReturnType<typeof getTheme>;
 }) {
-  const shown = topReactionKinds(comment.reaction_counts, 3);
-  const myPrimary = comment.my_reactions[0] ?? null;
   const canOpenProfile = Boolean(
     onOpenProfile && comment.author.profile_id && !comment.mine,
   );
@@ -553,49 +535,52 @@ function CommentRow({
           </Text>
         </View>
 
+        {/* Same three inline reactions as the post card, at comment scale —
+            one vocabulary across the whole feed, and no popover. */}
         <View style={styles.rowActions}>
-          <Pressable
-            accessibilityHint="Hold for more reactions"
-            accessibilityLabel={
-              myPrimary
-                ? `Remove your ${REACTION_LABEL[myPrimary]} reaction`
-                : "Like this comment"
-            }
-            accessibilityRole="button"
-            delayLongPress={220}
-            hitSlop={6}
-            onLongPress={onOpenPicker}
-            onPress={onToggleLike}
-          >
-            <Text
-              style={[
-                styles.rowActionText,
-                myPrimary ? styles.rowActionTextOn : null,
-              ]}
-            >
-              {myPrimary ? REACTION_LABEL[myPrimary] : "Like"}
-            </Text>
-          </Pressable>
+          {REACTION_ORDER.map((kind) => {
+            const count = comment.reaction_counts?.[kind] ?? 0;
+            const active = comment.my_reactions.includes(kind);
+            return (
+              <Pressable
+                accessibilityLabel={
+                  active
+                    ? `Remove your ${REACTION_LABEL[kind]} reaction`
+                    : REACTION_LABEL[kind]
+                }
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                hitSlop={6}
+                key={kind}
+                onPress={() => onReact(kind)}
+                style={styles.rowReaction}
+              >
+                <Text style={styles.rowEmoji} translate={false}>
+                  {REACTION_EMOJI[kind]}
+                </Text>
+                {count > 0 ? (
+                  <Text
+                    style={[
+                      styles.rowReactionCount,
+                      active ? styles.rowActionTextOn : null,
+                    ]}
+                    translate={false}
+                  >
+                    {count}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
           <Pressable
             accessibilityLabel="Reply to this comment"
             accessibilityRole="button"
             hitSlop={6}
             onPress={onReply}
+            style={styles.rowReplyBtn}
           >
             <Text style={styles.rowActionText}>Reply</Text>
           </Pressable>
-          {shown.length > 0 ? (
-            <View style={styles.rowReactions}>
-              {shown.map((kind) => (
-                <Text key={kind} style={styles.rowEmoji} translate={false}>
-                  {REACTION_EMOJI[kind]}
-                </Text>
-              ))}
-              <Text style={styles.rowReactionCount} translate={false}>
-                {comment.reaction_count}
-              </Text>
-            </View>
-          ) : null}
         </View>
       </View>
     </Pressable>
@@ -722,7 +707,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     rowActions: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 16,
+      gap: 12,
       paddingLeft: 4,
     },
     rowActionText: {
@@ -731,19 +716,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12.5,
     },
     rowActionTextOn: { color: theme.colors.primary },
-    rowReactions: {
+    rowReaction: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 2,
-      marginLeft: "auto",
+      gap: 3,
     },
-    rowEmoji: { fontSize: 12 },
+    rowEmoji: { fontSize: 12.5 },
     rowReactionCount: {
       color: theme.colors.textMuted,
       fontFamily: F.semiBold,
       fontSize: 11.5,
-      marginLeft: 2,
+      fontVariant: ["tabular-nums"],
     },
+    // Reply sits after the reactions, pushed to the trailing edge.
+    rowReplyBtn: { marginLeft: "auto" },
     // Composer
     error: {
       color: theme.colors.error,

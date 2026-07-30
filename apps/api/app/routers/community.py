@@ -78,7 +78,7 @@ class CreateCommentRequest(BaseModel):
 
 
 class CommentReactRequest(BaseModel):
-    kind: str = "like"
+    kind: str = "fire"
 
 
 class SetLocationRequest(BaseModel):

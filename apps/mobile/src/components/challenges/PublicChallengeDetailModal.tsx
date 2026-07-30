@@ -23,6 +23,7 @@ import {
   formatMetricValueCompact,
   participantCountLabel,
   publicChallengeGoalLine,
+  publicChallengeIcon,
   publicChallengeProgress,
 } from "../../lib/challenges";
 import { formatChatTimestamp } from "../../lib/chatTime";
@@ -298,11 +299,6 @@ export function PublicChallengeDetailModal({
             <Ionicons color={theme.colors.textPrimary} name="chevron-down" size={26} />
           </Pressable>
           <View style={styles.headerTitleRow}>
-            {detail ? (
-              <Text style={styles.headerEmoji} translate={false}>
-                {detail.cover_emoji}
-              </Text>
-            ) : null}
             <Text numberOfLines={1} style={styles.headerTitle} translate={false}>
               {detail?.title ?? "Challenge"}
             </Text>
@@ -335,9 +331,13 @@ export function PublicChallengeDetailModal({
               style={styles.heroScroll}
             >
               <View style={styles.hero}>
-                <Text style={styles.heroEmoji} translate={false}>
-                  {detail.cover_emoji}
-                </Text>
+                <View style={styles.heroIconTile}>
+                  <Ionicons
+                    color={theme.colors.primary}
+                    name={publicChallengeIcon(detail.metric_type)}
+                    size={26}
+                  />
+                </View>
                 <View style={styles.heroTitleRow}>
                   <Text style={styles.heroTitle} translate={false}>
                     {detail.title}
@@ -499,13 +499,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 8,
     },
     headerTitleRow: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
-    headerEmoji: { fontSize: 18 },
     headerTitle: { color: theme.colors.textPrimary, fontFamily: F.bold, fontSize: 17 },
     headerSpacer: { width: 22 },
     centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 40 },
     heroScroll: { flexGrow: 0 },
     hero: { alignItems: "center", gap: 6, paddingHorizontal: 20, paddingBottom: 14 },
-    heroEmoji: { fontSize: 44 },
+    heroIconTile: {
+      width: 56,
+      height: 56,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.coachAccentSoft,
+      marginBottom: 4,
+    },
     heroTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
     heroTitle: { color: theme.colors.textPrimary, fontFamily: F.black, fontSize: 20, textAlign: "center" },
     heroDescription: {
