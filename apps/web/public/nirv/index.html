@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nirv Coaching | Private 1-on-1 Coaching</title>
+  <meta name="description" content="Private 1-on-1 coaching with Nirv. Endurance, strength, and everything in between. Tell me your goal, apply, and if it's a fit we get you there." />
+  <meta name="theme-color" content="#0D0D0D" />
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="Nirv Coaching | Private 1-on-1 Coaching" />
+  <meta property="og:description" content="Train like an athlete. One coach for the whole engine." />
+  <meta property="og:type" content="website" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600&family=Archivo+Black&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;450;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Vercel Web Analytics (visitor tracking). Collects once Web Analytics is
+       enabled on the project in the Vercel dashboard. -->
+  <script defer src="/_vercel/insights/script.js"></script>
+
+  <style>
+    :root{
+      --black:#0D0D0D; --ink:#161616;
+      --bone:#F1EEE7; --bone-deep:#E7E3D8;
+      --white:#FFFFFF;
+      --mute:#6E6A61; --mute-dark:#9B978E;
+      --hairline:rgba(13,13,13,.14); --hairline-inv:rgba(255,255,255,.16);
+      --blue:#1E6FA8;
+      --maxw:1200px;
+    }
+    *{ box-sizing:border-box; }
+    html{ scroll-behavior:smooth; }
+    body{
+      margin:0; background:var(--bone); color:var(--ink);
+      font-family:"Inter",system-ui,sans-serif; font-weight:450; line-height:1.6;
+      -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+    }
+    a{ color:inherit; text-decoration:none; }
+    .wrap{ max-width:var(--maxw); margin:0 auto; padding:0 28px; }
+    .headline{ font-family:"Archivo Black",system-ui,sans-serif; text-transform:uppercase; letter-spacing:-0.01em; line-height:.95; }
+    .serif{ font-family:"Instrument Serif",Georgia,serif; font-weight:400; }
+    .label{
+      font-family:"Archivo",sans-serif; font-weight:600; font-size:11px;
+      letter-spacing:.22em; text-transform:uppercase;
+    }
+
+    .btn{
+      font-family:"Archivo",sans-serif; font-weight:600; font-size:14px; letter-spacing:.06em;
+      text-transform:uppercase; cursor:pointer;
+      display:inline-flex; align-items:center; justify-content:center;
+      padding:17px 34px; border:none; border-radius:0;
+      background:var(--white); color:var(--black);
+      transition:background .18s ease, color .18s ease;
+    }
+    .btn:hover{ background:var(--bone); }
+    .btn-dark{ background:var(--black); color:var(--white); }
+    .btn-dark:hover{ background:#2A2A2A; color:var(--white); }
+
+    /* ================= NAV (over hero) ================= */
+    header.nav{
+      position:absolute; top:0; left:0; right:0; z-index:10;
+    }
+    .nav-in{ display:flex; align-items:center; justify-content:space-between; padding:26px 0; }
+    .wordmark{
+      font-family:"Archivo Black",sans-serif; font-size:17px; letter-spacing:.02em;
+      text-transform:uppercase; color:var(--white);
+    }
+    .nav-apply{
+      font-family:"Archivo",sans-serif; font-weight:600; font-size:12px; letter-spacing:.18em;
+      text-transform:uppercase; color:var(--white);
+      padding-bottom:4px; border-bottom:1px solid rgba(255,255,255,.5);
+      transition:border-color .18s ease;
+    }
+    .nav-apply:hover{ border-color:var(--white); }
+
+    /* ================= HERO ================= */
+    /* Deep-water gradient sits behind the video, so the hero still looks
+       intentional before nirv-bg.mp4 / nirv-bg-poster.jpg are dropped in. */
+    .hero{
+      position:relative; min-height:100svh; display:flex; align-items:flex-end; overflow:hidden;
+      background:linear-gradient(185deg, #0E2433 0%, #0A1A26 55%, #07121B 100%);
+    }
+    .hero video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; }
+    /* Never show a native play button over the background video (iOS shows one
+       when autoplay is deferred); the poster covers until playback starts. */
+    .hero video::-webkit-media-controls,
+    .hero video::-webkit-media-controls-start-playback-button,
+    .hero video::-webkit-media-controls-overlay-play-button{
+      display:none !important; -webkit-appearance:none; opacity:0 !important;
+    }
+    .hero .shade{
+      position:absolute; inset:0;
+      background:linear-gradient(200deg, rgba(13,13,13,.1) 0%, rgba(13,13,13,.32) 55%, rgba(13,13,13,.78) 100%);
+    }
+    .hero-in{ position:relative; z-index:1; width:100%; padding-bottom:64px; color:var(--white); }
+    .hero-kicker{ color:rgba(255,255,255,.75); margin-bottom:22px; }
+    .hero h1{ font-size:clamp(44px,8.4vw,118px); margin:0; }
+    .hero-foot{
+      margin-top:34px; display:flex; align-items:center; justify-content:space-between;
+      gap:28px; flex-wrap:wrap;
+    }
+    .hero-line{
+      font-family:"Instrument Serif",Georgia,serif; font-style:italic;
+      font-size:clamp(20px,2.6vw,28px); color:rgba(255,255,255,.92); margin:0;
+    }
+    .hero-stats{
+      margin-top:38px; padding-top:22px; border-top:1px solid rgba(255,255,255,.22);
+      display:flex; gap:12px 42px; flex-wrap:wrap;
+    }
+    .hero-stats span{
+      font-family:"Archivo",sans-serif; font-weight:600; font-size:12px;
+      letter-spacing:.16em; text-transform:uppercase; color:rgba(255,255,255,.75);
+    }
+
+    /* ================= SHARED SECTION CHROME ================= */
+    section{ padding:110px 0; }
+    .sec-label{ color:var(--mute); display:block; margin-bottom:46px; }
+    .rule{ border:none; border-top:1px solid var(--hairline); margin:0; }
+
+    /* ================= PROCESS: editorial rows ================= */
+    .process h2{
+      font-family:"Instrument Serif",Georgia,serif; font-weight:400;
+      font-size:clamp(32px,4.4vw,54px); line-height:1.08; margin:0 0 64px; max-width:20ch;
+    }
+    .process h2 em{ font-style:italic; }
+    .prow{
+      display:grid; grid-template-columns:120px 1fr 1.4fr; gap:32px; align-items:baseline;
+      padding:38px 0; border-top:1px solid var(--hairline);
+    }
+    .prow:last-of-type{ border-bottom:1px solid var(--hairline); }
+    .prow .num{
+      font-family:"Instrument Serif",Georgia,serif; font-size:30px; color:var(--mute);
+    }
+    .prow h3{
+      font-family:"Archivo",sans-serif; font-weight:600; font-size:19px;
+      letter-spacing:.01em; margin:0;
+    }
+    .prow p{ margin:0; color:var(--mute); font-size:16px; max-width:52ch; }
+
+    /* ================= COACH ================= */
+    .coaches h2{
+      font-family:"Instrument Serif",Georgia,serif; font-weight:400;
+      font-size:clamp(32px,4.4vw,54px); line-height:1.08; margin:0 0 64px; max-width:20ch;
+    }
+    .coaches h2 em{ font-style:italic; }
+    .about-grid{ display:grid; grid-template-columns:1.15fr 1fr; gap:56px; align-items:center; }
+    .about-text h2{ margin:0 0 26px; }
+    .about-text p{ margin:0 0 18px; font-size:16.5px; max-width:54ch; }
+    .about-text p + p{ color:var(--mute); }
+    .chandle{ font-size:14px; color:var(--mute); margin-top:8px; }
+    .chandle a:hover{ text-decoration:underline; }
+    .about-photo{ margin:0; }
+    .about-photo .ph{ aspect-ratio:4/5; overflow:hidden; background:var(--bone-deep); }
+    .about-photo .ph img{ width:100%; height:100%; object-fit:cover; display:block; }
+
+    /* ================= RESULTS ================= */
+    .tf-grid{
+      display:grid; grid-template-columns:repeat(3,1fr); gap:22px;
+    }
+    .tf{ margin:0; }
+    .tf img{
+      width:100%; aspect-ratio:1/1; object-fit:cover; display:block;
+    }
+    .tf figcaption{
+      padding-top:12px; font-size:13px; color:var(--mute);
+    }
+    .results{ background:var(--bone-deep); }
+    .results h2{
+      font-family:"Instrument Serif",Georgia,serif; font-weight:400;
+      font-size:clamp(32px,4.4vw,54px); line-height:1.08; margin:0 0 18px;
+    }
+    .results .sub{ color:var(--mute); margin:0 0 64px; font-size:16px; }
+    /* ================= CLOSING CTA ================= */
+    .cta{ background:var(--black); color:var(--white); text-align:center; }
+    .cta h2{
+      font-family:"Instrument Serif",Georgia,serif; font-weight:400;
+      font-size:clamp(32px,4.6vw,56px); line-height:1.08; margin:0 0 34px;
+    }
+    .cta h2 em{ font-style:italic; }
+
+    /* ================= APPLICATION QUIZ (popout) ================= */
+    .overlay{
+      position:fixed; inset:0; z-index:100; display:none;
+      justify-content:center; overflow-y:auto; -webkit-overflow-scrolling:touch;
+      background:rgba(8,8,8,.7); backdrop-filter:blur(10px);
+      padding:22px;
+    }
+    .overlay.open{ display:flex; }
+    .modal{
+      width:100%; max-width:560px; position:relative; color:var(--white);
+      margin:auto; /* centers when it fits, scrolls cleanly when taller than the screen */
+      background:var(--black); border:1px solid rgba(255,255,255,.18); padding:40px 42px 36px;
+      box-shadow:0 30px 90px rgba(0,0,0,.6);
+      animation:rise .22s ease;
+    }
+    @keyframes rise{ from{ opacity:0; transform:translateY(14px); } to{ opacity:1; transform:none; } }
+    .modal .close{
+      position:absolute; top:16px; right:16px; width:36px; height:36px;
+      border:1px solid rgba(255,255,255,.25); background:transparent; color:rgba(255,255,255,.7);
+      font-size:15px; cursor:pointer; display:flex; align-items:center; justify-content:center;
+      transition:color .15s ease, border-color .15s ease;
+    }
+    .modal .close:hover{ color:var(--white); border-color:var(--white); }
+    .m-head{
+      display:flex; align-items:center; justify-content:space-between;
+      padding-bottom:22px; padding-right:56px; margin-bottom:30px;
+      border-bottom:1px solid var(--hairline-inv);
+    }
+    .m-head .label{ color:rgba(255,255,255,.55); }
+    .m-progress{
+      font-family:"Instrument Serif",Georgia,serif; font-style:italic;
+      font-size:15px; color:rgba(255,255,255,.55);
+    }
+    .m-q{
+      font-family:"Instrument Serif",Georgia,serif; font-weight:400;
+      font-size:clamp(22px,3vw,28px); line-height:1.2; margin:0 0 24px;
+    }
+    .qstep{ display:none; }
+    .qstep.active{ display:block; }
+    .m-nav{
+      display:flex; justify-content:space-between; align-items:center; gap:14px; margin-top:34px;
+    }
+    .m-back{
+      font-family:"Archivo",sans-serif; font-weight:600; font-size:12px; letter-spacing:.14em;
+      text-transform:uppercase; background:none; border:none; color:rgba(255,255,255,.55);
+      cursor:pointer; padding:10px 0;
+    }
+    .m-back:hover{ color:var(--white); }
+    .m-back[disabled]{ visibility:hidden; }
+
+    form.apply{ display:flex; flex-direction:column; }
+    .field{ padding:6px 0 0; }
+    .field label{
+      display:block; font-family:"Archivo",sans-serif; font-weight:600; font-size:11px;
+      letter-spacing:.2em; text-transform:uppercase; color:rgba(255,255,255,.55); margin-bottom:2px;
+    }
+    .field input, .field textarea{
+      width:100%; background:transparent; border:none; border-bottom:1px solid var(--hairline-inv);
+      color:var(--white); font-family:"Inter",sans-serif; font-size:16.5px; padding:12px 0 14px;
+      outline:none; border-radius:0; transition:border-color .18s ease;
+    }
+    .field textarea{ min-height:74px; resize:vertical; }
+    .field input:focus, .field textarea:focus{ border-bottom-color:var(--white); }
+    .field ::placeholder{ color:rgba(255,255,255,.32); }
+    .choices{ display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }
+    .choice{ position:relative; }
+    .choice input{ position:absolute; opacity:0; inset:0; margin:0; cursor:pointer; }
+    .choice span{
+      display:inline-block; padding:11px 20px; border:1px solid var(--hairline-inv);
+      font-family:"Archivo",sans-serif; font-weight:600; font-size:13px; letter-spacing:.04em;
+      color:rgba(255,255,255,.78); cursor:pointer;
+      transition:background .15s ease, color .15s ease, border-color .15s ease;
+    }
+    .choice:hover span{ border-color:rgba(255,255,255,.5); }
+    .choice input:checked + span{ background:var(--white); color:var(--black); border-color:var(--white); }
+    .choice input:focus-visible + span{ outline:2px solid var(--white); outline-offset:2px; }
+    .row2{ display:grid; grid-template-columns:1fr 1fr; gap:36px; }
+    .consent{ font-size:12px; color:rgba(255,255,255,.4); line-height:1.6; margin:22px 0 0; max-width:52ch; }
+
+    .form-done{ display:none; padding:8px 0; }
+    .form-done h3{
+      font-family:"Instrument Serif",Georgia,serif; font-weight:400; font-style:italic;
+      font-size:34px; margin:0 0 14px;
+    }
+    .form-done p{ color:rgba(255,255,255,.65); margin:0; font-size:16px; }
+
+    /* ================= FOOTER ================= */
+    footer{ background:var(--black); color:var(--white); border-top:1px solid var(--hairline-inv); padding:30px 0 38px; }
+    .foot-in{ display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
+    .foot-in .wm{ font-family:"Archivo Black",sans-serif; font-size:14px; text-transform:uppercase; letter-spacing:.02em; }
+    .foot-in p{ color:rgba(255,255,255,.4); font-size:12.5px; margin:0; }
+
+    @media (max-width:920px){
+      section{ padding:72px 0; }
+      .prow{ grid-template-columns:56px 1fr; }
+      .prow p{ grid-column:2; }
+      .about-grid{ grid-template-columns:1fr; gap:30px; }
+      .tf-grid{ grid-template-columns:1fr 1fr; gap:14px; }
+      .modal{ padding:28px 22px 26px; }
+      .row2{ grid-template-columns:1fr; gap:0; }
+      .hero-in{ padding-bottom:44px; }
+    }
+    @media (max-width:560px){
+      section{ padding:56px 0; }
+      .wrap{ padding:0 20px; }
+      .hero-in{ padding-bottom:36px; }
+      .hero-foot{ flex-direction:column; align-items:flex-start; gap:22px; }
+      .hero-foot .btn{ width:100%; }
+      .hero-stats{ gap:10px 24px; margin-top:30px; }
+      .tf-grid{ grid-template-columns:1fr 1fr; gap:10px; }
+      .cta .btn{ width:100%; }
+      .overlay{ padding:14px; }
+      .m-head{ margin-bottom:22px; }
+      .m-nav{ margin-top:26px; }
+      .m-nav .btn{ flex:1; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ================= HERO ================= -->
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="wordmark" href="#top">Nirv Coaching</a>
+      <a class="nav-apply open-apply" href="#apply">Apply</a>
+    </div>
+  </header>
+
+  <section class="hero" id="top" style="padding:0;">
+    <video src="/nirv/nirv-bg.mp4" poster="/nirv/nirv-bg-poster.jpg" autoplay muted loop playsinline webkit-playsinline disableremoteplayback disablepictureinpicture preload="auto" onerror="this.style.display='none'"></video>
+    <div class="shade"></div>
+    <div class="wrap hero-in">
+      <span class="label hero-kicker">Private 1-on-1 Coaching</span>
+      <h1 class="headline">Swim. Bike.<br />Run. Lift.</h1>
+      <div class="hero-foot">
+        <p class="hero-line">One coach for the whole engine. Wherever you're starting from.</p>
+        <a class="btn open-apply" href="#apply">Apply for coaching</a>
+      </div>
+      <div class="hero-stats">
+        <span>Ironman triathlete</span>
+        <span>Strength and endurance</span>
+        <span>100% personalized</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= COACH ================= -->
+  <section class="coaches">
+    <div class="wrap">
+      <span class="label sec-label">The coach</span>
+      <div class="about-grid">
+        <div class="about-text">
+          <h2>Hybrid athlete. <em>Hybrid coach.</em></h2>
+          <p>I'm Nirvaan. Ironman triathlete, lifter, and coach based in New York City. My own training runs from open water to the squat rack, and I share every mile of it with 44K+ athletes online.</p>
+          <p>Coaching with me isn't a PDF and a goodbye. It's a plan built around your goal, your schedule, and your recovery, with your sessions reviewed and adjusted every week.</p>
+          <div class="chandle"><a href="https://www.instagram.com/nirvdoesfitness/" target="_blank" rel="noopener">@nirvdoesfitness</a></div>
+        </div>
+        <figure class="about-photo">
+          <div class="ph"><img src="/nirv/coach.jpg" alt="Nirvaan after an open water swim" /></div>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= PROCESS ================= -->
+  <section class="process">
+    <div class="wrap">
+      <span class="label sec-label">How it works</span>
+      <h2>From your first message <em>to your first real breakthrough.</em></h2>
+      <div class="prow">
+        <span class="num">01</span>
+        <h3>Apply</h3>
+        <p>Hit apply and answer a few quick questions. Takes about two minutes.</p>
+      </div>
+      <div class="prow">
+        <span class="num">02</span>
+        <h3>We talk</h3>
+        <p>I read every application personally and reach out, usually within a day. If it's a fit, we map out where you're going.</p>
+      </div>
+      <div class="prow">
+        <span class="num">03</span>
+        <h3>Train and progress</h3>
+        <p>You get a plan built around your goal, your schedule, and your life. I stay with you the whole way.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= RESULTS ================= -->
+  <section class="results">
+    <div class="wrap">
+      <span class="label sec-label">Inside the training</span>
+      <h2>The standard <em>you're coached to.</em></h2>
+      <p class="sub">Pool sessions before sunrise. Runs along the Hudson at last light. Race-day execution. This is the work, and you're not doing it alone.</p>
+      <div class="tf-grid">
+        <figure class="tf"><img src="/nirv/g1.jpg" alt="Sunset run along the Hudson" loading="lazy" /></figure>
+        <figure class="tf"><img src="/nirv/pool.jpg" alt="Freestyle in the pool" loading="lazy" /></figure>
+        <figure class="tf"><img src="/nirv/race.jpg" alt="Race day on the triathlon bike" loading="lazy" /></figure>
+        <figure class="tf"><img src="/nirv/g2.jpg" alt="Night run in the city" loading="lazy" /></figure>
+        <figure class="tf"><img src="/nirv/g6.jpg" alt="Strength work in the gym" loading="lazy" /></figure>
+        <figure class="tf"><img src="/nirv/g3.jpg" alt="Swimming in the pool" loading="lazy" /></figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= CLOSING CTA ================= -->
+  <section class="cta" id="apply">
+    <div class="wrap">
+      <h2>Ready to get in? <em>Tell me where you're trying to go.</em></h2>
+      <button class="btn open-apply" type="button">Apply for coaching</button>
+    </div>
+  </section>
+
+  <!-- ================= APPLICATION QUIZ (popout) ================= -->
+  <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-label="Coaching application">
+    <div class="modal">
+      <button class="close" id="closeApply" aria-label="Close">✕</button>
+      <div class="m-head">
+        <span class="label">The application</span>
+        <span class="m-progress" id="mProgress">1 of 5</span>
+      </div>
+
+      <form class="apply" id="applyForm" novalidate>
+        <div class="qstep active">
+          <h3 class="m-q">First, the basics.</h3>
+          <div class="row2">
+            <div class="field">
+              <label for="f-name">Name</label>
+              <input id="f-name" name="name" type="text" placeholder="Your name" required />
+            </div>
+            <div class="field">
+              <label for="f-phone">Phone</label>
+              <input id="f-phone" name="phone" type="tel" placeholder="(555) 555-5555" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="f-email">Email</label>
+            <input id="f-email" name="email" type="email" placeholder="you@example.com" required />
+          </div>
+        </div>
+
+        <div class="qstep">
+          <h3 class="m-q">What are you training for?</h3>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="goal" value="First triathlon" /><span>First triathlon</span></label>
+            <label class="choice"><input type="radio" name="goal" value="Ironman / 70.3" /><span>Ironman / 70.3</span></label>
+            <label class="choice"><input type="radio" name="goal" value="Faster race times" /><span>Faster race times</span></label>
+            <label class="choice"><input type="radio" name="goal" value="Stronger, leaner, fitter" /><span>Stronger, leaner, fitter</span></label>
+          </div>
+        </div>
+
+        <div class="qstep">
+          <h3 class="m-q">Why is this important to you?</h3>
+          <div class="field">
+            <textarea id="f-why" name="why" placeholder="Tell me in your own words." required></textarea>
+          </div>
+        </div>
+
+        <div class="qstep">
+          <h3 class="m-q">Which do you struggle the most with?</h3>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="struggle" value="Consistency" /><span>Consistency</span></label>
+            <label class="choice"><input type="radio" name="struggle" value="Programming" /><span>Programming</span></label>
+            <label class="choice"><input type="radio" name="struggle" value="Nutrition" /><span>Nutrition</span></label>
+            <label class="choice"><input type="radio" name="struggle" value="Endurance" /><span>Endurance</span></label>
+          </div>
+        </div>
+
+        <div class="qstep">
+          <h3 class="m-q">Coaching is a paid 1-on-1 program. Are you ready to invest in getting there?</h3>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="commitment" value="Yes" /><span>Yes</span></label>
+            <label class="choice"><input type="radio" name="commitment" value="No" /><span>No</span></label>
+            <label class="choice"><input type="radio" name="commitment" value="50/50" /><span>50/50</span></label>
+          </div>
+        </div>
+
+        <p class="consent" id="formError" style="display:none; color:#E07B6A;">
+          Something went wrong sending your application. Please try again, or DM me on Instagram.
+        </p>
+
+        <div class="m-nav">
+          <button class="m-back" type="button" id="backBtn" disabled>Back</button>
+          <button class="btn" type="button" id="nextBtn">Next</button>
+          <button class="btn" type="submit" id="sendBtn" style="display:none;">Send my application</button>
+        </div>
+        <p class="consent">
+          By applying you agree to receive texts and emails from Nirv Coaching about your
+          application. Msg &amp; data rates may apply. Reply STOP anytime to opt out.
+        </p>
+      </form>
+
+      <div class="form-done" id="formDone">
+        <h3>Application received.</h3>
+        <p>A confirmation email is on its way. You'll hear back personally, usually within a day.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= FOOTER ================= -->
+  <footer>
+    <div class="wrap foot-in">
+      <span class="wm">Nirv Coaching</span>
+      <p>© Nirv Coaching · Vaayu Athletics. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <script>
+    // Missing photos (asset folder not filled in yet) collapse to their clean
+    // bone-colored placeholder tiles instead of showing broken-image icons.
+    Array.prototype.forEach.call(document.querySelectorAll(".ph img, .tf img"), function(img){
+      function drop(){ img.style.visibility = "hidden"; }
+      img.addEventListener("error", drop);
+      if (img.complete && img.naturalWidth === 0) drop();
+    });
+
+    // Autoplay can be blocked or paused by the browser (battery saver, background
+    // tab, some file:// contexts), so keep kicking the video until it plays.
+    var heroVid = document.querySelector(".hero video");
+    heroVid.muted = true;
+    function playHero(){ var p = heroVid.play(); if (p) p.catch(function(){}); }
+    playHero();
+    window.addEventListener("load", playHero);
+    document.addEventListener("visibilitychange", function(){ if (!document.hidden) playHero(); });
+    ["pointerdown","touchstart","scroll","keydown"].forEach(function(ev){
+      window.addEventListener(ev, playHero, { once:true, passive:true });
+    });
+
+    // Applications go through FormSubmit (formsubmit.co):
+    //  1. Every submission is emailed to APPLICATION_INBOX (that's the notification).
+    //  2. The applicant gets the automatic thank-you email below.
+    // NOTE: the very first submission triggers a one-time activation email to
+    // APPLICATION_INBOX. Someone must click the confirm link in it once, or
+    // nothing gets delivered.
+    // TODO: replace with Nirv's real inbox before launch.
+    var APPLICATION_INBOX = "SET-NIRVS-EMAIL-BEFORE-LAUNCH@example.com";
+    var THANK_YOU_EMAIL =
+      "Thanks for applying for private 1-on-1 coaching. I read every application " +
+      "personally, and you'll hear back from me within a day. In the meantime, think " +
+      "about your goal: the clearer you are on where you want to be, the faster we " +
+      "can get you there. Talk soon. Nirv";
+
+    // ---- Popout quiz ----
+    var overlay = document.getElementById("overlay");
+    var steps = Array.prototype.slice.call(document.querySelectorAll(".qstep"));
+    var current = 0;
+    var backBtn = document.getElementById("backBtn");
+    var nextBtn = document.getElementById("nextBtn");
+    var sendBtnEl = document.getElementById("sendBtn");
+    var progressEl = document.getElementById("mProgress");
+
+    function showStep(i){
+      current = i;
+      steps.forEach(function(s, n){ s.classList.toggle("active", n === i); });
+      progressEl.textContent = (i + 1) + " of " + steps.length;
+      backBtn.disabled = i === 0;
+      var last = i === steps.length - 1;
+      nextBtn.style.display = last ? "none" : "inline-flex";
+      sendBtnEl.style.display = last ? "inline-flex" : "none";
+    }
+    function stepValid(i){
+      var fields = steps[i].querySelectorAll("input[type=text],input[type=tel],input[type=email],textarea");
+      for (var n = 0; n < fields.length; n++){
+        if (!fields[n].value.trim() || !fields[n].checkValidity()){ fields[n].focus(); return false; }
+      }
+      var radios = steps[i].querySelectorAll("input[type=radio]");
+      if (radios.length && !steps[i].querySelector("input[type=radio]:checked")) return false;
+      return true;
+    }
+    function openApply(e){
+      if (e) e.preventDefault();
+      // Always open to a fresh application, even after a previous submission
+      var form = document.getElementById("applyForm");
+      form.reset();
+      form.style.display = "flex";
+      document.getElementById("formDone").style.display = "none";
+      document.getElementById("formError").style.display = "none";
+      sendBtnEl.disabled = false;
+      sendBtnEl.textContent = "Send my application";
+      overlay.classList.add("open");
+      document.body.style.overflow = "hidden";
+      showStep(0);
+    }
+    function closeApply(){
+      overlay.classList.remove("open");
+      document.body.style.overflow = "";
+    }
+    Array.prototype.forEach.call(document.querySelectorAll(".open-apply"), function(el){
+      el.addEventListener("click", openApply);
+    });
+    document.getElementById("closeApply").addEventListener("click", closeApply);
+    overlay.addEventListener("click", function(e){ if (e.target === overlay) closeApply(); });
+    document.addEventListener("keydown", function(e){ if (e.key === "Escape") closeApply(); });
+    backBtn.addEventListener("click", function(){ if (current > 0) showStep(current - 1); });
+    nextBtn.addEventListener("click", function(){ if (stepValid(current)) showStep(current + 1); });
+    // Choice pills auto-advance, quiz style
+    Array.prototype.forEach.call(document.querySelectorAll('.choice input'), function(r){
+      r.addEventListener("change", function(){
+        if (current < steps.length - 1) setTimeout(function(){ showStep(current + 1); }, 250);
+      });
+    });
+
+    document.getElementById("applyForm").addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (!stepValid(current)) return;
+      var form = this;
+      var btn = sendBtnEl;
+      var err = document.getElementById("formError");
+      err.style.display = "none";
+      btn.disabled = true;
+      btn.textContent = "Sending...";
+
+      var answers = {
+        name: document.getElementById("f-name").value,
+        phone: document.getElementById("f-phone").value,
+        email: document.getElementById("f-email").value,
+        goal: (document.querySelector('input[name="goal"]:checked') || {}).value || "",
+        why: document.getElementById("f-why").value,
+        struggle: (document.querySelector('input[name="struggle"]:checked') || {}).value || "",
+        commitment: (document.querySelector('input[name="commitment"]:checked') || {}).value || ""
+      };
+
+      function succeed() {
+        form.style.display = "none";
+        var done = document.getElementById("formDone");
+        done.style.display = "block";
+        done.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      function fail() {
+        err.style.display = "block";
+        btn.disabled = false;
+        btn.textContent = "Send my application";
+      }
+
+      fetch("https://formsubmit.co/ajax/" + APPLICATION_INBOX, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({
+          name: answers.name,
+          phone: answers.phone,
+          email: answers.email,
+          "Training for": answers.goal,
+          "Why is this important to them?": answers.why,
+          "Struggles most with": answers.struggle,
+          "Ready to invest?": answers.commitment,
+          _subject: "New coaching application: " + answers.name,
+          _template: "table",
+          _captcha: "false",
+          _autoresponse: THANK_YOU_EMAIL
+        })
+      }).then(function (r) {
+        if (!r.ok) throw new Error("send failed");
+        succeed();
+      }).catch(fail);
+    });
+  </script>
+
+</body>
+</html>
