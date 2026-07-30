@@ -162,6 +162,13 @@ class WeekStructureTests(unittest.TestCase):
         for key in ("name", "exercise_id", "sets", "reps", "rest_sec", "notes",
                     "substitution_group", "role", "slot_id"):
             self.assertIn(key, row)
+        for key in (
+            "canonical_exercise_id", "progression_group_id", "exercise_role",
+            "progression_anchor", "rep_range_min", "rep_range_max", "rir_target",
+            "tempo", "execution_cues", "replacement_reason", "source_workout_days",
+            "previous_performance", "progression_target",
+        ):
+            self.assertIn(key, row)
         self.assertIsInstance(row["sets"], str)
         self.assertEqual(
             payload["metadata"]["program_metadata"]["generation_mode"],
@@ -230,10 +237,20 @@ class ExercisePickingTests(unittest.TestCase):
                 f"{ex['name']} ({ex['spec_exercise_id']}) not in spec family {family}",
             )
 
-    def test_no_duplicate_exercise_in_week(self):
+    def test_repeated_exercises_are_intentional_and_never_repeat_within_a_day(self):
         payload, _ = eng.build_spec_program(_snapshot(days=6))
-        names = [ex["name"] for ex in _week_exercises(payload)]
-        self.assertEqual(len(names), len(set(names)))
+        repeated = []
+        for workout in _week1_workouts(payload):
+            canonical_ids = [ex["canonical_exercise_id"] for ex in workout["exercises"]]
+            self.assertEqual(len(canonical_ids), len(set(canonical_ids)), workout["name"])
+            repeated.extend(workout["exercises"])
+        by_canonical = {}
+        for exercise in repeated:
+            by_canonical.setdefault(exercise["canonical_exercise_id"], []).append(exercise)
+        repeated_groups = [rows for rows in by_canonical.values() if len(rows) > 1]
+        self.assertTrue(repeated_groups)
+        for rows in repeated_groups:
+            self.assertEqual(len({row["progression_group_id"] for row in rows}), 1)
 
     def test_bodyweight_only_client_gets_executable_week(self):
         payload, _ = eng.build_spec_program(
@@ -288,7 +305,7 @@ class ExercisePickingTests(unittest.TestCase):
             "exercise_name": "Decline Sit-Up", "equipment": "Decline bench",
         }))
 
-    def test_rotation_accessories_change_mains_hold(self):
+    def test_all_exercises_hold_across_the_training_block(self):
         snap = _snapshot(days=4)
         p1, _ = eng.build_spec_program(snap, through_week=1)
         p2, _ = eng.build_spec_program(snap, through_week=2)
@@ -296,15 +313,8 @@ class ExercisePickingTests(unittest.TestCase):
         # variants of the same lift onto one clean name.
         week1 = {ex["slot_id"]: ex["spec_exercise_id"] for ex in _week_exercises(p2, 0)}
         week2 = {ex["slot_id"]: ex["spec_exercise_id"] for ex in _week_exercises(p2, 1)}
-        # Main slots (slot_order 1) hold within the 4-week block.
-        slots_by_id = {s["slot_id"]: s for s in eng._slots_by_split()["4_ULUL"]}
-        mains = [sid for sid in week1 if slots_by_id[sid]["slot_order"] == 1]
-        for sid in mains:
-            self.assertEqual(week1[sid], week2.get(sid), f"main slot {sid} rotated too early")
-        # At least some accessory rotated between weeks.
-        accessories = [sid for sid in week1 if sid in week2 and slots_by_id[sid]["slot_order"] != 1]
-        changed = [sid for sid in accessories if week1[sid] != week2[sid]]
-        self.assertTrue(changed, "no accessory rotation between weeks")
+        # Every programmed movement stays stable absent an explicit replacement.
+        self.assertEqual(week1, week2)
         # And week 1 is identical no matter how far we generate (determinism).
         self.assertEqual(
             {ex["slot_id"]: ex["spec_exercise_id"] for ex in _week_exercises(p1, 0)}, week1
@@ -464,15 +474,15 @@ class OutputRulesTests(unittest.TestCase):
     def test_rep_ranges_follow_movement_tiers(self):
         payload, _ = eng.build_spec_program(_snapshot(days=4))
         for ex in _week_exercises(payload):
-            self.assertIn(ex["reps"], ("3-5", "5-6", "6-8"), ex["name"])
+            self.assertIn(ex["reps"], ("6-10", "8-12", "10-15"), ex["name"])
             family = ex["substitution_group"].upper()
             if family in ("LATERAL_RAISE", "REAR_DELT_FACEPULL", "CHEST_FLY", "CALF"):
-                self.assertEqual(ex["reps"], "6-8", ex["name"])
+                self.assertEqual(ex["reps"], "10-15", ex["name"])
             if family in ("BICEP_CURL", "PREACHER_CURL", "HAMMER_REVERSE_CURL",
                           "TRICEP_PRESSDOWN", "TRICEP_OVERHEAD", "QUAD_ISO", "HAM_CURL"):
-                self.assertEqual(ex["reps"], "5-6", ex["name"])
+                self.assertEqual(ex["reps"], "8-12", ex["name"])
             if ex["role"] == "main":
-                self.assertEqual(ex["reps"], "3-5", ex["name"])
+                self.assertEqual(ex["reps"], "6-10", ex["name"])
 
     def test_notes_follow_variation_target_cue_failure_format(self):
         payload, _ = eng.build_spec_program(_snapshot(days=4))
@@ -670,7 +680,7 @@ class WeekVarietyTests(unittest.TestCase):
             "tricep_overhead",
         )
 
-    def test_prefers_unused_week_variation_over_same_pattern(self):
+    def test_allows_the_same_anchor_again_on_another_day(self):
         incline = {
             "exercise_id": "1",
             "exercise_name": "Smith Machine Incline Press",
@@ -698,7 +708,7 @@ class WeekVarietyTests(unittest.TestCase):
             used_names=set(),
             week_exercises=[incline],
         )
-        self.assertEqual(picked["exercise_id"], "3")
+        self.assertEqual(picked["exercise_id"], "2")
 
     def test_prefers_hip_abduction_after_hip_thrust(self):
         thrust = {
@@ -730,28 +740,16 @@ class WeekVarietyTests(unittest.TestCase):
         )
         self.assertEqual(picked["exercise_id"], "3")
 
-    def test_generated_week_avoids_duplicate_incline_press_and_hip_thrust(self):
+    def test_generated_week_repeats_anchors_with_shared_groups(self):
         for days in (4, 5, 6):
             payload, _ = eng.build_spec_program(_snapshot(days=days))
-            keys = [
-                eng._week_variation_key({
-                    "exercise_family": ex["substitution_group"].upper(),
-                    "exercise_name": ex["name"],
-                })
-                for ex in _week_exercises(payload)
-            ]
-            incline = [k for k in keys if k == "chest_incline_press"]
-            thrusts = [k for k in keys if k == "hip_thrust"]
-            self.assertLessEqual(
-                len(incline), 1,
-                f"{days}-day week has {len(incline)} incline presses: "
-                f"{[ex['name'] for ex in _week_exercises(payload) if 'incline' in ex['name'].lower() and 'press' in ex['name'].lower()]}",
-            )
-            self.assertLessEqual(
-                len(thrusts), 1,
-                f"{days}-day week has {len(thrusts)} hip thrusts: "
-                f"{[ex['name'] for ex in _week_exercises(payload) if 'hip thrust' in ex['name'].lower()]}",
-            )
+            by_canonical = {}
+            for exercise in _week_exercises(payload):
+                by_canonical.setdefault(exercise["canonical_exercise_id"], []).append(exercise)
+            repeated = [rows for rows in by_canonical.values() if len(rows) > 1]
+            self.assertTrue(repeated, f"{days}-day week should repeat useful anchors")
+            for rows in repeated:
+                self.assertEqual(len({row["progression_group_id"] for row in rows}), 1)
 
 
 class ImplementDiversityTests(unittest.TestCase):
@@ -822,6 +820,89 @@ class ImplementDiversityTests(unittest.TestCase):
         self.assertEqual(
             eng._equipment_class({"equipment": "Cable", "exercise_name": "x"}),
             "cable",
+        )
+
+
+class ConsistencyFirstAcceptanceTests(unittest.TestCase):
+    def _find(self, payload, *, workout_name, canonical_id):
+        workout = next(w for w in _week1_workouts(payload) if w["name"] == workout_name)
+        return next(ex for ex in workout["exercises"] if ex["canonical_exercise_id"] == canonical_id)
+
+    def test_repeated_chest_anchor_is_canonical_and_shared(self):
+        payload, _ = eng.build_spec_program(
+            _snapshot(days=5, equipment=["dumbbells", "machines"])
+        )
+        push = self._find(payload, workout_name="Push A", canonical_id="incline_db_press")
+        upper = self._find(payload, workout_name="Upper B", canonical_id="incline_db_press")
+        self.assertEqual(push["name"], "Incline Dumbbell Press")
+        self.assertEqual(push["canonical_exercise_id"], upper["canonical_exercise_id"])
+        self.assertEqual(push["progression_group_id"], upper["progression_group_id"])
+        self.assertEqual(push["source_workout_days"], [1, 4])
+        self.assertEqual(upper["source_workout_days"], [1, 4])
+        self.assertEqual(payload["metadata"]["program_metadata"]["validation"]["duplicates"], [])
+
+    def test_progressing_exercise_is_preserved_and_gets_next_target(self):
+        initial, _ = eng.build_spec_program(_snapshot(days=5, equipment=["dumbbells", "machines"]))
+        updated_snapshot = _snapshot(days=5, equipment=["dumbbells", "machines"])
+        updated_snapshot["current_program"] = initial
+        updated_snapshot["lifts"] = [
+            {"exercise_name": "DB Incline Press", "weight_lbs": 70, "reps": 10, "set_position": 1, "performed_at": "2026-07-27T12:00:00Z"},
+            {"exercise_name": "Incline Dumbbell Bench Press", "weight_lbs": 70, "reps": 9, "set_position": 2, "performed_at": "2026-07-27T12:00:00Z"},
+            {"exercise_name": "Dumbbell Incline Bench", "weight_lbs": 70, "reps": 8, "set_position": 3, "performed_at": "2026-07-27T12:00:00Z"},
+        ]
+        updated, _ = eng.build_spec_program(updated_snapshot)
+        upper = self._find(updated, workout_name="Upper B", canonical_id="incline_db_press")
+        self.assertEqual(upper["previous_performance"]["set_reps"], [10, 9, 8])
+        self.assertIn("Keep 70 lb", upper["progression_target"])
+        self.assertIn("27 total reps", upper["progression_target"])
+        audit = updated["metadata"]["program_metadata"]["replacement_audit"]
+        self.assertEqual(audit, [])
+
+    def test_painful_anchor_is_replaced_with_audited_same_function_option(self):
+        initial, _ = eng.build_spec_program(_snapshot(days=5))
+        replacement_snapshot = _snapshot(days=5)
+        replacement_snapshot["current_program"] = initial
+        replacement_snapshot["exercise_replacements"] = [
+            {"exercise_id": "incline_db_press", "reason": "pain_reported"}
+        ]
+        updated, _ = eng.build_spec_program(replacement_snapshot)
+        push = next(w for w in _week1_workouts(updated) if w["name"] == "Push A")
+        replacement = push["exercises"][0]
+        self.assertNotEqual(replacement["canonical_exercise_id"], "incline_db_press")
+        self.assertEqual(replacement["substitution_group"], "chest_press_incline")
+        self.assertEqual(replacement["replacement_reason"], "pain_reported")
+        audit = updated["metadata"]["program_metadata"]["replacement_audit"]
+        self.assertEqual(audit[0]["previous_canonical_exercise_id"], "incline_db_press")
+        self.assertTrue(audit[0]["preserves_movement_function"])
+
+    def test_name_normalization_and_double_progression(self):
+        identities = {
+            eng._canonical_id_from_history_row({"exercise_name": name})
+            for name in ("DB Incline Press", "Incline Dumbbell Bench Press", "Dumbbell Incline Bench")
+        }
+        self.assertEqual(identities, {"incline_db_press"})
+        target = eng._progression_target(
+            {"set_reps": [10, 10, 10], "load": 70, "unit": "lb"},
+            "6-10",
+        )
+        self.assertIn("Increase from 70 lb", target)
+        self.assertIn("at least 6 reps", target)
+
+    def test_biceps_uses_one_repeatable_primary_and_limited_variation(self):
+        payload, _ = eng.build_spec_program(_snapshot(days=6))
+        curls = [
+            ex for ex in _week_exercises(payload)
+            if ex["substitution_group"] in {"bicep_curl", "preacher_curl"}
+        ]
+        self.assertGreaterEqual(len(curls), 2)
+        self.assertEqual(len({ex["canonical_exercise_id"] for ex in curls}), 1)
+        hammers = [
+            ex for ex in _week_exercises(payload)
+            if ex["substitution_group"] == "hammer_reverse_curl"
+        ]
+        self.assertLessEqual(
+            len({ex["canonical_exercise_id"] for ex in [*curls, *hammers]}),
+            2,
         )
 
 

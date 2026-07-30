@@ -3849,7 +3849,13 @@ function CardioWeekEditor({
             {modality.trim() || "Set modality, minutes, and which days it runs"}
           </p>
         </div>
-        <span className="shrink-0 text-[12px] text-text-muted">{daySummary}</span>
+        <span
+          className={`shrink-0 text-[12px] font-semibold ${
+            sessions.length > 0 ? "text-[#34d399]" : "text-text-muted"
+          }`}
+        >
+          {daySummary}
+        </span>
         {sessions.length > 0 ? (
           <button
             type="button"

@@ -12,10 +12,11 @@ The spec lives in ``app/data/workout_programming_spec.json`` (generated from
 families, 368 exercise variations, and 12 validation rules.
 
 Design rules honored from the spec:
-- Selection is deterministic — a seeded rotation varies exercises week to week
-  within the same family ("variation not chaos"), never at random.
-- Main slots (slot_order 1) keep their exercise stable for 4-week blocks;
-  accessories rotate weekly.
+- Selection is deterministic and consistency-first.  Exercises are retained
+  across the training week and across rolling-week generation so performance
+  can be compared exposure to exposure.
+- Repeating a canonical exercise on more than one training day is intentional:
+  those occurrences share a progression group rather than being deduplicated.
 - Required slots always survive; Optional slots are dropped first when the
   session budget is tight (short days 5–6, long days 7–8; under_45 −1;
   beginners capped at 6).
@@ -54,7 +55,10 @@ def is_enabled() -> bool:
     import os
 
     return os.environ.get("USE_SPEC_PROGRAM_ENGINE", "1").strip().lower() in {"1", "true", "yes", "on"}
-MAIN_ROTATION_BLOCK_WEEKS = 4  # spec: keep main movement family stable 3-6 weeks
+# Exercise novelty is not a progression method.  This is kept as a named
+# compatibility constant for callers/tests that import it, but rotation is no
+# longer scheduled automatically (see ``_rotation_offset``).
+MAIN_ROTATION_BLOCK_WEEKS = 4
 WEEK_STATUS_GENERATED = "generated"
 WEEK_STATUS_LOCKED = "locked"
 
@@ -255,8 +259,12 @@ def _budget_day_slots(day_slots: List[Dict[str, Any]], cap: int) -> List[Dict[st
 # Intake equipment tokens → capability tokens the spec equipment parser checks.
 _CLIENT_TOKEN_GRANTS: Dict[str, tuple[str, ...]] = {
     "barbell": ("barbell", "ez bar", "plates"),
-    "dumbbells": ("dumbbell", "kettlebell"),
-    "adjustable_dumbbells": ("dumbbell",),
+    # A usable dumbbell setup includes a bench for the common pressing patterns
+    # in this program engine.  This also mirrors intake language: clients who
+    # select "dumbbells" generally mean a home/gym dumbbell setup, not a pair
+    # of weights with no surface to press from.
+    "dumbbells": ("dumbbell", "kettlebell", "bench"),
+    "adjustable_dumbbells": ("dumbbell", "bench"),
     "machines": ("machine", "smith machine", "leg press", "cable"),
     "cables": ("cable",),
     "bench": ("bench",),
@@ -932,9 +940,9 @@ def _slot_pool(
         # the family-first rotation order within each fatigue tier).
         pool.sort(key=lambda e: int(e.get("fatigue") or 3))
     if slot["slot_order"] == 1 and (available is None or available - {"bodyweight"}):
-        # Main slots rotate over loadable implements only when the client has
-        # them — push-ups/band work never headline a heavy slot in a stocked
-        # gym. Bodyweight-only clients keep their full pool.
+        # Main slots use loadable implements whenever the client has them —
+        # push-ups/band work never headline a heavy slot in a stocked gym.
+        # Bodyweight-only clients keep their full pool.
         loadable = [e for e in pool if not _is_unloadable(e)]
         if loadable:
             pool = loadable
@@ -947,10 +955,81 @@ def _slot_pool(
 
 
 def _rotation_offset(slot: Mapping[str, Any], week: int) -> int:
-    # Main slots stay stable for a block; accessories rotate weekly.
-    if slot["slot_order"] == 1:
-        return (max(1, week) - 1) // MAIN_ROTATION_BLOCK_WEEKS
-    return max(1, week) - 1
+    """Keep a movement stable until an explicit replacement is requested.
+
+    ``week`` remains part of the signature because it is used by the two public
+    generation APIs.  It deliberately does not influence selection: changing a
+    workout day or unlocking a new week must not create a fresh progression
+    record for what should be the same movement.
+    """
+    del slot, week
+    return 0
+
+
+def _anchor_key_for(slot: Mapping[str, Any], exercise: Mapping[str, Any]) -> Optional[str]:
+    """Return the stable progression-anchor category for a slot/exercise pair.
+
+    Keys describe the movement function, while the eventual progression group
+    uses the canonical exercise ID.  This lets Push/Upper or Pull/Upper reuse
+    the exact selected movement whenever both slots can support it.
+    """
+    family = str(exercise.get("exercise_family") or "")
+    label = str(slot.get("slot_label") or "").lower()
+    target = str(slot.get("primary_target") or "").lower()
+
+    if family == "CHEST_PRESS_INCLINE":
+        return "chest_incline_press"
+    if family == "CHEST_PRESS_FLAT" and "primary chest" in label:
+        return "chest_flat_press"
+    if family in {"HORIZONTAL_ROW", "ROW_LAT_BIAS"} and "primary row" in label:
+        return "back_primary_row"
+    if family == "VERTICAL_PULL" and ("primary" in label or "lats" in target):
+        return "back_vertical_pull"
+    if family == "LATERAL_RAISE":
+        return "lateral_raise"
+    if family in {"BICEP_CURL", "PREACHER_CURL"} and ("biceps" in target or "curl" in label):
+        return "primary_supinated_curl"
+    if family == "HAMMER_REVERSE_CURL":
+        return "complementary_hammer_or_reverse_curl"
+    if family == "TRICEP_PRESSDOWN":
+        return "triceps_pressdown"
+    if family == "TRICEP_OVERHEAD":
+        return "triceps_overhead_extension"
+    if family in {"SQUAT", "LEG_PRESS_HACK"} and (
+        "squat" in label or "leg press" in label or "knee-dominant" in str(slot.get("movement_pattern") or "").lower()
+    ):
+        return "primary_knee_dominant"
+    if family == "HINGE":
+        return "hip_hinge"
+    if family == "HAM_CURL":
+        return "hamstring_curl"
+    if family == "QUAD_ISO":
+        return "leg_extension"
+    if family == "CALF":
+        return "calf_raise"
+    if family == "HIP_THRUST_GLUTE":
+        return "hip_extension"
+    return None
+
+
+def _anchor_preferred_pool(
+    slot: Mapping[str, Any], pool: Sequence[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Bias primary chest selection toward an incline anchor when available.
+
+    PPLUL's Push and Upper slots overlap on incline pressing but not necessarily
+    flat pressing.  Choosing the overlapping option creates the desired shared
+    upper-chest progression anchor without hard-coding an exercise name.
+    """
+    label = str(slot.get("slot_label") or "").lower()
+    if "primary chest press" not in label:
+        return list(pool)
+    incline = [ex for ex in pool if str(ex.get("exercise_family") or "") == "CHEST_PRESS_INCLINE"]
+    # The priority list places the most standard, trackable incline setup
+    # first.  Do not hash-rotate through equally valid variants when selecting
+    # the anchor itself; that would make a DB, Smith, and machine press appear
+    # interchangeable before the client has earned a reason to change.
+    return incline[:1] or list(pool)
 
 
 # Movements that must not repeat within one day even across families — e.g.
@@ -1011,10 +1090,11 @@ def _pattern_group(exercise: Mapping[str, Any]) -> Optional[str]:
 
 
 def _week_variation_key(exercise: Mapping[str, Any]) -> str:
-    """Signature that should appear at most once per week when alternatives exist.
+    """Movement-function signature used for balance and same-day selection.
 
-    Catches near-duplicates like two incline presses (smith + DB), two hip
-    thrusts, or two overhead tricep extensions — even when display titles differ.
+    It distinguishes near-duplicates such as two incline presses (Smith + DB)
+    when selecting within a workout.  It must not be used to reject the same
+    canonical exercise on two different days: that is an anchor exposure.
     """
     fam = str(exercise.get("exercise_family") or "")
     name = str(exercise.get("exercise_name") or "").lower()
@@ -1079,20 +1159,6 @@ def _is_diverse_vs_day(
     return _equipment_class(candidate) not in used
 
 
-# Patterns that should appear at most once per week whenever the pool has any
-# alternative (e.g. hip thrust → abduction, incline press → flat/shoulder,
-# overhead tricep → pressdown). Flat presses / flies / rows may still repeat
-# across days for frequency — only near-duplicate "same move twice" patterns
-# are gated here.
-_STRICT_WEEK_ONCE = frozenset({
-    "chest_incline_press",
-    "hip_thrust",
-    "tricep_overhead",
-    "tricep_pressdown",
-    "tricep_compound",
-})
-
-
 def _pick_exercise(
     slot: Mapping[str, Any],
     pool: List[Dict[str, Any]],
@@ -1102,12 +1168,12 @@ def _pick_exercise(
     used_names: set[str],
     day_exercises: Sequence[Mapping[str, Any]] = (),
     week_exercises: Sequence[Mapping[str, Any]] = (),
+    preferred_canonical_ids: frozenset[str] = frozenset(),
 ) -> Optional[Dict[str, Any]]:
     if not pool:
         return None
     base = _stable_index(seed, slot["slot_id"])
     start = (base + _rotation_offset(slot, week)) % len(pool)
-    used_week_keys = {_week_variation_key(ex) for ex in week_exercises}
     press_n = sum(
         1 for ex in week_exercises
         if str(ex.get("exercise_family") or "") in _PRESS_FAMILIES
@@ -1131,10 +1197,9 @@ def _pick_exercise(
     best_score: Optional[tuple] = None
     for i in range(len(pool)):
         candidate = pool[(start + i) % len(pool)]
-        # Dedupe on the rendered title (canonical catalog label when known) so
-        # two variants of the same lift never read as a duplicate in the
-        # client's week, and on the movement core so e.g. two kinds of dips
-        # never land in the same day.
+        # Dedupe only inside the current workout. Two variants of the same lift
+        # should not crowd one session, while the same canonical lift may recur
+        # on a different day as an intentional progression exposure.
         keys = _title_keys(candidate["exercise_name"])
         keys |= _movement_keys(candidate["exercise_name"])
         if keys & used_names:
@@ -1153,8 +1218,7 @@ def _pick_exercise(
         )
         # Lower score wins. Walk index breaks ties so selection stays deterministic.
         score = (
-            2 if (key in _STRICT_WEEK_ONCE and key in used_week_keys) else 0,
-            0 if key not in used_week_keys else 1,
+            0 if _canonical_exercise_id(candidate) in preferred_canonical_ids else 1,
             0 if _is_diverse_vs_day(candidate, day_exercises) else 1,
             1 if would_break_balance else 0,
             1 if extra_chest_press else 0,
@@ -1379,10 +1443,10 @@ def _variation_note(exercise: Mapping[str, Any], title: str) -> str:
 
 def _reps_for(slot: Mapping[str, Any], family: str) -> str:
     if family in _PUMP_FAMILIES:
-        return "6-8"
+        return "10-15"
     if family in _COMPOUND_FAMILIES and slot["priority"] == "Required":
-        return "3-5"
-    return "5-6"
+        return "6-10"
+    return "8-12"
 
 
 # Failure verb per family — varied so notes don't read copy-paste.
@@ -1564,6 +1628,294 @@ def _entry_equipment_ok(entry: cat.ExerciseEntry, available: Optional[set[str]])
     return all(tok in available for tok in entry.equipment)
 
 
+_FAMILY_CATALOG_GROUPS: Dict[str, frozenset[str]] = {
+    "CHEST_PRESS_INCLINE": frozenset({"chest"}),
+    "CHEST_PRESS_FLAT": frozenset({"chest"}),
+    "CHEST_PRESS_DECLINE_DIP": frozenset({"chest", "arms"}),
+    "CHEST_FLY": frozenset({"chest"}),
+    "SHOULDER_PRESS": frozenset({"shoulders"}),
+    "LATERAL_RAISE": frozenset({"shoulders"}),
+    "REAR_DELT_FACEPULL": frozenset({"shoulders", "back"}),
+    "VERTICAL_PULL": frozenset({"back"}),
+    "HORIZONTAL_ROW": frozenset({"back"}),
+    "ROW_LAT_BIAS": frozenset({"back"}),
+    "PULLOVER": frozenset({"back"}),
+    "BICEP_CURL": frozenset({"arms"}),
+    "PREACHER_CURL": frozenset({"arms"}),
+    "HAMMER_REVERSE_CURL": frozenset({"arms"}),
+    "TRICEP_PRESSDOWN": frozenset({"arms"}),
+    "TRICEP_OVERHEAD": frozenset({"arms"}),
+    "TRICEP_COMPOUND": frozenset({"arms", "chest"}),
+    "SQUAT": frozenset({"legs"}),
+    "LEG_PRESS_HACK": frozenset({"legs"}),
+    "LUNGE_SPLIT": frozenset({"legs"}),
+    "HINGE": frozenset({"legs", "back"}),
+    "QUAD_ISO": frozenset({"legs"}),
+    "HAM_CURL": frozenset({"legs"}),
+    "HIP_THRUST_GLUTE": frozenset({"legs"}),
+    "HIP_ABDUCTION_ADDUCTION": frozenset({"legs"}),
+    "CALF": frozenset({"legs"}),
+    "CORE": frozenset({"core"}),
+    "TRAPS_FOREARMS": frozenset({"back", "arms"}),
+}
+
+
+def _catalog_entry_matches_exercise(entry: cat.ExerciseEntry, exercise: Mapping[str, Any]) -> bool:
+    """Reject a fuzzy catalog match from the wrong muscle group.
+
+    The legacy app catalog is intentionally broad.  A token-only fuzzy match
+    can map e.g. "Smith Machine Leg Press" to a Smith bench press, which must
+    never become a canonical progression identity.
+    """
+    allowed = _FAMILY_CATALOG_GROUPS.get(str(exercise.get("exercise_family") or ""))
+    if allowed and str(entry.coarse_group) not in allowed:
+        return False
+    raw = _exercise_text(exercise)
+    catalog_text = f"{entry.name} {' '.join(entry.aliases)}".lower()
+    # These modifiers change the exercise identity/function and must survive
+    # canonicalization.  In particular, a fuzzy "incline machine chest press"
+    # must not become a flat machine chest press, and a leg press must not map
+    # to a Smith bench press merely because both contain "Smith machine".
+    for marker in (
+        "incline", "decline", "leg press", "calf", "curl", "row",
+        "pulldown", "shoulder", "tricep", "squat",
+    ):
+        if marker in raw and marker not in catalog_text:
+            return False
+    return True
+
+
+def _canonical_exercise_id(
+    exercise: Mapping[str, Any],
+    *,
+    entry: Optional[cat.ExerciseEntry] = None,
+) -> str:
+    """Resolve every display alias to one durable, deterministic identity.
+
+    The shared app catalog is authoritative where possible (so "DB Incline
+    Press" and "Incline Dumbbell Bench Press" become ``incline_db_press``).
+    A spec-scoped fallback keeps unresolved exercises trackable without
+    pretending that two unrelated free-text labels are identical.
+    """
+    resolved = entry
+    if resolved is None:
+        raw_id = str(exercise.get("canonical_exercise_id") or exercise.get("exercise_id") or "").strip()
+        if raw_id:
+            resolved = cat.get_by_id(raw_id)
+    if resolved is None:
+        resolved = _resolve_catalog_entry(str(exercise.get("exercise_name") or exercise.get("name") or ""))
+    if resolved is not None and not _catalog_entry_matches_exercise(resolved, exercise):
+        resolved = None
+    if resolved is not None:
+        return resolved.id
+    raw_id = str(exercise.get("spec_exercise_id") or exercise.get("exercise_id") or "").strip()
+    if raw_id:
+        return f"spec_{raw_id}" if not raw_id.startswith("spec_") else raw_id
+    normalized = re.sub(r"[^a-z0-9]+", "_", str(exercise.get("exercise_name") or exercise.get("name") or "").lower()).strip("_")
+    return f"name_{normalized or 'unknown_exercise'}"
+
+
+def _canonical_id_from_history_row(row: Mapping[str, Any]) -> str:
+    """Canonicalize a stored lift row without depending on its source schema."""
+    return _canonical_exercise_id({
+        "canonical_exercise_id": row.get("canonical_exercise_id"),
+        "exercise_id": row.get("exercise_id"),
+        "exercise_name": row.get("exercise_name") or row.get("name"),
+    })
+
+
+def _performance_history(snapshot: Mapping[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
+    """Index the most recent lift log rows by canonical exercise identity.
+
+    ``lifts`` comes from the app's lift-set snapshot and can contain one row per
+    set.  Intake ``recent_working_sets`` is accepted as a useful fallback for
+    newer clients.  This intentionally consumes observations only; no target is
+    inferred from a differently named exercise unless name normalization maps it
+    to the same canonical catalog ID.
+    """
+    raw_rows: List[Mapping[str, Any]] = []
+    lifts = snapshot.get("lifts")
+    if isinstance(lifts, list):
+        raw_rows.extend(row for row in lifts if isinstance(row, Mapping))
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), Mapping) else {}
+    extra = intake.get("extra") if isinstance(intake.get("extra"), Mapping) else {}
+    recent = extra.get("recent_working_sets")
+    if isinstance(recent, list):
+        raw_rows.extend(row for row in recent if isinstance(row, Mapping))
+
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for index, row in enumerate(raw_rows):
+        canonical_id = _canonical_id_from_history_row(row)
+        try:
+            reps = int(row.get("reps"))
+        except (TypeError, ValueError):
+            reps = None
+        try:
+            load = float(row.get("weight_lbs") if row.get("weight_lbs") is not None else row.get("weight"))
+        except (TypeError, ValueError):
+            load = None
+        if reps is None and load is None:
+            continue
+        try:
+            position = int(row.get("set_position") if row.get("set_position") is not None else row.get("set_number"))
+        except (TypeError, ValueError):
+            position = index + 1
+        out.setdefault(canonical_id, []).append({
+            "reps": reps,
+            "load": load,
+            "unit": str(row.get("unit") or row.get("load_unit") or "lb").lower(),
+            "performed_at": row.get("performed_at") or row.get("created_at"),
+            "set_position": position,
+        })
+    for rows in out.values():
+        rows.sort(key=lambda item: (str(item.get("performed_at") or ""), int(item["set_position"])), reverse=True)
+    return out
+
+
+def _rep_bounds(reps: str) -> tuple[int, int]:
+    values = [int(value) for value in re.findall(r"\d+", str(reps or ""))]
+    if len(values) >= 2:
+        return values[0], values[1]
+    if len(values) == 1:
+        return values[0], values[0]
+    return 6, 10
+
+
+def _previous_performance(history: Mapping[str, Sequence[Mapping[str, Any]]], canonical_id: str) -> Optional[Dict[str, Any]]:
+    rows = list(history.get(canonical_id) or [])
+    if not rows:
+        return None
+    latest_at = str(rows[0].get("performed_at") or "")
+    exposure = [row for row in rows if str(row.get("performed_at") or "") == latest_at] if latest_at else rows
+    exposure.sort(key=lambda row: int(row.get("set_position") or 0))
+    # Only the most recent working exposure should drive this prescription.
+    exposure = exposure[:4]
+    set_reps = [int(row["reps"]) for row in exposure if row.get("reps") is not None]
+    load_values = [float(row["load"]) for row in exposure if row.get("load") is not None]
+    return {
+        "set_reps": set_reps,
+        "load": load_values[0] if load_values and len(set(load_values)) == 1 else None,
+        "unit": str(exposure[0].get("unit") or "lb"),
+        "performed_at": exposure[0].get("performed_at"),
+    }
+
+
+def _format_load(load: Optional[float], unit: str) -> str:
+    if load is None:
+        return "the same load"
+    rendered = str(int(load)) if float(load).is_integer() else f"{load:g}"
+    return f"{rendered} {unit}"
+
+
+def _progression_target(previous: Optional[Mapping[str, Any]], reps: str) -> str:
+    """Deterministic double-progression target for one exercise exposure."""
+    lower, upper = _rep_bounds(reps)
+    if not previous or not previous.get("set_reps"):
+        return (
+            f"Choose a load you can control for {lower}-{upper} reps; add reps before "
+            "increasing the load."
+        )
+    set_reps = [int(rep) for rep in previous["set_reps"]]
+    load = _format_load(previous.get("load"), str(previous.get("unit") or "lb"))
+    if len(set_reps) >= 2 and all(rep >= upper for rep in set_reps[:2]):
+        return (
+            f"Increase from {load} by the smallest practical increment and aim for at least "
+            f"{lower} reps per set with the same technique."
+        )
+    total = sum(set_reps)
+    return f"Keep {load} and beat the previous {total} total reps while staying within {lower}-{upper}."
+
+
+def _setup_fields(exercise: Mapping[str, Any]) -> Dict[str, Optional[str]]:
+    text = _exercise_text(exercise)
+    if "incline" in text:
+        bench_angle: Optional[str] = "incline"
+    elif "decline" in text:
+        bench_angle = "decline"
+    elif "flat bench" in text or "bench press" in text:
+        bench_angle = "flat"
+    else:
+        bench_angle = None
+    if "neutral" in text:
+        grip: Optional[str] = "neutral"
+    elif "underhand" in text or "supinated" in text:
+        grip = "supinated"
+    elif "wide" in text:
+        grip = "wide"
+    elif "close" in text:
+        grip = "close"
+    else:
+        grip = None
+    stance = "unilateral" if exercise.get("unilateral") else "bilateral"
+    return {"bench_angle": bench_angle, "grip": grip, "stance": stance}
+
+
+def _muscle_tokens(value: object) -> List[str]:
+    return [
+        token.strip().lower().replace(" ", "_")
+        for token in re.split(r"[,/]", str(value or ""))
+        if token.strip()
+    ]
+
+
+def _existing_program_rows(snapshot: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    """Return prior programmed exercise rows when a rolling update supplies them."""
+    current = snapshot.get("current_program") or snapshot.get("existing_program")
+    if not isinstance(current, Mapping):
+        return []
+    rows: List[Mapping[str, Any]] = []
+    for week in current.get("weeks") or []:
+        if not isinstance(week, Mapping):
+            continue
+        for workout in week.get("workouts") or []:
+            if not isinstance(workout, Mapping):
+                continue
+            rows.extend(row for row in workout.get("exercises") or [] if isinstance(row, Mapping))
+    return rows
+
+
+def _explicit_replacement_requests(snapshot: Mapping[str, Any]) -> Dict[str, str]:
+    """Map canonical IDs to a user/coach-provided replacement reason.
+
+    The public snapshot shape is deliberately small and transport-agnostic:
+    ``exercise_replacements`` may contain ``exercise_id`` or ``exercise_name``
+    plus a reason.  Unknown entries are ignored rather than triggering a broad
+    exercise shuffle.
+    """
+    raw = snapshot.get("exercise_replacements")
+    if not isinstance(raw, list):
+        return {}
+    out: Dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        raw_id = item.get("exercise_id") or item.get("canonical_exercise_id") or item.get("exercise_name")
+        if not raw_id:
+            continue
+        canonical_id = _canonical_exercise_id({
+            "exercise_id": raw_id,
+            "exercise_name": item.get("exercise_name") or raw_id,
+        })
+        reason = str(item.get("reason") or "coach_or_user_requested_replacement").strip()
+        out[canonical_id] = reason or "coach_or_user_requested_replacement"
+    return out
+
+
+def _replacement_reason(
+    previous: Mapping[str, Any],
+    *,
+    replacement_requests: Mapping[str, str],
+    available: Optional[set[str]],
+) -> str:
+    canonical_id = _canonical_exercise_id(previous)
+    if canonical_id in replacement_requests:
+        return replacement_requests[canonical_id]
+    entry = cat.get_by_id(canonical_id)
+    if entry is not None and not _entry_equipment_ok(entry, available):
+        return "required_equipment_unavailable"
+    return "constraints_or_explicit_program_change"
+
+
 def _title_keys(name: object) -> set[str]:
     """Week-dedupe keys for an exercise name.
 
@@ -1618,17 +1970,15 @@ def _enforce_incline_chest(
     """Ensure the week has an incline chest movement when a chest day needs one.
 
     Mutates ``picks`` and ``used_names`` in place. No-op on days without chest
-    work, days that already include an incline chest movement, or when the week
-    already has an incline press (avoid stacking smith + DB incline across days).
+    work or days that already include an incline chest movement. Reusing the
+    same incline press later in the week is intentional: it is the primary
+    upper-chest progression anchor, not a duplicate to avoid.
     """
     chest_idx = [
         i for i, (_, ex) in enumerate(picks)
         if str(ex.get("exercise_family") or "") in _CHEST_FAMILIES
     ]
     if not chest_idx or any(_is_incline_chest(picks[i][1]) for i in chest_idx):
-        return
-    # Week already has an incline press — don't force a second near-duplicate.
-    if any(_week_variation_key(ex) == "chest_incline_press" for ex in week_exercises):
         return
     # Try accessory chest slots (slot_order != 1) before touching the main press.
     for i in sorted(chest_idx, key=lambda idx: (picks[idx][0]["slot_order"] == 1,
@@ -1724,7 +2074,8 @@ def _assign_abs(
     """Force abs onto up to 2 eligible days/week (rule 6).
 
     Stores the chosen finisher on ``record["abs"]``; days that already train core
-    count toward the 2x target and are left untouched. Mutates ``used_names``.
+    count toward the 2x target and are left untouched. ``used_names`` is kept
+    day-scoped here: a core movement may intentionally repeat on another day.
     """
     def _has_core(picks: List[tuple[Dict[str, Any], Dict[str, Any]]]) -> bool:
         return any(str(ex.get("exercise_family")) == "CORE" for _, ex in picks)
@@ -1752,13 +2103,13 @@ def _assign_abs(
             pool,
             seed=seed,
             week=week,
-            used_names=used_names,
+            used_names=set(record.get("day_keys") or ()),
             day_exercises=day_exercises,
             week_exercises=week_exercises,
         )
         if pick is None:
             continue
-        used_names |= _title_keys(pick["exercise_name"])
+        record.setdefault("day_keys", set()).update(_title_keys(pick["exercise_name"]))
         record["abs"] = (slot, pick)
         needed -= 1
 
@@ -1782,7 +2133,9 @@ def _build_week(
     seed: str,
     simplify: bool = False,
     adjustment_notes: Optional[Sequence[str]] = None,
+    snapshot: Optional[Mapping[str, Any]] = None,
 ) -> BuiltWeek:
+    snapshot = snapshot or {}
     available = client_equipment_tokens(profile.equipment)
     recovery = profile.recovery or {}
     low_fatigue = (
@@ -1802,7 +2155,6 @@ def _build_week(
         week_note = "Recovery week — hold the loads, cut the extras, prioritize sleep and form."
     notes = list(adjustment_notes or [])
 
-    used_names: set[str] = set()
     workouts: List[Dict[str, Any]] = []
     scheduled: List[Dict[str, Any]] = []
     slots_used: List[tuple[Dict[str, Any], Dict[str, Any]]] = []
@@ -1811,9 +2163,16 @@ def _build_week(
     day_numbers = sorted(days)
     training_days = list(profile.available_days or ())
 
-    # Pass 1: pick each day's exercises (dedupe runs across the whole week).
+    # Pass 1: pick each day. Dedupe is day-scoped; anchor reuse spans the week.
     records: List[Dict[str, Any]] = []
     week_exercises: List[Dict[str, Any]] = []
+    existing_rows = _existing_program_rows(snapshot)
+    retained_canonical_ids = frozenset(
+        _canonical_exercise_id(row) for row in existing_rows
+    )
+    replacement_requests = _explicit_replacement_requests(snapshot)
+    performance_history = _performance_history(snapshot)
+    anchors: Dict[str, Dict[str, Any]] = {}
     for di, day_number in enumerate(day_numbers):
         day_type = days[day_number][0]["day_type"] if days[day_number] else f"Day {day_number}"
         cap = _max_exercises(profile, day_type)
@@ -1824,24 +2183,59 @@ def _build_week(
             day_slots = [s for s in day_slots if s["priority"] != "Optional"]
 
         picks: List[tuple[Dict[str, Any], Dict[str, Any]]] = []
-        day_keys: set[str] = set()  # movement cores are deduped per day, titles per week
+        # Exercise identity is deduped within a workout only.  The same canonical
+        # movement on another day is a deliberate progression exposure.
+        day_keys: set[str] = set()
         for slot in day_slots:
             pool = _slot_pool(slot, profile, available, low_fatigue=low_fatigue)
+            pool = [
+                ex for ex in pool
+                if _canonical_exercise_id(ex) not in replacement_requests
+            ]
             day_exercises = [ex for _, ex in picks]
-            picked = _pick_exercise(
-                slot,
-                pool,
-                seed=seed,
-                week=week,
-                used_names=used_names | day_keys,
-                day_exercises=day_exercises,
-                week_exercises=week_exercises,
+            anchor_match = next(
+                (
+                    candidate
+                    for candidate in pool
+                    if (
+                        (anchor_key := _anchor_key_for(slot, candidate)) is not None
+                        and anchor_key in anchors
+                        and _canonical_exercise_id(candidate)
+                        == _canonical_exercise_id(anchors[anchor_key])
+                        and not (_title_keys(candidate["exercise_name"]) | _movement_keys(candidate["exercise_name"])) & day_keys
+                    )
+                ),
+                None,
             )
+            if anchor_match is not None:
+                picked = anchor_match
+            else:
+                # A normal rolling update retains an existing executable
+                # movement before applying the first-program incline bias.
+                # The bias establishes a new anchor; it must not overwrite a
+                # comfortable movement that already has useful history.
+                retained_pool = [
+                    candidate for candidate in pool
+                    if _canonical_exercise_id(candidate) in retained_canonical_ids
+                ]
+                picked = _pick_exercise(
+                    slot,
+                    retained_pool or _anchor_preferred_pool(slot, pool),
+                    seed=seed,
+                    week=week,
+                    used_names=day_keys,
+                    day_exercises=day_exercises,
+                    week_exercises=week_exercises,
+                    preferred_canonical_ids=retained_canonical_ids,
+                )
             if picked is None:
                 dropped.append(slot)
                 continue
-            used_names |= _title_keys(picked["exercise_name"])
+            anchor_key = _anchor_key_for(slot, picked)
+            if anchor_key and anchor_key not in anchors:
+                anchors[anchor_key] = picked
             day_keys |= _movement_keys(picked["exercise_name"])
+            day_keys |= _title_keys(picked["exercise_name"])
             picks.append((slot, picked))
             week_exercises.append(picked)
 
@@ -1850,11 +2244,12 @@ def _build_week(
             "day_type": day_type,
             "weekday": training_days[di % len(training_days)] if training_days else di,
             "picks": picks,
+            "day_keys": day_keys,
             "abs": None,
         })
 
     # Rule 6: guarantee abs land on ~2 eligible days across the week.
-    _assign_abs(records, profile, available, seed=seed, week=week, used_names=used_names)
+    _assign_abs(records, profile, available, seed=seed, week=week, used_names=set())
 
     # Pass 2: rule 1 (incline chest), rules 2-5 (ordering), abs finisher, format.
     confirmed_week: List[Dict[str, Any]] = []
@@ -1862,7 +2257,7 @@ def _build_week(
         picks = record["picks"]
         _enforce_incline_chest(
             picks, profile, available,
-            low_fatigue=low_fatigue, seed=seed, week=week, used_names=used_names,
+            low_fatigue=low_fatigue, seed=seed, week=week, used_names=record["day_keys"],
             week_exercises=confirmed_week,
         )
         ordered = _order_picks(picks, record["day_type"])
@@ -1875,24 +2270,51 @@ def _build_week(
         for j, (slot, picked) in enumerate(ordered):
             full_name = str(picked.get("exercise_name") or "")
             entry = _resolve_catalog_entry(full_name)
+            if entry is not None and not _catalog_entry_matches_exercise(entry, picked):
+                entry = None
             if entry is not None and not _entry_equipment_ok(entry, available):
                 entry = None  # never relabel to gear the client doesn't have
             # Prefer the shared catalog label (media + client app) over the stripped
             # display title — e.g. "Low-Incline DB Press" → "Incline Dumbbell Press".
             title = entry.name if entry is not None else display_title(full_name)
             role = _role_for(slot, picked)
+            canonical_id = _canonical_exercise_id(picked, entry=entry)
+            anchor_key = _anchor_key_for(slot, picked)
+            progression_anchor = bool(anchor_key or role == "main")
+            previous = _previous_performance(performance_history, canonical_id)
+            reps = _reps_for(slot, picked["exercise_family"])
+            setup = _setup_fields(picked)
             note = _note_for(picked, title, week_note if j == 0 else "")
             if j == 0 and notes:
                 note = f"{notes[0]} {note}".strip()
             ex_rows.append({
                 "name": title,
+                "exercise_name": title,
                 "exercise_id": entry.id if entry is not None else None,
+                "canonical_exercise_id": canonical_id,
+                "progression_group_id": f"canonical:{canonical_id}",
                 "sets": str(WORKING_SETS),
-                "reps": _reps_for(slot, picked["exercise_family"]),
+                "reps": reps,
+                "rep_range_min": _rep_bounds(reps)[0],
+                "rep_range_max": _rep_bounds(reps)[1],
+                "rir_target": 0,
+                "tempo": "controlled eccentric; full pain-free range",
                 "rest_sec": _rest_for(role),
                 "notes": note,
+                "execution_cues": _form_cue(picked),
                 "substitution_group": picked["exercise_family"].lower(),
+                "movement_pattern": str(slot.get("movement_pattern") or ""),
+                "primary_muscles": _muscle_tokens(picked.get("primary_muscle")),
+                "secondary_muscles": _muscle_tokens(picked.get("secondary_muscles")),
+                "equipment": str(picked.get("equipment") or ""),
+                **setup,
                 "role": role,
+                "exercise_role": "progression_anchor" if progression_anchor else "supporting_accessory",
+                "progression_anchor": progression_anchor,
+                "previous_performance": previous,
+                "progression_target": _progression_target(previous, reps),
+                "replacement_reason": None,
+                "source_workout_days": [],
                 "slot_id": slot["slot_id"],
                 "spec_exercise_id": picked["exercise_id"],
             })
@@ -1924,11 +2346,91 @@ def _build_week(
             "note": week_note or "Progress the top of every rep range before adding load.",
         })
 
+    all_rows = [
+        row
+        for workout in workouts
+        for row in workout.get("exercises") or []
+    ]
+    rows_by_canonical: Dict[str, List[Dict[str, Any]]] = {}
+    for row in all_rows:
+        rows_by_canonical.setdefault(str(row["canonical_exercise_id"]), []).append(row)
+    for canonical_id, rows in rows_by_canonical.items():
+        source_days = sorted({int(row_day["day"]) for row_day in workouts for row in row_day.get("exercises") or [] if row.get("canonical_exercise_id") == canonical_id})
+        for row in rows:
+            row["source_workout_days"] = source_days
+
+    anchor_explanations: List[Dict[str, Any]] = []
+    for canonical_id, rows in rows_by_canonical.items():
+        anchor_rows = [row for row in rows if row.get("progression_anchor")]
+        if not anchor_rows:
+            continue
+        exemplar = anchor_rows[0]
+        days = exemplar["source_workout_days"]
+        repeated = len(days) > 1
+        anchor_explanations.append({
+            "canonical_exercise_id": canonical_id,
+            "exercise_name": exemplar["name"],
+            "progression_group_id": exemplar["progression_group_id"],
+            "source_workout_days": days,
+            "repeats_across_week": repeated,
+            "reason": (
+                f"Appears on days {', '.join(str(day) for day in days)} so each exposure shares one progression history."
+                if repeated
+                else "Kept stable as a progression anchor across future program updates."
+            ),
+            "progression": exemplar["progression_target"],
+            "replacement_conditions": (
+                "Replace only for pain, unavailable equipment, limitations, persistent stalled progress, excessive fatigue, or an explicit coach/client change."
+            ),
+        })
+
+    generated_ids = set(rows_by_canonical)
+    replacement_audit: List[Dict[str, Any]] = []
+    seen_replacements: set[str] = set()
+    for previous in existing_rows:
+        previous_id = _canonical_exercise_id(previous)
+        if previous_id in generated_ids or previous_id in seen_replacements:
+            continue
+        if previous_id not in replacement_requests:
+            entry = cat.get_by_id(previous_id)
+            if entry is None or _entry_equipment_ok(entry, available):
+                continue
+        replacement = next(
+            (row for row in all_rows if row.get("slot_id") == previous.get("slot_id")),
+            None,
+        )
+        if replacement is None:
+            continue
+        reason = _replacement_reason(
+            previous,
+            replacement_requests=replacement_requests,
+            available=available,
+        )
+        replacement["replacement_reason"] = reason
+        replacement_audit.append({
+            "previous_canonical_exercise_id": previous_id,
+            "replacement_canonical_exercise_id": replacement["canonical_exercise_id"],
+            "previous_exercise_name": previous.get("name") or previous.get("exercise_name"),
+            "replacement_exercise_name": replacement["name"],
+            "reason": reason,
+            "preserves_movement_function": (
+                str(previous.get("substitution_group") or "") == str(replacement.get("substitution_group") or "")
+            ),
+        })
+        seen_replacements.add(previous_id)
+
     week_doc = {
         "week": week,
         "label": f"Week {week}" + (" · Recovery" if simplify else ""),
         "status": WEEK_STATUS_GENERATED,
         "workouts": workouts,
+        "programming_explanation": {
+            "progression_anchors": anchor_explanations,
+            "intentionally_repeated_exercises": [
+                item for item in anchor_explanations if item["repeats_across_week"]
+            ],
+            "replacement_audit": replacement_audit,
+        },
     }
     return BuiltWeek(week_doc, scheduled, slots_used, dropped)
 
@@ -2037,14 +2539,24 @@ def validate_week(built: BuiltWeek, profile: ctp.ClientTrainingProfile, split_co
             )
     warnings.extend(fatigue_flags)
 
-    # 5. Duplicate guard: same exercise <= 1x/week.
-    seen: Dict[str, int] = {}
+    # 5. Repeated canonical exercises are intentional across workout days.
+    # Only a duplicated movement inside one workout is a programming error.
+    seen_by_day: Dict[tuple[int, str], int] = {}
+    repeated_across_days: Dict[str, set[int]] = {}
     for wo in built.week_doc["workouts"]:
         for row in wo["exercises"]:
-            seen[row["name"]] = seen.get(row["name"], 0) + 1
-    duplicates = sorted(n for n, c in seen.items() if c > 1)
+            canonical_id = str(row.get("canonical_exercise_id") or row.get("exercise_id") or row["name"])
+            day = int(wo.get("day") or 0)
+            key = (day, canonical_id)
+            seen_by_day[key] = seen_by_day.get(key, 0) + 1
+            repeated_across_days.setdefault(canonical_id, set()).add(day)
+    duplicates = sorted(
+        canonical_id
+        for (day, canonical_id), count in seen_by_day.items()
+        if count > 1
+    )
     if duplicates:
-        warnings.append(f"Duplicate exercises this week: {', '.join(duplicates)}.")
+        warnings.append(f"Duplicate exercises inside one workout: {', '.join(duplicates)}.")
 
     # 6. Session length: exercise count within day-type budget. A forced ab
     # finisher (rule 6) is allowed to push its day one exercise over the budget.
@@ -2077,6 +2589,10 @@ def validate_week(built: BuiltWeek, profile: ctp.ClientTrainingProfile, split_co
         "push_pull_balance": balance_ok,
         "quad_ham_balance": quad_slots >= 2 and ham_slots >= 2,
         "duplicates": duplicates,
+        "intentional_repeats": sorted(
+            canonical_id for canonical_id, days_seen in repeated_across_days.items()
+            if len(days_seen) > 1
+        ),
         "fatigue_flags": fatigue_flags,
         "warnings": warnings,
     }
@@ -2236,6 +2752,7 @@ def build_spec_program(
             seed=seed,
             simplify=simplify_next and week == generate_through,
             adjustment_notes=adjustment_notes,
+            snapshot=snapshot,
         )
         weeks.append(built.week_doc)
         scheduled.extend(built.scheduled)
@@ -2261,6 +2778,11 @@ def build_spec_program(
     description_parts = _program_description_parts(
         days=days, split_label=split_label, minutes=minutes
     )
+    first_explanation = (
+        weeks[0].get("programming_explanation", {})
+        if weeks and isinstance(weeks[0], Mapping)
+        else {}
+    )
 
     program_metadata = {
         "generation_mode": GENERATION_MODE,
@@ -2279,6 +2801,12 @@ def build_spec_program(
         "validation_warnings": list(dict.fromkeys(warnings)),
         "warnings": list(dict.fromkeys(warnings)),
         "adaptation_summary": [],
+        "programming_philosophy": "consistency_first_progressive_overload",
+        "progression_anchors": list(first_explanation.get("progression_anchors") or []),
+        "intentionally_repeated_exercises": list(
+            first_explanation.get("intentionally_repeated_exercises") or []
+        ),
+        "replacement_audit": list(first_explanation.get("replacement_audit") or []),
         "adapted_days": days,
         "reference_library": "fitfo_workout_programming_spec",
     }
@@ -2302,6 +2830,11 @@ def build_spec_program(
                 "generated_through": generate_through,
                 "engine": GENERATION_MODE,
                 "seed": seed,
+            },
+            "progression_rules": {
+                "method": "double_progression",
+                "rule": "Keep the load until the top of the assigned rep range is reached with appropriate technique, then use the smallest practical load increase.",
+                "shared_history": "All occurrences with the same canonical_exercise_id use one progression_group_id.",
             },
         },
     }
@@ -2459,7 +2992,13 @@ def generate_program_from_brief(
     validation: Dict[str, Any] = {}
     for week in range(1, total_weeks + 1):
         split_code, _ = split_rotation[(week - 1) % len(split_rotation)]
-        built = _build_week(split_code=split_code, week=week, profile=profile, seed=seed)
+        built = _build_week(
+            split_code=split_code,
+            week=week,
+            profile=profile,
+            seed=seed,
+            snapshot=client_snapshot,
+        )
         out_weeks.append(built.week_doc)
         if week == 1:
             validation = validate_week(built, profile, split_code)

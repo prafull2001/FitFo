@@ -48,7 +48,7 @@ def _workout_logs_for_week(
 
     logs: list[dict] = []
     try:
-        rows = supabase_db.fetch_lift_set_logs_latest_snapshot(profile_id, limit=80)
+        rows = supabase_db.fetch_lift_set_logs_latest_snapshot(profile_id)
     except Exception:  # noqa: BLE001
         rows = []
     for row in rows or []:
@@ -59,9 +59,39 @@ def _workout_logs_for_week(
             "exercise_id": row.get("exercise_id"),
             "weight_lbs": row.get("weight_lbs"),
             "reps": row.get("reps"),
+            "set_position": row.get("set_position") or row.get("set_number"),
+            "performed_at": row.get("performed_at") or row.get("created_at"),
             "week": week_number,
         })
     return logs
+
+
+def _replacement_requests_from_checkin(checkin: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Extract only explicit exercise-level replacement requests.
+
+    General soreness changes recovery/volume, not exercise identity.  A movement
+    is eligible for replacement when the client identifies it and reports pain,
+    asks to replace it, or clearly dislikes it.
+    """
+    requests: list[dict[str, str]] = []
+    for item in checkin.get("exercise_feedback") or []:
+        if not isinstance(item, Mapping):
+            continue
+        exercise = str(item.get("exercise") or item.get("exercise_name") or "").strip()
+        feedback = str(item.get("feedback") or item.get("reason") or "").strip()
+        if not exercise or not feedback:
+            continue
+        normalized = feedback.lower()
+        if not any(token in normalized for token in ("pain", "hurt", "replace", "swap", "dislike")):
+            continue
+        if "pain" in normalized or "hurt" in normalized:
+            reason = "pain_reported"
+        elif "dislike" in normalized:
+            reason = "user_dislikes_exercise"
+        else:
+            reason = "coach_or_user_requested_replacement"
+        requests.append({"exercise_name": exercise, "reason": reason})
+    return requests
 
 
 def _merge_week_into_program(
@@ -137,19 +167,31 @@ def generate_next_week(
         if job_rows:
             snapshot = job_rows[0].get("input_snapshot") if isinstance(job_rows[0].get("input_snapshot"), dict) else {}
 
+    # Bring the current program and the latest logged sets into the next-week
+    # build.  The spec engine uses these to retain canonical anchors and create
+    # an exposure-to-exposure double-progression target.
+    snapshot = dict(snapshot)
     profile = ctp.build_client_training_profile(snapshot)
     intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
     goal_detail = str(intake.get("goal_detail") or snapshot.get("client_constraints", {}).get("goal_statement") or "")
 
     questionnaire = _questionnaire_from_checkin(checkin or {})
     workout_logs = _workout_logs_for_week(profile_id, str(program["id"]), generated)
+    prior_lifts = snapshot.get("lifts") if isinstance(snapshot.get("lifts"), list) else []
+    snapshot["lifts"] = [*workout_logs, *prior_lifts]
+    snapshot["current_program"] = {
+        "id": program.get("id"),
+        "weeks": list(program.get("weeks") or []),
+    }
+    replacement_requests = _replacement_requests_from_checkin(questionnaire)
+    if replacement_requests:
+        snapshot["exercise_replacements"] = replacement_requests
     adjustment = wa.build_weekly_adjustment(profile, program, workout_logs, questionnaire)
 
     source = str(meta.get("source") or "")
     if source == "spec_slot_engine_v1":
-        # Spec-engine programs regenerate weeks through the same engine so the
-        # seeded rotation stays consistent (mains hold their 4-week block,
-        # accessories rotate) and validation keeps running.
+        # The spec engine retains canonical anchors; repeated weekly exposures
+        # share progression history instead of rotating exercises for novelty.
         from app.services import coaching_spec_program as spec_engine
 
         payload, _info = spec_engine.build_spec_program(
