@@ -35,6 +35,27 @@ export function isJacobNunoDuoIdentity(input: {
   );
 }
 
+/**
+ * True for a 2:1 / equal-duo coaching relationship (vs a single coach).
+ * Prefer hub signals (`directCoachCount`, `duoAvatarUrls`) over name heuristics.
+ */
+export function isDuoCoachingIdentity(input: {
+  coachName?: string | null;
+  brandName?: string | null;
+  handle?: string | null;
+  communityName?: string | null;
+  duoAvatarUrls?: string[] | null;
+  /** Length of entitlement.directCoaches when present. */
+  directCoachCount?: number | null;
+}): boolean {
+  if ((input.directCoachCount ?? 0) >= 2) return true;
+  if ((input.duoAvatarUrls?.length ?? 0) >= 2) return true;
+  if (isJacobNunoDuoIdentity(input)) return true;
+  const name = input.coachName?.trim() ?? "";
+  const community = input.communityName?.trim() ?? "";
+  return /&/.test(name) || /&/.test(community);
+}
+
 export function formatCoachingCommunityName(input: {
   coachName?: string | null;
   brandName?: string | null;

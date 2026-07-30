@@ -103,4 +103,19 @@ describe("coachWaitModalBody", () => {
       "We'll notify you when it's ready.",
     );
   });
+
+  it("uses plural copy for a 2:1 community", () => {
+    expect(
+      coachWaitModalBody(null, "Jacob", {
+        coachName: "Jacob",
+        communityName: "Jacob & Nuno",
+      }),
+    ).toBe("Jacob & Nuno are on it. We'll notify you when it's ready.");
+  });
+
+  it("uses singular copy for one coach", () => {
+    expect(coachWaitModalBody(null, "Arjun Kulkarni")).toBe(
+      "Arjun Kulkarni is on it. We'll notify you when it's ready.",
+    );
+  });
 });

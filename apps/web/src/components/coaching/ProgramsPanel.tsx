@@ -28,7 +28,6 @@ import {
   fetchClientNutritionPlan,
   fetchProgramLibrary,
   generateClientNutritionPlan,
-  generateClientProgramFromIntake,
   generateProgram,
   getClientProgramNotes,
   importProgramFromPhotos,
@@ -69,6 +68,7 @@ import { resolveNutritionDocument, type NutritionDocument } from "@/lib/nutritio
 import type { NutritionMacroEdit } from "@/lib/nutritionMacroCommit";
 import { formatIntakeGoal } from "@/lib/clientIntakeDisplay";
 import { normalizeClientDisplayName } from "@/lib/clientDisplayName";
+import { hasNamedExercise, isMealPlanReady } from "@/lib/programWizardGuards";
 
 // ── Draft model ─────────────────────────────────────────────────────────
 interface DraftExercise {
@@ -76,6 +76,8 @@ interface DraftExercise {
   sets: string;
   reps: string;
   notes: string;
+  /** Generated safety warning shown only in the coach editor. */
+  coachReviewWarning?: string;
   /** Set when the row is linked to a shared catalog exercise. */
   exerciseId?: string;
   /** Demo poster URL for the linked catalog exercise (preview thumbnail). */
@@ -126,26 +128,42 @@ interface Draft {
 }
 
 type Step = "start" | "build" | "review" | "done";
+type ReviewSource = "choose" | "agent" | "scratch" | null;
+type CreationMode = "fitfo" | "manual" | null;
+interface ManualSetup {
+  name: string;
+  weeks: number;
+  daysPerWeek: number;
+}
 
 const emptyExercise = (): DraftExercise => ({ name: "", sets: "", reps: "", notes: "" });
+const emptyManualSetup = (): ManualSetup => ({
+  name: "New program",
+  weeks: 1,
+  daysPerWeek: 3,
+});
 
 /** Starter shell for coaches who want to write the program themselves. */
-function blankManualDraft(name = "New program"): Draft {
+function blankManualDraft(
+  name = "New program",
+  weeks = 1,
+  daysPerWeek = 3,
+): Draft {
+  const weekCount = Math.max(1, Math.round(weeks));
+  const workoutCount = Math.max(1, Math.round(daysPerWeek));
   return {
     id: null,
     name,
     description: "",
-    weeks: [
-      {
-        label: "Week 1",
-        workouts: [
-          { name: "Day 1", note: "", exercises: [emptyExercise()] },
-          { name: "Day 2", note: "", exercises: [emptyExercise()] },
-          { name: "Day 3", note: "", exercises: [emptyExercise()] },
-        ],
-        cardio: [],
-      },
-    ],
+    weeks: Array.from({ length: weekCount }, (_, weekIndex) => ({
+      label: `Week ${weekIndex + 1}`,
+      workouts: Array.from({ length: workoutCount }, (_, dayIndex) => ({
+        name: `Day ${dayIndex + 1}`,
+        note: "",
+        exercises: [emptyExercise()],
+      })),
+      cardio: [],
+    })),
   };
 }
 
@@ -208,6 +226,7 @@ function programToWeeks(p: CoachProgram | { weeks: ProgramWeek[] }): DraftWeek[]
         sets: e.sets ?? "",
         reps: e.reps ?? "",
         notes: e.notes ?? "",
+        coachReviewWarning: e.coach_review_warning ?? undefined,
         exerciseId: e.exercise_id ?? undefined,
         posterUrl: e.poster_url ?? undefined,
       })),
@@ -667,15 +686,17 @@ export function ProgramsPanel({
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [regeneratingJobId, setRegeneratingJobId] = useState<string | null>(null);
-  const [generatingFromIntake, setGeneratingFromIntake] = useState(false);
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
+  const [openingReviewJobId, setOpeningReviewJobId] = useState<string | null>(null);
+  const [reviewSource, setReviewSource] = useState<ReviewSource>(null);
   const [reviewClientName, setReviewClientName] = useState<string | null>(null);
   const [showScratch, setShowScratch] = useState(false);
+  const [creationMode, setCreationMode] = useState<CreationMode>(null);
+  const [manualSetup, setManualSetup] = useState<ManualSetup>(emptyManualSetup);
   const [clientDeep, setClientDeep] = useState<ClientDeepDive | null>(null);
   const [clientDeepLoading, setClientDeepLoading] = useState(false);
   const [programNotes, setProgramNotes] = useState<ProgramMessageNote[]>([]);
   const [programNotesLoading, setProgramNotesLoading] = useState(false);
-  const [reviewProgramLogic, setReviewProgramLogic] = useState<PlanReviewDetail["program_logic"] | null>(null);
   const [reviewClientContext, setReviewClientContext] = useState<PlanReviewDetail["client_context"] | null>(null);
   const [nutritionMarkdown, setNutritionMarkdown] = useState("");
   const [nutritionDocument, setNutritionDocument] = useState<NutritionDocument | null>(null);
@@ -795,11 +816,12 @@ export function ProgramsPanel({
       // LaunchBriefStep only needs the client/brief prefilled. Deep-links from
       // "Build program" pass openEditor so coaches land in the editor even when
       // the client has no program yet (otherwise Plans home looks like a no-op).
-      if (!existingDraft && !opts?.openEditor) return;
+      if (!opts?.openEditor) return;
       const name = clientDisplayName(client);
       setDraft(existingDraft ?? blankManualDraft(`${name} program`));
       setGenWarnings([]);
       setReviewingJobId(null);
+      setReviewSource(null);
       setReviewClientName(name);
       clearNutritionEditorState();
       void loadClientNutritionForEditor(client.id, name);
@@ -807,31 +829,6 @@ export function ProgramsPanel({
       setEditorTab("workout");
       setStep("build");
       setShowScratch(true);
-    } catch (e) {
-      if (lastLoadedClientRef.current === client.id) {
-        setError(e instanceof Error ? e.message : "Couldn't load client profile.");
-      }
-    } finally {
-      if (lastLoadedClientRef.current === client.id) setLoadingClient(false);
-    }
-  };
-
-  /** Attach a client to the open editor without replacing the program draft. */
-  const attachClientToEditor = async (client: CohortClient) => {
-    lastLoadedClientRef.current = client.id;
-    setProgramTarget("client");
-    setSelectedClientId(client.id);
-    setLoadingClient(true);
-    setError(null);
-    void loadProgramNotes(client.id);
-    try {
-      const deep = await fetchClientDeepDive(client.id);
-      if (lastLoadedClientRef.current !== client.id) return;
-      setClientDeep(deep);
-      const name = clientDisplayName(client);
-      setReviewClientName(name);
-      clearNutritionEditorState();
-      void loadClientNutritionForEditor(client.id, name);
     } catch (e) {
       if (lastLoadedClientRef.current === client.id) {
         setError(e instanceof Error ? e.message : "Couldn't load client profile.");
@@ -901,6 +898,7 @@ export function ProgramsPanel({
     setError(null);
     setGenWarnings([]);
     setReviewingJobId(null);
+    setReviewSource(null);
     try {
       const result = await importProgramFromPhotos({ files });
       setDraft({
@@ -935,6 +933,7 @@ export function ProgramsPanel({
     setError(null);
     setGenWarnings([]);
     setReviewingJobId(null);
+    setReviewSource(null);
     try {
       const result = await generateProgram({
         goal: brief.goal,
@@ -970,8 +969,12 @@ export function ProgramsPanel({
     }
   };
 
-  const openReview = async (jobId: string) => {
+  const openReview = async (
+    jobId: string,
+    options?: { chooseSource?: boolean },
+  ): Promise<boolean> => {
     setError(null);
+    if (options?.chooseSource) setOpeningReviewJobId(jobId);
     try {
       const detail = await fetchPlanReview(jobId);
       setReviewingJobId(jobId);
@@ -980,7 +983,6 @@ export function ProgramsPanel({
         lastLoadedClientRef.current = detail.client_id;
         autoSelectedSoleClientRef.current = true;
       }
-      setReviewProgramLogic(detail.program_logic ?? null);
       setReviewClientContext(detail.client_context ?? null);
       setNutritionMarkdown(detail.nutrition_markdown ?? "");
       setNutritionPlan(detail.nutrition_plan ?? null);
@@ -1007,9 +1009,11 @@ export function ProgramsPanel({
         weeks: programToWeeks({ weeks: detail.program.weeks }),
       });
       setDraft(linked);
+      setReviewSource(options?.chooseSource ? "choose" : "agent");
       setGenWarnings([]);
       setActiveWeek(0);
-      setStep("build");
+      setStep(options?.chooseSource ? "start" : "build");
+      setShowScratch(Boolean(options?.chooseSource));
       // Load the client's intake/onboarding context for the editor side panel.
       setClientDeep(null);
       if (detail.client_id) {
@@ -1019,9 +1023,47 @@ export function ProgramsPanel({
           .catch(() => setClientDeep(null))
           .finally(() => setClientDeepLoading(false));
       }
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't open the plan.");
+      return false;
+    } finally {
+      if (options?.chooseSource) setOpeningReviewJobId(null);
     }
+  };
+
+  const useAgentReviewDraft = () => {
+    setReviewSource("agent");
+    setShowScratch(false);
+    setEditorTab("workout");
+    setActiveWeek(0);
+    setError(null);
+    setStep("build");
+  };
+
+  const useScratchReviewDraft = () => {
+    const name = reviewClientName?.trim() || "Client";
+    const scratch = blankManualDraft(`${name} workout plan`);
+    setDraft({ ...scratch, id: draft.id });
+    setReviewSource("scratch");
+    setShowScratch(false);
+    setEditorTab("workout");
+    setActiveWeek(0);
+    setGenWarnings([]);
+    setError(null);
+    setStep("build");
+  };
+
+  const returnToReviewSource = async () => {
+    if (!reviewingJobId) return;
+    if (
+      !window.confirm(
+        "Choose a different starting point? Your unsaved workout edits will be discarded.",
+      )
+    ) {
+      return;
+    }
+    await openReview(reviewingJobId, { chooseSource: true });
   };
 
   const applyNutritionEditorState = (
@@ -1064,7 +1106,10 @@ export function ProgramsPanel({
   /** Leave the editor and show the Plans list — never auto-reopen Edit. */
   const returnToPlansHome = () => {
     setShowScratch(false);
+    setCreationMode(null);
+    setManualSetup(emptyManualSetup());
     setReviewingJobId(null);
+    setReviewSource(null);
     clearNutritionEditorState();
     setEditorTab("workout");
     setBrief(emptyBrief());
@@ -1077,7 +1122,6 @@ export function ProgramsPanel({
     setClientDeep(null);
     setProgramNotes([]);
     setReviewClientName(null);
-    setReviewProgramLogic(null);
     setReviewClientContext(null);
     // Block the sole-client effect from calling selectClient → build again.
     autoSelectedSoleClientRef.current = true;
@@ -1175,9 +1219,10 @@ export function ProgramsPanel({
       setEditorTab("workout");
       return;
     }
-    if (mealPlanDirty || !mealPlan?.days?.length) {
+    if (!isMealPlanReady(mealPlanDirty, mealPlan?.days?.length ?? 0)) {
       setError("Finish the nutrition step first — wait for suggested meals to finish generating.");
       setEditorTab("nutrition");
+      setStep("build");
       return;
     }
     setSaving(true);
@@ -1201,6 +1246,7 @@ export function ProgramsPanel({
       setLastSaveMode("assign");
       setStep("done");
       setReviewingJobId(null);
+      setReviewSource(null);
       setReviewClientName(null);
       setEditorTab("workout");
       void loadReviews();
@@ -1210,9 +1256,11 @@ export function ProgramsPanel({
       if (/meal_plan_required_before_send/i.test(raw)) {
         setError("Meals aren't ready yet. Stay on Nutrition until recipes finish, then send.");
         setEditorTab("nutrition");
+        setStep("build");
       } else if (/not pending review/i.test(raw)) {
         setError("This plan was already sent or left review. Refresh the queue and open it again if needed.");
         setReviewingJobId(null);
+        setReviewSource(null);
         setEditorTab("workout");
         void loadReviews();
       } else {
@@ -1251,33 +1299,6 @@ export function ProgramsPanel({
     }
   };
 
-  const generateProgramFromClientData = async () => {
-    if (!selectedClientId || generatingFromIntake || regeneratingJobId) return;
-    setError(null);
-    try {
-      if (reviewingJobId) {
-        await regenerateReview(reviewingJobId);
-        return;
-      }
-      setGeneratingFromIntake(true);
-      const res = await generateClientProgramFromIntake(selectedClientId);
-      void loadReviews();
-      if (res.job_id) {
-        await openReview(res.job_id);
-      }
-      setHomeNotice("Program draft generated from the client's survey — review and send when ready.");
-    } catch (e) {
-      const raw = e instanceof Error ? e.message : "Couldn't generate the program.";
-      if (/intake_required/i.test(raw)) {
-        setError("This client hasn't completed the coaching survey yet.");
-      } else {
-        setError(raw);
-      }
-    } finally {
-      setGeneratingFromIntake(false);
-    }
-  };
-
   const dismissReview = async (jobId: string) => {
     if (!window.confirm("Delete this plan from the review queue?")) {
       return;
@@ -1309,8 +1330,8 @@ export function ProgramsPanel({
 
     setError(null);
     setReviewingJobId(null);
+    setReviewSource(null);
     setReviewClientName(null);
-    setReviewProgramLogic(null);
     setReviewClientContext(null);
     clearNutritionEditorState();
     setGenWarnings([]);
@@ -1380,7 +1401,7 @@ export function ProgramsPanel({
       // re-enter and slam the editor open again.
       handledInitialReviewRef.current = clientId;
       onInitialReviewHandled?.();
-      void openReviewRef.current(review.job_id);
+      void openReviewRef.current(review.job_id, { chooseSource: true });
       return;
     }
     // No pending review — open their latest saved program so Update program
@@ -1578,16 +1599,10 @@ export function ProgramsPanel({
 
   const totals = useMemo(() => countTotals(draft), [draft]);
 
-  const editorNutritionStatus = useMemo(() => {
-    if (!selectedClientId || !library) return null;
-    const section = library.clients.find((row) => row.client_id === selectedClientId);
-    return section?.nutrition ?? EMPTY_NUTRITION_STATUS;
-  }, [library, selectedClientId]);
+  const flowHasNutrition = Boolean(reviewingJobId || selectedClientId);
 
   return (
     <div className="w-full space-y-4">
-      {step !== "done" && !(step === "start" && !showScratch) ? <Stepper step={step} /> : null}
-
       {homeNotice && step === "start" && !showScratch ? (
         <div className="flex items-center justify-between gap-3 rounded-[14px] border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary">
           <span>{homeNotice}</span>
@@ -1603,13 +1618,24 @@ export function ProgramsPanel({
       ) : null}
 
       {error ? (
-        <div className="flex items-center gap-3 rounded-[14px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+        <div
+          id="program-flow-error"
+          className="scroll-mt-20 flex items-center gap-3 rounded-[14px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+        >
           <span className="shrink-0 text-red-400">!</span>
           {error}
         </div>
       ) : null}
 
-      {step === "start" && !showScratch ? (
+      {step === "start" && reviewSource === "choose" && reviewingJobId ? (
+        <ReviewSourceStep
+          clientName={reviewClientName || "Client"}
+          programName={draft.name}
+          onBack={returnToPlansHome}
+          onUseAgent={useAgentReviewDraft}
+          onStartScratch={useScratchReviewDraft}
+        />
+      ) : step === "start" && !showScratch ? (
         nutritionClient ? (
           <NutritionEditorStep
             clientId={nutritionClient.id}
@@ -1660,6 +1686,7 @@ export function ProgramsPanel({
                 type="button"
                 onClick={() => {
                   resetFlow();
+                  setCreationMode("fitfo");
                   setShowScratch(true);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-3 py-2 text-[12.5px] font-semibold text-text-primary transition hover:border-primary/40"
@@ -1670,11 +1697,9 @@ export function ProgramsPanel({
                 type="button"
                 onClick={() => {
                   resetFlow();
-                  setDraft(blankManualDraft());
-                  setActiveWeek(0);
-                  setEditorTab("workout");
+                  setCreationMode("manual");
+                  setManualSetup(emptyManualSetup());
                   setShowScratch(true);
-                  setStep("build");
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-[12.5px] font-bold text-black transition hover:bg-primary-bright"
               >
@@ -1688,7 +1713,8 @@ export function ProgramsPanel({
             reviews={reviews}
             loading={reviewsLoading}
             regeneratingJobId={regeneratingJobId}
-            onReview={(jobId) => void openReview(jobId)}
+            openingJobId={openingReviewJobId}
+            onReview={(jobId) => void openReview(jobId, { chooseSource: true })}
             onRegenerate={(jobId) => void regenerateReview(jobId)}
             onDismiss={(jobId) => void dismissReview(jobId)}
           />
@@ -1707,6 +1733,63 @@ export function ProgramsPanel({
           />
         </div>
         )
+      ) : step === "start" && creationMode === "manual" ? (
+        <ManualSetupStep
+          setup={manualSetup}
+          setSetup={setManualSetup}
+          clients={clients}
+          selectedClientId={selectedClientId}
+          programTarget={programTarget}
+          loadingClient={loadingClient}
+          onBack={returnToPlansHome}
+          onSelectCommunity={selectCommunity}
+          onFocusClientTarget={() => setProgramTarget("client")}
+          onSelectClient={(client) => {
+            setManualSetup((current) => ({
+              ...current,
+              name:
+                !current.name.trim() || current.name === "New program"
+                  ? `${clientDisplayName(client)} program`
+                  : current.name,
+            }));
+            void selectClient(client);
+          }}
+          onContinue={() => {
+            const name = manualSetup.name.trim();
+            if (!name) {
+              setError("Give the program a name.");
+              return;
+            }
+            if (clients.length > 0 && programTarget === "client" && !selectedClientId) {
+              setError("Choose the client this program is for.");
+              return;
+            }
+            setDraft(
+              blankManualDraft(
+                name,
+                manualSetup.weeks,
+                manualSetup.daysPerWeek,
+              ),
+            );
+            setGenWarnings([]);
+            setReviewingJobId(null);
+            setReviewSource(null);
+            setActiveWeek(0);
+            setEditorTab("workout");
+            setError(null);
+            if (programTarget === "client" && selectedClientId) {
+              const client = clients.find((item) => item.id === selectedClientId);
+              const clientName = client ? clientDisplayName(client) : "Client";
+              setReviewClientName(clientName);
+              clearNutritionEditorState();
+              void loadClientNutritionForEditor(selectedClientId, clientName);
+            } else {
+              setReviewClientName(null);
+              clearNutritionEditorState();
+            }
+            setStep("build");
+          }}
+        />
       ) : step === "start" ? (
         <LaunchBriefStep
           brief={brief}
@@ -1739,20 +1822,21 @@ export function ProgramsPanel({
               : undefined
           }
           reviewingJobId={reviewingJobId}
-          reviewProgramLogic={reviewProgramLogic}
+          reviewSource={reviewSource}
           reviewClientContext={reviewClientContext}
           selectedClientId={selectedClientId}
-          clients={clients}
-          onAttachClient={(c) => void attachClientToEditor(c)}
-          nutritionStatus={editorNutritionStatus}
-          onOpenNutrition={
-            reviewingJobId || selectedClientId
-              ? () => setEditorTab("nutrition")
-              : undefined
-          }
           onApplyAiWeeks={applyAiWeeks}
           onBack={() => {
             setHomeNotice(null);
+            if (reviewingJobId && reviewSource) {
+              void returnToReviewSource();
+              return;
+            }
+            if (creationMode) {
+              setEditorTab("workout");
+              setStep("start");
+              return;
+            }
             returnToPlansHome();
           }}
           onSaveExisting={
@@ -1760,21 +1844,7 @@ export function ProgramsPanel({
             // otherwise the program activates but the Pending Review job stays open.
             reviewingJobId || !draft.id ? undefined : () => void saveExistingProgram()
           }
-          onGenerateFromIntake={
-            selectedClientId && step === "build" ? () => void generateProgramFromClientData() : undefined
-          }
-          generatingFromIntake={generatingFromIntake || regeneratingJobId != null}
-          sendLabel={
-            reviewingJobId
-              ? `Send Week 1 to ${
-                  reviewClientName ||
-                  (selectedClient ? clientDisplayName(selectedClient) : "client")
-                }`
-              : null
-          }
-          onSendReview={reviewingJobId ? () => void approveReview() : undefined}
           saving={saving}
-          savingPhase={savingPhase}
           editorTab={editorTab}
           onEditorTabChange={setEditorTab}
           showNutritionTab={Boolean(reviewingJobId || selectedClientId)}
@@ -1836,6 +1906,21 @@ export function ProgramsPanel({
           onReview={() => {
             if (!draft.name.trim()) {
               setError("Give the program a name.");
+              window.requestAnimationFrame(() =>
+                document
+                  .getElementById("program-flow-error")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+              );
+              return;
+            }
+            if (!hasNamedExercise(draft.weeks)) {
+              setError("Add at least one exercise before reviewing this plan.");
+              setEditorTab("workout");
+              window.requestAnimationFrame(() =>
+                document
+                  .getElementById("program-flow-error")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+              );
               return;
             }
             setError(null);
@@ -1847,12 +1932,24 @@ export function ProgramsPanel({
           draft={draft}
           totals={totals}
           saving={saving}
+          savingPhase={savingPhase}
+          warnings={genWarnings}
+          nutritionPlan={flowHasNutrition ? nutritionPlan : null}
+          mealPlan={flowHasNutrition ? mealPlan : null}
+          mealPlanDirty={flowHasNutrition ? mealPlanDirty : false}
+          publishDisabled={
+            Boolean(reviewingJobId) &&
+            !isMealPlanReady(mealPlanDirty, mealPlan?.days?.length ?? 0)
+          }
           publishLabel={
             reviewingJobId
               ? `Send Week 1 to ${selectedClient ? clientDisplayName(selectedClient) : "client"}`
               : publishLabel
           }
-          onBack={() => setStep("build")}
+          onBack={() => {
+            setEditorTab(flowHasNutrition ? "nutrition" : "cardio");
+            setStep("build");
+          }}
           onPublish={() => (reviewingJobId ? void approveReview() : void publish())}
         />
       ) : (
@@ -1874,6 +1971,7 @@ function PlanReviewQueue({
   reviews,
   loading,
   regeneratingJobId,
+  openingJobId,
   onReview,
   onRegenerate,
   onDismiss,
@@ -1881,6 +1979,7 @@ function PlanReviewQueue({
   reviews: PlanReviewCard[];
   loading: boolean;
   regeneratingJobId: string | null;
+  openingJobId: string | null;
   onReview: (jobId: string) => void;
   onRegenerate: (jobId: string) => void;
   onDismiss: (jobId: string) => void;
@@ -1919,7 +2018,8 @@ function PlanReviewQueue({
       ) : (
         reviews.map((review) => {
             const regenerating = regeneratingJobId === review.job_id;
-            const actionsLocked = regeneratingJobId != null;
+            const opening = openingJobId === review.job_id;
+            const actionsLocked = regeneratingJobId != null || openingJobId != null;
             return (
             <div
               key={review.job_id}
@@ -1992,7 +2092,14 @@ function PlanReviewQueue({
                   onClick={() => onReview(review.job_id)}
                   className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-50`}
                 >
-                  Review & send
+                  {opening ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      Opening…
+                    </>
+                  ) : (
+                    "Review & send"
+                  )}
                 </button>
               </div>
               </div>
@@ -2002,113 +2109,6 @@ function PlanReviewQueue({
       )}
       </div>
     </section>
-  );
-}
-
-function PlanStatusOverview({
-  draft,
-  nutritionStatus,
-  onOpenNutrition,
-  onLinkClient,
-  isPlanReview,
-  mealPlanReady,
-  onJumpToNutrition,
-}: {
-  draft: Draft;
-  nutritionStatus: ClientNutritionStatus | null;
-  onOpenNutrition?: () => void;
-  onLinkClient?: () => void;
-  isPlanReview: boolean;
-  mealPlanReady: boolean;
-  onJumpToNutrition?: () => void;
-}) {
-  const totals = countTotals(draft);
-  const daysThisWeek = draft.weeks[0]?.workouts.length ?? 0;
-  const nutritionLabel = !nutritionStatus
-    ? isPlanReview
-      ? mealPlanReady
-        ? "Meal plan ready"
-        : "Building meals…"
-      : "No client linked"
-    : nutritionStatus.status === "meal_plan"
-      ? `Meal plan · ${nutritionStatus.meal_plan_days}d`
-      : nutritionStatus.status === "guidance"
-        ? "Guidance ready"
-        : nutritionStatus.status === "targets"
-          ? "Macros set"
-          : "Needs plan";
-  const nutritionTone =
-    nutritionStatus?.status === "none" || (!nutritionStatus && !isPlanReview)
-      ? "warn"
-      : nutritionStatus || (isPlanReview && mealPlanReady)
-        ? "ok"
-        : "muted";
-
-  return (
-    <div className="grid gap-2.5 sm:grid-cols-2">
-      <div className="rounded-xl bg-white/[0.03] px-3.5 py-3">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
-          Workout
-        </p>
-        <p className="mt-1.5 text-[15px] font-semibold text-text-primary">
-          {totals.weeks} week{totals.weeks === 1 ? "" : "s"} · {daysThisWeek || "—"} day
-          {(daysThisWeek || 0) === 1 ? "" : "s"}/wk
-        </p>
-        <p className="mt-1 text-[12px] text-text-secondary">
-          {totals.workouts} workouts · {totals.exercises} exercises
-          {draft.id ? " · Saved program" : " · Draft"}
-        </p>
-      </div>
-
-      <div className="rounded-xl bg-white/[0.03] px-3.5 py-3">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
-          Nutrition
-        </p>
-        <p
-          className={`mt-1.5 text-[15px] font-semibold ${
-            nutritionTone === "warn"
-              ? "text-amber-200"
-              : nutritionTone === "ok"
-                ? "text-text-primary"
-                : "text-text-secondary"
-          }`}
-        >
-          {nutritionLabel}
-        </p>
-        <div className="mt-1.5 flex flex-wrap items-center gap-2">
-          {nutritionStatus ? (
-            <NutritionStatusBadge status={nutritionStatus} />
-          ) : null}
-          {onJumpToNutrition ? (
-            <button
-              type="button"
-              onClick={onJumpToNutrition}
-              className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
-            >
-              Open nutrition
-            </button>
-          ) : onOpenNutrition ? (
-            <button
-              type="button"
-              onClick={onOpenNutrition}
-              className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
-            >
-              {nutritionStatus?.status === "none" ? "Add nutrition" : "Edit nutrition"}
-            </button>
-          ) : onLinkClient ? (
-            <button
-              type="button"
-              onClick={onLinkClient}
-              className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
-            >
-              Link a client
-            </button>
-          ) : (
-            <p className="text-[12px] text-text-muted">Link a client to manage nutrition</p>
-          )}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -2442,39 +2442,267 @@ function formatProgramCreatedAt(iso?: string | null): string | null {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-function Stepper({ step }: { step: Step }) {
-  const steps: { key: Step; label: string }[] = [
-    { key: "start", label: "Brief" },
-    { key: "build", label: "Edit" },
-    { key: "review", label: "Send" },
-  ];
-  const order: Step[] = ["start", "build", "review", "done"];
-  const idx = order.indexOf(step);
+function ReviewSourceStep({
+  clientName,
+  programName,
+  onBack,
+  onUseAgent,
+  onStartScratch,
+}: {
+  clientName: string;
+  programName: string;
+  onBack: () => void;
+  onUseAgent: () => void;
+  onStartScratch: () => void;
+}) {
+  return (
+    <div className="mx-auto w-full max-w-4xl space-y-6 py-2">
+      <div>
+        <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-primary">
+          Start the workout plan
+        </p>
+        <h2
+          className="mt-2 text-[28px] font-semibold tracking-[-0.5px] text-text-primary sm:text-[34px]"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          How do you want to build {clientName}&apos;s workouts?
+        </h2>
+        <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-text-secondary">
+          Both options use the same editor. You can change every exercise before anything is
+          sent.
+        </p>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <button
+          type="button"
+          onClick={onUseAgent}
+          className="group flex min-h-56 flex-col rounded-2xl border border-primary/45 bg-primary/[0.08] p-6 text-left transition hover:border-primary hover:bg-primary/[0.12]"
+        >
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-black">
+            <Sparkles size={21} />
+          </span>
+          <span className="mt-6 flex items-center gap-2">
+            <span className="text-[18px] font-semibold text-text-primary">Use FitFo&apos;s draft</span>
+            <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary-bright">
+              Recommended
+            </span>
+          </span>
+          <span className="mt-2 text-[13.5px] leading-relaxed text-text-secondary">
+            Start with {programName || "the plan"} built from the client&apos;s intake, schedule,
+            equipment, and goals.
+          </span>
+          <span className="mt-auto pt-6 text-[13px] font-semibold text-primary">
+            Review the draft
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onStartScratch}
+          className="group flex min-h-56 flex-col rounded-2xl border border-border-soft bg-surface p-6 text-left transition hover:border-white/25 hover:bg-surface-muted/60"
+        >
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-text-primary">
+            <Plus size={21} />
+          </span>
+          <span className="mt-6 text-[18px] font-semibold text-text-primary">
+            Build workouts from scratch
+          </span>
+          <span className="mt-2 text-[13.5px] leading-relaxed text-text-secondary">
+            Start with an empty Week 1 and add the workout days and exercises yourself. Client
+            details stay beside you.
+          </span>
+          <span className="mt-auto pt-6 text-[13px] font-semibold text-text-primary">
+            Open a blank plan
+          </span>
+        </button>
+      </div>
+
+      <button type="button" onClick={onBack} className={ghostBtn}>
+        <ArrowLeft size={16} /> Back to plans
+      </button>
+    </div>
+  );
+}
+
+function ManualSetupStep({
+  setup,
+  setSetup,
+  clients,
+  selectedClientId,
+  programTarget,
+  loadingClient,
+  onBack,
+  onSelectCommunity,
+  onFocusClientTarget,
+  onSelectClient,
+  onContinue,
+}: {
+  setup: ManualSetup;
+  setSetup: (updater: (current: ManualSetup) => ManualSetup) => void;
+  clients: CohortClient[];
+  selectedClientId: string | null;
+  programTarget: ProgramTarget;
+  loadingClient: boolean;
+  onBack: () => void;
+  onSelectCommunity: () => void;
+  onFocusClientTarget: () => void;
+  onSelectClient: (client: CohortClient) => void;
+  onContinue: () => void;
+}) {
+  const [clientModalOpen, setClientModalOpen] = useState(false);
+  const selectedClient = clients.find((client) => client.id === selectedClientId) ?? null;
+  const needsClient = clients.length > 0 && programTarget === "client";
+  const canContinue =
+    Boolean(setup.name.trim()) &&
+    !loadingClient &&
+    (!needsClient || Boolean(selectedClientId));
 
   return (
-    <nav className="mb-8 flex items-center gap-1 text-[13px]" aria-label="Program steps">
-      {steps.map((s, i) => {
-        const sIdx = order.indexOf(s.key);
-        const done = idx > sIdx;
-        const active = step === s.key;
-        return (
-          <div key={s.key} className="flex items-center gap-1">
-            {i > 0 ? <span className="mx-1.5 text-text-muted/40">/</span> : null}
-            <span
-              className={
-                active
-                  ? "font-semibold text-text-primary"
-                  : done
-                    ? "text-text-secondary"
-                    : "text-text-muted"
-              }
-            >
-              {s.label}
-            </span>
+    <div className="mx-auto w-full max-w-3xl space-y-6 py-2">
+      <div>
+        <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-primary">
+          New program
+        </p>
+        <h2
+          className="mt-2 text-[28px] font-semibold tracking-[-0.5px] text-text-primary sm:text-[34px]"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          Set up the plan
+        </h2>
+        <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-text-secondary">
+          Choose who it is for and how many training days you need. The complete plan opens
+          next, with every week and day visible together.
+        </p>
+      </div>
+
+      <div className="space-y-6 rounded-2xl border border-border-soft bg-surface p-5 sm:p-6">
+        {clients.length > 0 ? (
+          <div>
+            <p className="text-[13px] font-semibold text-text-primary">Who is this for?</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                disabled={loadingClient}
+                onClick={onSelectCommunity}
+                className={`rounded-xl border p-4 text-left transition ${
+                  programTarget === "community"
+                    ? "border-primary bg-primary/[0.08]"
+                    : "border-border-soft bg-bg hover:border-white/25"
+                } disabled:opacity-50`}
+              >
+                <span className="block text-[14px] font-semibold text-text-primary">
+                  My community
+                </span>
+                <span className="mt-1 block text-[12.5px] leading-relaxed text-text-secondary">
+                  Save a reusable program for more than one client.
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={loadingClient}
+                onClick={() => {
+                  onFocusClientTarget();
+                  setClientModalOpen(true);
+                }}
+                className={`rounded-xl border p-4 text-left transition ${
+                  programTarget === "client"
+                    ? "border-primary bg-primary/[0.08]"
+                    : "border-border-soft bg-bg hover:border-white/25"
+                } disabled:opacity-50`}
+              >
+                <span className="flex items-center gap-2 text-[14px] font-semibold text-text-primary">
+                  {loadingClient ? <Loader2 size={14} className="animate-spin" /> : null}
+                  {selectedClient && programTarget === "client"
+                    ? clientDisplayName(selectedClient)
+                    : "One client"}
+                </span>
+                <span className="mt-1 block text-[12.5px] leading-relaxed text-text-secondary">
+                  Keep their intake, photos, and nutrition beside the editor.
+                </span>
+              </button>
+            </div>
           </div>
-        );
-      })}
-    </nav>
+        ) : (
+          <div className="rounded-xl border border-border-soft bg-bg px-4 py-3">
+            <p className="text-[14px] font-semibold text-text-primary">Community program</p>
+            <p className="mt-1 text-[12.5px] text-text-secondary">
+              You can link it to clients after you save it.
+            </p>
+          </div>
+        )}
+
+        <ProgramClientModal
+          clients={clients}
+          open={clientModalOpen}
+          selectedClientId={selectedClientId}
+          onClose={() => setClientModalOpen(false)}
+          onSelect={(client) => {
+            onSelectClient(client);
+            setClientModalOpen(false);
+          }}
+        />
+
+        <label className="block">
+          <span className="text-[13px] font-semibold text-text-primary">Program name</span>
+          <input
+            autoFocus
+            value={setup.name}
+            onChange={(event) =>
+              setSetup((current) => ({ ...current, name: event.target.value }))
+            }
+            placeholder="e.g. 3-day strength plan"
+            className={`${fieldInput} mt-2 w-full text-[15px]`}
+          />
+        </label>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-border-soft bg-bg p-4">
+            <NumberStepper
+              label="Weeks"
+              value={setup.weeks}
+              min={1}
+              max={12}
+              onChange={(weeks) =>
+                setSetup((current) => ({ ...current, weeks }))
+              }
+            />
+            <p className="mt-3 text-[12px] leading-relaxed text-text-secondary">
+              Each week gets its own workouts and cardio schedule.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border-soft bg-bg p-4">
+            <NumberStepper
+              label="Workout days per week"
+              value={setup.daysPerWeek}
+              min={1}
+              max={7}
+              onChange={(daysPerWeek) =>
+                setSetup((current) => ({ ...current, daysPerWeek }))
+              }
+            />
+            <p className="mt-3 text-[12px] leading-relaxed text-text-secondary">
+              Every day stays on the same page so the full week is easy to compare.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <button type="button" onClick={onBack} className={ghostBtn}>
+          <ArrowLeft size={16} /> Back to plans
+        </button>
+        <button
+          type="button"
+          disabled={!canContinue}
+          onClick={onContinue}
+          className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-45`}
+        >
+          Open full plan
+          <ArrowRight size={17} />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -3051,157 +3279,6 @@ function Chips(props: {
   );
 }
 
-const prettify = (value: string) => value.replace(/_/g, " ");
-
-/** De-duplicate a list of bullet strings, case-insensitively, preserving order. */
-function dedupeStrings(items: (string | null | undefined)[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of items) {
-    const value = raw == null ? "" : String(raw).trim();
-    if (!value) continue;
-    const key = value.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(value);
-  }
-  return out;
-}
-
-type LogicAccent = "neutral" | "sky" | "amber" | "emerald";
-
-const LOGIC_ACCENT: Record<LogicAccent, { bar: string; title: string }> = {
-  neutral: { bar: "border-l-border-soft", title: "text-text-muted" },
-  sky: { bar: "border-l-sky-400/70", title: "text-sky-300" },
-  amber: { bar: "border-l-amber-400/70", title: "text-amber-300" },
-  emerald: { bar: "border-l-emerald-400/70", title: "text-emerald-300" },
-};
-
-function LogicBox({
-  title,
-  accent = "neutral",
-  children,
-}: {
-  title: string;
-  accent?: LogicAccent;
-  children: ReactNode;
-}) {
-  const a = LOGIC_ACCENT[accent];
-  return (
-    <div className={`rounded-[12px] border border-border-soft border-l-[3px] ${a.bar} bg-bg px-4 py-3.5`}>
-      <p className={`text-[11px] font-semibold uppercase tracking-wide ${a.title}`}>{title}</p>
-      <div className="mt-2.5 space-y-2">{children}</div>
-    </div>
-  );
-}
-
-function LogicRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-wrap gap-x-2 text-[13px] leading-snug">
-      <span className="text-text-muted">{label}:</span>
-      <span className="text-text-secondary">{value}</span>
-    </div>
-  );
-}
-
-function ProgramLogicPanel({ logic }: { logic: NonNullable<PlanReviewDetail["program_logic"]> }) {
-  const splitRows = [
-    logic.base_template_name ? { label: "Base template", value: logic.base_template_name } : null,
-    logic.selected_split_label || logic.selected_split
-      ? { label: "Split", value: logic.selected_split_label || prettify(logic.selected_split || "") }
-      : null,
-    logic.goal_overlay_label || logic.goal_overlay
-      ? { label: "Goal overlay", value: logic.goal_overlay_label || logic.goal_overlay || "" }
-      : null,
-    logic.progression_model ? { label: "Progression", value: prettify(logic.progression_model) } : null,
-    logic.deload_strategy ? { label: "Deload", value: prettify(logic.deload_strategy) } : null,
-    logic.native_template_days != null && logic.adapted_days != null
-      ? { label: "Days / week", value: `${logic.adapted_days} (native ${logic.native_template_days})` }
-      : null,
-  ].filter(Boolean) as { label: string; value: string }[];
-
-  const whySplit = logic.why_this_split || logic.match_reason || "";
-  const hasCardioNutrition = Boolean(logic.cardio_guidance_summary || logic.nutrition_pairing_summary);
-  // The dynamic builder used to mirror personalization into adaptations, and
-  // legacy programs may still have that. Merge + de-dupe into one list.
-  const adaptations = dedupeStrings([
-    ...(logic.adaptation_summary ?? []),
-    ...(logic.personalization_summary ?? []),
-  ]);
-  const injuryMods = dedupeStrings(logic.injury_modifications ?? []);
-  const warnings = dedupeStrings(logic.warnings ?? []);
-
-  return (
-    <section className={`${panelCard} space-y-3.5 p-4 sm:p-5`}>
-      <h3 className="text-[15px] font-semibold text-text-primary">Program logic</h3>
-
-      {splitRows.length || whySplit ? (
-        <LogicBox title="Split & progression" accent="neutral">
-          {splitRows.map((r) => (
-            <LogicRow key={r.label} label={r.label} value={r.value} />
-          ))}
-          {whySplit ? <p className="text-[13px] leading-snug text-text-secondary">{whySplit}</p> : null}
-        </LogicBox>
-      ) : null}
-
-      {hasCardioNutrition ? (
-        <LogicBox title="Cardio & nutrition" accent="sky">
-          {logic.cardio_guidance_summary ? (
-            <LogicRow label="Cardio" value={logic.cardio_guidance_summary} />
-          ) : null}
-          {logic.nutrition_pairing_summary ? (
-            <LogicRow label="Nutrition" value={logic.nutrition_pairing_summary} />
-          ) : null}
-        </LogicBox>
-      ) : null}
-
-      {injuryMods.length ? (
-        <LogicBox title="Injury mods" accent="amber">
-          <ul className="list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
-            {injuryMods.map((item, i) => (
-              <li key={`im-${i}`}>{item}</li>
-            ))}
-          </ul>
-        </LogicBox>
-      ) : null}
-
-      {logic.substitutions?.length ? (
-        <LogicBox title="Substitutions" accent="neutral">
-          <div className="space-y-1">
-            {logic.substitutions.map((s, i) => (
-              <div key={`s-${i}`} className="text-[13px] leading-snug text-text-secondary">
-                <span className="text-text-primary">{s.replaced}</span>
-                <span className="mx-1 text-text-muted">→</span>
-                <span className="text-text-primary">{s.with}</span>
-                {s.day ? <span className="text-text-muted"> ({s.day})</span> : null}
-                {s.reason ? <span className="text-text-muted"> — {s.reason}</span> : null}
-              </div>
-            ))}
-          </div>
-        </LogicBox>
-      ) : null}
-
-      {adaptations.length ? (
-        <LogicBox title="Adaptations" accent="emerald">
-          <ul className="list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
-            {adaptations.map((item, i) => (
-              <li key={`a-${i}`}>{item}</li>
-            ))}
-          </ul>
-        </LogicBox>
-      ) : null}
-
-      {warnings.length ? (
-        <div className="space-y-1 rounded-[10px] border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[12.5px] leading-snug text-amber-200/90">
-          {warnings.map((w, i) => (
-            <p key={`w-${i}`}>{w}</p>
-          ))}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
 function nutritionMacroValue(plan: Record<string, unknown> | null, key: string): string {
   const raw = plan?.[key];
   if (typeof raw === "number" && Number.isFinite(raw)) {
@@ -3594,18 +3671,14 @@ function CardioWeekEditor({
   const selected = new Set(sessions.map((s) => s.weekday));
   const seed = sessions[0];
 
-  const [modality, setModality] = useState(seed?.modality ?? "");
-  const [durationText, setDurationText] = useState(String(seed?.duration_min ?? 20));
-  const [notes, setNotes] = useState(seed?.notes ?? "");
-
-  useEffect(() => {
-    const next = week.cardio?.[0];
-    setModality(next?.modality ?? "");
-    setDurationText(String(next?.duration_min ?? 20));
-    setNotes(next?.notes ?? "");
-    // Only reset when switching weeks — not on every cardio mutate (that fights typing).
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional weekIndex-only sync
-  }, [weekIndex]);
+  const [emptyModality, setEmptyModality] = useState("");
+  const [emptyDuration, setEmptyDuration] = useState("20");
+  const [emptyNotes, setEmptyNotes] = useState("");
+  const [durationDraft, setDurationDraft] = useState<string | null>(null);
+  const modality = seed?.modality ?? emptyModality;
+  const durationText =
+    durationDraft ?? (seed ? String(seed.duration_min) : emptyDuration);
+  const notes = seed?.notes ?? emptyNotes;
 
   const patchAll = (patch: Partial<DraftCardioSession>) => {
     mutate((d) => {
@@ -3622,12 +3695,21 @@ function CardioWeekEditor({
 
   const commitDuration = () => {
     const minutes = clampCardioMinutes(durationText);
-    setDurationText(String(minutes));
-    patchAll({ duration_min: minutes });
+    if (seed) {
+      patchAll({ duration_min: minutes });
+    } else {
+      setEmptyDuration(String(minutes));
+    }
+    setDurationDraft(null);
   };
 
   const toggleDay = (weekday: number) => {
     const minutes = clampCardioMinutes(durationText);
+    if (selected.has(weekday) && sessions.length === 1) {
+      setEmptyModality(modality);
+      setEmptyDuration(String(minutes));
+      setEmptyNotes(notes);
+    }
     mutate((d) => {
       const list = [...(d.weeks[weekIndex].cardio ?? [])];
       const idx = list.findIndex((row) => row.weekday === weekday);
@@ -3645,11 +3727,14 @@ function CardioWeekEditor({
       }
       d.weeks[weekIndex].cardio = list;
     });
-    setDurationText(String(minutes));
+    setDurationDraft(null);
   };
 
   const clearWeek = () => {
     if (!sessions.length) return;
+    setEmptyModality(modality);
+    setEmptyDuration(String(clampCardioMinutes(durationText)));
+    setEmptyNotes(notes);
     mutate((d) => {
       d.weeks[weekIndex].cardio = [];
     });
@@ -3767,7 +3852,13 @@ function CardioWeekEditor({
             {modality.trim() || "Set modality, minutes, and which days it runs"}
           </p>
         </div>
-        <span className="shrink-0 text-[12px] text-text-muted">{daySummary}</span>
+        <span
+          className={`shrink-0 text-[12px] font-semibold ${
+            sessions.length > 0 ? "text-[#34d399]" : "text-text-muted"
+          }`}
+        >
+          {daySummary}
+        </span>
         {sessions.length > 0 ? (
           <button
             type="button"
@@ -3792,8 +3883,11 @@ function CardioWeekEditor({
           value={notes}
           onChange={(e) => {
             const value = e.target.value;
-            setNotes(value);
-            patchAll({ notes: value });
+            if (seed) {
+              patchAll({ notes: value });
+            } else {
+              setEmptyNotes(value);
+            }
           }}
           placeholder="e.g. Stay conversational. Incline 3.0. Finish with easy walk."
           rows={2}
@@ -3822,8 +3916,11 @@ function CardioWeekEditor({
               value={modality}
               onChange={(e) => {
                 const value = e.target.value;
-                setModality(value);
-                patchAll({ modality: value });
+                if (seed) {
+                  patchAll({ modality: value });
+                } else {
+                  setEmptyModality(value);
+                }
               }}
               placeholder="e.g. Zone 2 bike, treadmill walk"
               className={`${inputClass} w-full`}
@@ -3838,7 +3935,9 @@ function CardioWeekEditor({
               inputMode="numeric"
               autoComplete="off"
               value={durationText}
-              onChange={(e) => setDurationText(e.target.value.replace(/[^\d]/g, ""))}
+              onChange={(e) =>
+                setDurationDraft(e.target.value.replace(/[^\d]/g, ""))
+              }
               onBlur={commitDuration}
               placeholder="20"
               className={`${inputClass} w-full text-center`}
@@ -3894,24 +3993,14 @@ function BuildStep(props: {
   programNotesLoading: boolean;
   onOpenMessage?: (messageId: string) => void;
   reviewingJobId: string | null;
-  reviewProgramLogic: PlanReviewDetail["program_logic"] | null;
+  reviewSource: ReviewSource;
   reviewClientContext: PlanReviewDetail["client_context"] | null;
   selectedClientId: string | null;
-  clients: CohortClient[];
-  onAttachClient?: (client: CohortClient) => void;
-  nutritionStatus?: ClientNutritionStatus | null;
-  onOpenNutrition?: () => void;
   onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
   onBack: () => void;
   onReview: () => void;
   onSaveExisting?: () => void;
-  onGenerateFromIntake?: () => void;
-  generatingFromIntake?: boolean;
-  /** Pending-review jobs: primary action is send (approve), not save-in-place. */
-  sendLabel?: string | null;
-  onSendReview?: () => void;
   saving?: boolean;
-  savingPhase?: string | null;
   editorTab: "workout" | "cardio" | "nutrition";
   onEditorTabChange: (tab: "workout" | "cardio" | "nutrition") => void;
   showNutritionTab: boolean;
@@ -3942,23 +4031,14 @@ function BuildStep(props: {
     programNotesLoading,
     onOpenMessage,
     reviewingJobId,
-    reviewProgramLogic,
+    reviewSource,
     reviewClientContext,
     selectedClientId,
-    clients,
-    onAttachClient,
-    nutritionStatus = null,
-    onOpenNutrition,
     onApplyAiWeeks,
     onBack,
     onReview,
     onSaveExisting,
-    onGenerateFromIntake,
-    generatingFromIntake = false,
-    sendLabel,
-    onSendReview,
     saving = false,
-    savingPhase = null,
     editorTab,
     onEditorTabChange,
     showNutritionTab,
@@ -3975,707 +4055,586 @@ function BuildStep(props: {
     onNutritionMarkdownChange,
     onPollNutritionRefresh,
   } = props;
-  const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
-  const week = draft.weeks[wi];
-  const [clientModalOpen, setClientModalOpen] = useState(false);
-  const isCardioEditor = editorTab === "cardio";
-  const isNutritionEditor = showNutritionTab && editorTab === "nutrition";
-  const hasClientContext = clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext);
-  // Program message notes only make sense in the live editor, not plan review.
+  const selectedWeekIndex = Math.min(
+    activeWeek,
+    Math.max(0, draft.weeks.length - 1),
+  );
+  const workoutsRef = useRef<HTMLElement | null>(null);
+  const cardioRef = useRef<HTMLElement | null>(null);
+  const nutritionRef = useRef<HTMLElement | null>(null);
+  const didMountRef = useRef(false);
   const hasProgramNotes = !reviewingJobId && (programNotesLoading || programNotes.length > 0);
-  const hasSideInfo =
-    !isNutritionEditor &&
-    !isCardioEditor &&
-    (hasClientContext || hasProgramNotes || Boolean(reviewProgramLogic));
+  const hasClientContext =
+    clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext);
   const exerciseConflictCtx = useMemo(
     () => deriveExerciseConflictContext(clientDeep, reviewClientContext),
     [clientDeep, reviewClientContext],
   );
-  const isPlanReview = Boolean(reviewingJobId && onSendReview);
+  const isPlanReview = Boolean(reviewingJobId);
   const isExistingProgram = Boolean(draft.id && onSaveExisting && !isPlanReview);
-  // Exercise currently being dragged by its grip handle (reordered live on dragover).
   const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
-  const workoutScrollRef = useRef<HTMLDivElement>(null);
-  const [activeDay, setActiveDay] = useState(0);
-  /** Ignore scroll-driven activeDay updates while a tab/arrow scroll is in flight. */
-  const programmaticDayScrollRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    setActiveDay(0);
-    programmaticDayScrollRef.current = null;
-    workoutScrollRef.current?.scrollTo({ left: 0 });
-  }, [wi]);
+  const mealPlanReady = isMealPlanReady(
+    mealPlanDirty,
+    mealPlan?.days?.length ?? 0,
+  );
 
-  useEffect(() => {
-    setActiveDay((d) => Math.min(d, Math.max(0, (week?.workouts.length ?? 1) - 1)));
-  }, [week?.workouts.length]);
-
-  const scrollLeftForDay = (el: HTMLDivElement, di: number) => {
-    const card = el.children[di] as HTMLElement | undefined;
-    if (!card) return null;
-    // getBoundingClientRect accounts for padding/gap; offsetLeft alone overshoots
-    // and snap-mandatory then jumps to the next day.
-    return card.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
-  };
-
-  const scrollToWorkoutDay = (di: number) => {
-    const el = workoutScrollRef.current;
-    if (!el) return;
-    const left = scrollLeftForDay(el, di);
-    if (left == null) return;
-    programmaticDayScrollRef.current = di;
-    setActiveDay(di);
-    el.scrollTo({ left, behavior: "smooth" });
-    window.setTimeout(() => {
-      if (programmaticDayScrollRef.current === di) {
-        programmaticDayScrollRef.current = null;
-      }
-    }, 450);
-  };
-
-  const onWorkoutDayScroll = () => {
-    const el = workoutScrollRef.current;
-    if (!el?.children.length) return;
-    if (programmaticDayScrollRef.current != null) {
-      setActiveDay(programmaticDayScrollRef.current);
+  const scrollToSection = (tab: "workout" | "cardio" | "nutrition") => {
+    if (editorTab === tab) {
+      const target =
+        tab === "workout"
+          ? workoutsRef.current
+          : tab === "cardio"
+            ? cardioRef.current
+            : nutritionRef.current;
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
-    // Pick the card whose left edge is closest to the scroller's left edge.
-    let best = 0;
-    let bestDist = Infinity;
-    const origin = el.getBoundingClientRect().left;
-    for (let i = 0; i < el.children.length; i++) {
-      const card = el.children[i] as HTMLElement;
-      const dist = Math.abs(card.getBoundingClientRect().left - origin);
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = i;
-      }
-    }
-    setActiveDay(Math.max(0, Math.min((week?.workouts.length ?? 1) - 1, best)));
+    onEditorTabChange(tab);
   };
 
-  const mealPlanReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
-  const canSendReview = isPlanReview && mealPlanReady && !saving;
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      if (!didMountRef.current) {
+        didMountRef.current = true;
+        if (editorTab === "workout") return;
+      }
+      const target =
+        editorTab === "workout"
+          ? workoutsRef.current
+          : editorTab === "cardio"
+            ? cardioRef.current
+            : nutritionRef.current;
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [editorTab]);
 
   return (
     <div className="flex min-h-[calc(100dvh-3.5rem)] flex-col">
-      <div className={`flex-1 space-y-3 ${isNutritionEditor ? "pb-4" : "pb-6"}`}>
-        <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft/70 bg-surface-muted/25 px-4 py-3">
-        {(
-          [
-            { id: "workout" as const, n: 1, label: "Program" },
-            { id: "cardio" as const, n: 2, label: "Cardio" },
-            ...(showNutritionTab
-              ? [{ id: "nutrition" as const, n: 3, label: "Nutrition" }]
-              : []),
-          ] as const
-        ).map((step, idx) => {
-          const active = editorTab === step.id;
-          const stepOrder = ["workout", "cardio", "nutrition"] as const;
-          const activeIdx = stepOrder.indexOf(editorTab);
-          const thisIdx = stepOrder.indexOf(step.id);
-          const done = thisIdx >= 0 && activeIdx > thisIdx;
-          return (
-            <div key={step.id} className="flex items-center gap-3">
-              {idx > 0 ? (
-                <span className="hidden h-px w-8 bg-border-soft sm:block" aria-hidden />
-              ) : null}
-              <button
-                type="button"
-                onClick={() => onEditorTabChange(step.id)}
-                className={`flex items-center gap-2.5 rounded-full px-2.5 py-1.5 text-left transition ${
-                  active ? "bg-primary/15" : "hover:bg-white/[0.04]"
-                }`}
-              >
-                <span
-                  className={`flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-bold ${
-                    active
-                      ? "bg-primary text-black"
-                      : done
-                        ? "bg-primary/25 text-primary-bright"
-                        : "bg-white/10 text-text-muted"
-                  }`}
-                >
-                  {done ? "✓" : step.n}
-                </span>
-                <span
-                  className={`text-[13px] font-semibold ${
-                    active ? "text-text-primary" : "text-text-muted"
-                  }`}
-                >
-                  {step.label}
-                </span>
-              </button>
-            </div>
-          );
-        })}
-        {editorTab === "workout" && onGenerateFromIntake && selectedClientId ? (
-          <button
-            type="button"
-            disabled={generatingFromIntake}
-            onClick={onGenerateFromIntake}
-            className={`${ghostBtn} shrink-0`}
-            title="Rebuild the program from intake, check-ins, and profile data"
-          >
-            {generatingFromIntake ? (
-              <Loader2 size={16} className="animate-spin" />
-            ) : (
-              <Sparkles size={16} />
-            )}
-            Generate from client data
-          </button>
-        ) : null}
-        <p className="ml-auto hidden text-[12px] text-text-muted sm:block">
-          {editorTab === "workout"
-            ? "Build the training week, then continue to cardio."
-            : editorTab === "cardio"
-              ? "Same weeks as training — set cardio days, modality, and minutes."
-              : "Confirm macros & meals, then send both together."}
-        </p>
-      </div>
-
-      {isNutritionEditor ? (
-        <>
-          {reviewingJobId && onNutritionStateChange && onNutritionMacroPersist ? (
-            <NutritionAgentPanel
-              mode="planReview"
-              jobId={reviewingJobId}
-              clientName={nutritionClientName}
-              nutritionMarkdown={nutritionMarkdown}
-              nutritionPlan={nutritionPlan}
-              nutritionSkeleton={nutritionSkeleton ?? null}
-              mealPlan={mealPlan ?? null}
-              mealPlanDirty={mealPlanDirty}
-              mealPlanFingerprint={mealPlanFingerprint}
-              onPollRefresh={onPollNutritionRefresh}
-              onMacroPersist={onNutritionMacroPersist}
-              onStateChange={onNutritionStateChange}
-            />
-          ) : selectedClientId && onNutritionStateChange && onNutritionMacroPersist ? (
-            <NutritionAgentPanel
-              mode="clientDiet"
-              clientId={selectedClientId}
-              clientName={nutritionClientName}
-              nutritionMarkdown={nutritionMarkdown}
-              nutritionPlan={nutritionPlan}
-              nutritionSkeleton={nutritionSkeleton ?? null}
-              mealPlan={mealPlan ?? null}
-              mealPlanDirty={mealPlanDirty}
-              mealPlanFingerprint={mealPlanFingerprint}
-              onPollRefresh={onPollNutritionRefresh}
-              onMacroPersist={onNutritionMacroPersist}
-              onStateChange={onNutritionStateChange}
-            />
-          ) : (
-            <NutritionPlanPanel
-              clientName={nutritionClientName}
-              document={nutritionDocument}
-              markdown={nutritionMarkdown}
-              plan={nutritionPlan}
-              onMarkdownChange={onNutritionMarkdownChange}
-            />
-          )}
-          <div className="rounded-[12px] border border-border-soft/60 bg-surface-muted/20 px-3 py-2 text-[12px] text-text-muted">
-            {isPlanReview
-              ? mealPlanReady
-                ? "Meals look ready — send Week 1 and nutrition together."
-                : "Wait for suggested meals to finish generating before you send."
-              : selectedClientId
-                ? "Edit macros & meals here — changes save to this client's nutrition plan."
-                : "Edit raw notes only when you need to change the underlying text."}
-          </div>
-        </>
-      ) : null}
-
-      {isCardioEditor && week ? (
-        <div className="space-y-3">
-          <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
-            <div className="space-y-2 px-4 py-4 sm:px-5">
-              <p
-                className="text-[22px] font-semibold leading-tight tracking-[-0.4px] text-text-primary"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                Cardio
-              </p>
-              <p className="text-[12px] leading-relaxed text-text-muted">
-                Separate from lifting days. Set one session template per week, then tap which
-                days it runs.
-              </p>
-            </div>
-          </div>
-
-          {!(reviewingJobId && draft.weeks.length <= 1) ? (
-            <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-              {draft.weeks.map((w, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setActiveWeek(i)}
-                  className={`shrink-0 rounded-[11px] px-4 py-2 text-[13.5px] font-semibold transition ${
-                    i === wi
-                      ? "bg-primary text-black"
-                      : "border border-border-soft bg-surface-muted text-text-muted hover:text-text-primary"
-                  }`}
-                >
-                  {stripEmDash(w.label) || `Week ${i + 1}`}
-                </button>
-              ))}
-            </div>
-          ) : null}
-
-          <CardioWeekEditor
-            week={week}
-            weekIndex={wi}
-            fieldInput={fieldInput}
-            mutate={mutate}
-          />
-        </div>
-      ) : null}
-
-      {!isNutritionEditor && !isCardioEditor ? (
-        <div
-          className={`grid items-start gap-4 ${
-            hasSideInfo ? "lg:grid-cols-[minmax(0,1fr)_300px]" : ""
-          }`}
-        >
-          <div className="min-w-0 space-y-3">
-            <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
-              <div className="space-y-3 px-4 pb-3 pt-4 sm:px-5">
-                <input
-                  value={draft.name}
-                  onChange={(e) => mutate((d) => void (d.name = e.target.value))}
-                  placeholder="Untitled program"
-                  className="w-full border-none bg-transparent text-[22px] font-semibold leading-tight tracking-[-0.4px] text-text-primary outline-none placeholder:text-text-muted/60"
-                  style={{ fontFamily: "var(--font-display)" }}
-                />
-                <ProgramMetaChips
-                  chips={parseProgramHeadline(draft.name, draft.description).chips}
-                />
-                <textarea
-                  value={draft.description}
-                  onChange={(e) => mutate((d) => void (d.description = e.target.value))}
-                  placeholder="Short notes for this program…"
-                  rows={2}
-                  className="w-full resize-none border-none bg-transparent text-[12px] leading-relaxed text-text-muted outline-none placeholder:text-text-muted/50"
-                />
-                <p className="rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2 text-[11.5px] leading-snug text-text-muted">
-                  {isPlanReview
-                    ? editorTab === "nutrition"
-                      ? "Drafted from intake. Edit, then send Week 1 with nutrition."
-                      : "Week 1 only. Edit, then send. Later weeks unlock after check-ins."
-                    : isExistingProgram
-                      ? "Edit below, or ask FitFo in chat. Save when ready."
-                      : "Drafted from your brief. Review, edit, then approve."}
-                </p>
+      <div className="flex-1 space-y-3 pb-6">
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="order-2 min-w-0 space-y-3 xl:order-1">
+            {warnings.length ? (
+              <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90">
+                <ul className="list-disc space-y-1 pl-4">
+                  {warnings.map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                </ul>
               </div>
+            ) : null}
 
-              {warnings.length ? (
-                <div className="mx-4 mb-3 rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90 sm:mx-5">
-                  <ul className="list-disc space-y-1 pl-4">
-                    {warnings.map((w, i) => (
-                      <li key={i}>{w}</li>
-                    ))}
-                  </ul>
+            <section ref={workoutsRef} className="scroll-mt-32 space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h3
+                    className="text-[22px] font-semibold tracking-[-0.35px] text-text-primary"
+                    style={{ fontFamily: "var(--font-display)" }}
+                  >
+                    Workouts
+                  </h3>
+                  <p className="mt-1 text-[13px] text-text-secondary">
+                    All weeks and days are shown below. Nothing is hidden behind a tab.
+                  </p>
                 </div>
-              ) : null}
-
-              <div className="border-t border-border-soft/60 px-4 py-3 sm:px-5">
-                <PlanStatusOverview
-                  draft={draft}
-                  nutritionStatus={nutritionStatus}
-                  onOpenNutrition={onOpenNutrition}
-                  onLinkClient={
-                    !selectedClientId && onAttachClient && clients.length > 0
-                      ? () => setClientModalOpen(true)
-                      : undefined
-                  }
-                  isPlanReview={isPlanReview}
-                  mealPlanReady={mealPlanReady}
-                  onJumpToNutrition={
-                    showNutritionTab ? () => onEditorTabChange("nutrition") : undefined
-                  }
-                />
-              </div>
-            </div>
-
-            {onAttachClient ? (
-              <ProgramClientModal
-                clients={clients}
-                open={clientModalOpen}
-                selectedClientId={selectedClientId}
-                onClose={() => setClientModalOpen(false)}
-                onSelect={(c) => {
-                  onAttachClient(c);
-                  setClientModalOpen(false);
-                }}
-              />
-            ) : null}
-
-            <div className="space-y-2">
-        {!(reviewingJobId && draft.weeks.length <= 1) ? (
-        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-          {draft.weeks.map((w, i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={() => setActiveWeek(i)}
-              className={`shrink-0 rounded-[11px] px-4 py-2 text-[13.5px] font-semibold transition ${
-                i === wi
-                  ? "bg-primary text-black"
-                  : "border border-border-soft bg-surface-muted text-text-muted hover:text-text-primary"
-              }`}
-            >
-              {stripEmDash(w.label) || `Week ${i + 1}`}
-            </button>
-          ))}
-          {!reviewingJobId ? (
-          <button
-            type="button"
-            onClick={() =>
-              mutate((d) => {
-                d.weeks.push({
-                  label: `Week ${d.weeks.length + 1}`,
-                  workouts: [{ name: "Day 1", exercises: [emptyExercise()] }],
-                  cardio: [],
-                });
-              })
-            }
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-[11px] border border-dashed border-border-soft px-3.5 py-2 text-[13.5px] font-medium text-text-muted transition hover:text-text-primary"
-          >
-            <Plus size={14} /> Add week
-          </button>
-          ) : null}
-        </div>
-        ) : null}
-
-        {week ? (
-          <>
-            {draft.weeks.length > 1 ? (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() =>
-                    mutate((d) => {
-                      d.weeks.splice(wi, 1);
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 text-[13px] text-text-muted transition hover:text-red-400"
-                >
-                  <Trash2 size={14} /> Remove week
-                </button>
-              </div>
-            ) : null}
-
-          <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {week.workouts.map((day, di) => {
-                  const active = di === activeDay;
-                  return (
+                <div className="flex max-w-full items-center gap-2 overflow-x-auto pb-0.5">
+                  {draft.weeks.map((week, weekIndex) => (
                     <button
-                      key={di}
+                      key={weekIndex}
                       type="button"
-                      onClick={() => scrollToWorkoutDay(di)}
-                      className={`shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition ${
-                        active
+                      onClick={() => {
+                        setActiveWeek(weekIndex);
+                        document
+                          .getElementById(`program-week-${weekIndex}`)
+                          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }}
+                      className={`shrink-0 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold transition ${
+                        weekIndex === selectedWeekIndex
                           ? "bg-primary text-black"
-                          : "bg-white/[0.06] text-text-muted hover:bg-white/[0.1] hover:text-text-primary"
+                          : "border border-border-soft bg-surface text-text-secondary hover:text-text-primary"
                       }`}
                     >
-                      {stripEmDash(day.name) || `Day ${di + 1}`}
+                      {stripEmDash(week.label) || `Week ${weekIndex + 1}`}
                     </button>
-                  );
-                })}
-                {!reviewingJobId ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      mutate((d) => {
-                        d.weeks[wi].workouts.push({
-                          name: `Day ${week.workouts.length + 1}`,
-                          exercises: [emptyExercise()],
-                        });
-                      })
-                    }
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border-soft px-3 py-1.5 text-[12.5px] font-medium text-text-muted transition hover:text-text-primary"
-                  >
-                    <Plus size={13} /> Add day
-                  </button>
-                ) : null}
-              </div>
-              {week.workouts.length > 1 ? (
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={activeDay <= 0}
-                    onClick={() => scrollToWorkoutDay(activeDay - 1)}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-soft text-text-muted transition hover:text-text-primary disabled:opacity-30"
-                    aria-label="Previous workout day"
-                  >
-                    <ArrowLeft size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={activeDay >= week.workouts.length - 1}
-                    onClick={() => scrollToWorkoutDay(activeDay + 1)}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-soft text-text-muted transition hover:text-text-primary disabled:opacity-30"
-                    aria-label="Next workout day"
-                  >
-                    <ArrowRight size={15} />
-                  </button>
-                </div>
-              ) : null}
-            </div>
-
-            <div
-              ref={workoutScrollRef}
-              onScroll={onWorkoutDayScroll}
-              className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 [scrollbar-width:thin]"
-            >
-            {week.workouts.map((day, di) => (
-              <div
-                key={di}
-                className={`flex shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface ${
-                  week.workouts.length > 1
-                    ? "w-[calc(100%-2.75rem)] min-w-[calc(100%-2.75rem)]"
-                    : "w-full min-w-full"
-                }`}
-              >
-                <div className="flex items-center gap-3 border-b border-border-soft/60 px-4 py-3">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-[12px] font-bold text-primary-bright">
-                    {di + 1}
-                  </span>
-                  <input
-                    value={day.name}
-                    onChange={(e) =>
-                      mutate((d) => void (d.weeks[wi].workouts[di].name = e.target.value))
-                    }
-                    placeholder="Day name (e.g. Lower body)"
-                    className="min-w-0 flex-1 border-none bg-transparent text-[15px] font-semibold text-text-primary outline-none"
-                  />
-                  <span className="shrink-0 text-[12px] text-text-muted">
-                    {day.exercises.length} exercise{day.exercises.length === 1 ? "" : "s"}
-                  </span>
-                  {week.workouts.length > 1 ? (
+                  ))}
+                  {!reviewingJobId ? (
                     <button
                       type="button"
-                      onClick={() => mutate((d) => void d.weeks[wi].workouts.splice(di, 1))}
-                      className="text-text-muted transition hover:text-red-400"
-                      aria-label="Remove day"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  ) : null}
-                </div>
-
-                <div className="border-b border-border-soft/60 px-4 py-2.5">
-                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-                    Workout note
-                    <span className="ml-1.5 font-normal normal-case tracking-normal text-text-muted/70">
-                      shown before they start
-                    </span>
-                  </label>
-                  <textarea
-                    value={day.note ?? ""}
-                    onChange={(e) =>
-                      mutate((d) => void (d.weeks[wi].workouts[di].note = e.target.value))
-                    }
-                    placeholder="e.g. Hit every rep with intent. Beat last week on incline press."
-                    rows={2}
-                    className={`${fieldInput} mt-1.5 w-full resize-none text-[13px] text-text-secondary`}
-                  />
-                </div>
-
-                <div className="flex min-h-0 flex-1 flex-col">
-                  <div className="sticky top-0 z-[1] hidden gap-2.5 border-b border-border-soft/40 bg-surface px-4 py-2 text-[10.5px] font-semibold uppercase tracking-wide text-text-muted sm:grid sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px]">
-                    <span />
-                    <span>Exercise</span>
-                    <span>Sets</span>
-                    <span>Reps</span>
-                    <span>Notes</span>
-                    <span />
-                  </div>
-                  <div className="space-y-2 px-4 py-3">
-                    {day.exercises.map((ex, ei) => {
-                      const conflict = getExerciseConflictWarning(ex.name, exerciseConflictCtx);
-                      return (
-                      <div key={ei} className="space-y-1">
-                      <div
-                        onDragOver={(e) => {
-                          const drag = exerciseDragRef.current;
-                          if (!drag || drag.wi !== wi || drag.di !== di) return;
-                          e.preventDefault();
-                          if (drag.ei === ei) return;
-                          const from = drag.ei;
-                          exerciseDragRef.current = { wi, di, ei };
-                          mutate((d) => {
-                            const list = d.weeks[wi].workouts[di].exercises;
-                            const [moved] = list.splice(from, 1);
-                            list.splice(ei, 0, moved);
+                      onClick={() => {
+                        const nextWeek = draft.weeks.length;
+                        mutate((current) => {
+                          current.weeks.push({
+                            label: `Week ${current.weeks.length + 1}`,
+                            workouts: [{ name: "Day 1", exercises: [emptyExercise()] }],
+                            cardio: [],
                           });
-                        }}
-                        onDrop={(e) => e.preventDefault()}
-                        className={`grid grid-cols-1 gap-2 sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px] sm:items-center ${
-                          conflict ? "rounded-xl bg-red-500/5 ring-1 ring-red-500/35 px-2 py-1.5" : ""
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          draggable
-                          onDragStart={(e) => {
-                            exerciseDragRef.current = { wi, di, ei };
-                            e.dataTransfer.effectAllowed = "move";
-                          }}
-                          onDragEnd={() => {
-                            exerciseDragRef.current = null;
-                          }}
-                          className="hidden cursor-grab items-center justify-center text-text-muted transition hover:text-text-primary active:cursor-grabbing sm:flex"
-                          aria-label="Drag to reorder exercise"
-                          title="Drag to reorder"
-                        >
-                          <GripVertical size={15} />
-                        </button>
-                        <ExerciseCombobox
-                          value={ex.name}
-                          posterUrl={ex.posterUrl}
-                          className={fieldInput}
-                          onChangeText={(name) =>
-                            mutate((d) => {
-                              const target = d.weeks[wi].workouts[di].exercises[ei];
-                              target.name = name;
-                              target.exerciseId = undefined;
-                              target.posterUrl = undefined;
-                            })
-                          }
-                          onSelectExercise={(found) =>
-                            mutate((d) => {
-                              const target = d.weeks[wi].workouts[di].exercises[ei];
-                              const changed = target.name.trim() !== found.name.trim();
-                              target.name = found.name;
-                              target.exerciseId = found.id;
-                              target.posterUrl = found.poster_url ?? undefined;
-                              if (!target.sets.trim()) target.sets = String(found.default_sets);
-                              if (!target.reps.trim()) target.reps = String(found.default_reps);
-                              if (changed || !target.notes.trim()) {
-                                const cue = cueForCatalogExercise(found);
-                                if (cue) target.notes = cue;
-                              }
-                            })
-                          }
-                        />
-                        <input
-                          value={ex.sets}
-                          onChange={(e) =>
-                            mutate(
-                              (d) =>
-                                void (d.weeks[wi].workouts[di].exercises[ei].sets = e.target.value),
-                            )
-                          }
-                          placeholder="3"
-                          className={`${fieldInput} text-center`}
-                        />
-                        <input
-                          value={ex.reps}
-                          onChange={(e) =>
-                            mutate(
-                              (d) =>
-                                void (d.weeks[wi].workouts[di].exercises[ei].reps = e.target.value),
-                            )
-                          }
-                          placeholder="8-10"
-                          className={`${fieldInput} text-center`}
-                        />
-                        <input
-                          value={ex.notes}
-                          onChange={(e) =>
-                            mutate(
-                              (d) =>
-                                void (d.weeks[wi].workouts[di].exercises[ei].notes = e.target.value),
-                            )
-                          }
-                          placeholder="Tempo, RPE, cues…"
-                          className={`${fieldInput} text-text-secondary`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            mutate((d) => void d.weeks[wi].workouts[di].exercises.splice(ei, 1))
-                          }
-                          className="flex items-center justify-center text-text-muted transition hover:text-red-400"
-                          aria-label="Remove exercise"
-                        >
-                          <X size={16} />
-                        </button>
-                      </div>
-                      {conflict ? (
-                        <p className="flex items-start gap-1.5 pl-1 text-[12px] leading-snug text-red-300 sm:pl-7">
-                          <AlertTriangle size={13} className="mt-0.5 shrink-0 text-red-400" />
-                          <span>{conflict}</span>
-                        </p>
-                      ) : null}
-                      </div>
-                      );
-                    })}
-                  </div>
-                  <div className="border-t border-border-soft/60 px-4 py-2.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        mutate((d) => void d.weeks[wi].workouts[di].exercises.push(emptyExercise()))
-                      }
-                      className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary-bright transition hover:text-primary"
+                        });
+                        setActiveWeek(nextWeek);
+                        window.requestAnimationFrame(() =>
+                          document
+                            .getElementById(`program-week-${nextWeek}`)
+                            ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+                        );
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-border-soft px-3 py-1.5 text-[12.5px] font-semibold text-text-secondary transition hover:text-text-primary"
                     >
-                      <Plus size={15} /> Add exercise
+                      <Plus size={13} /> Add week
                     </button>
-                  </div>
+                  ) : null}
                 </div>
               </div>
-            ))}
-            </div>
 
-            {week.workouts.length > 1 ? (
-              <div className="flex items-center justify-between gap-3 px-0.5">
-                <p className="text-[12px] text-text-muted">
-                  Day {activeDay + 1} of {week.workouts.length}
-                  {activeDay < week.workouts.length - 1 ? (
-                    <span className="text-text-muted/80">
-                      {" · "}
-                      swipe for{" "}
-                      <span className="font-medium text-text-secondary">
-                        {stripEmDash(week.workouts[activeDay + 1]?.name) || `Day ${activeDay + 2}`}
-                      </span>
+              {draft.weeks.map((week, wi) => (
+                <article
+                  key={wi}
+                  id={`program-week-${wi}`}
+                  className="scroll-mt-32 overflow-hidden rounded-2xl border border-border-soft bg-surface"
+                >
+                  <header className="flex flex-wrap items-center gap-3 border-b border-border-soft/70 bg-surface-muted/35 px-4 py-3 sm:px-5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-[12px] font-bold text-primary-bright">
+                      {wi + 1}
                     </span>
-                  ) : null}
+                    <div className="min-w-0 flex-1">
+                      <h4 className="text-[16px] font-semibold text-text-primary">
+                        {stripEmDash(week.label) || `Week ${wi + 1}`}
+                      </h4>
+                      <p className="mt-0.5 text-[12px] text-text-secondary">
+                        {week.workouts.length} workout day
+                        {week.workouts.length === 1 ? "" : "s"} · cardio for this week is below
+                      </p>
+                    </div>
+                    {draft.weeks.length > 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          mutate((current) => void current.weeks.splice(wi, 1));
+                          setActiveWeek(Math.max(0, wi - 1));
+                        }}
+                        className="inline-flex items-center gap-1.5 text-[12.5px] text-text-muted transition hover:text-red-400"
+                      >
+                        <Trash2 size={14} /> Remove week
+                      </button>
+                    ) : null}
+                  </header>
+
+                  <div className="space-y-4 p-3 sm:p-4">
+                    {week.workouts.map((day, di) => (
+                      <div
+                        key={di}
+                        className="overflow-hidden rounded-xl border border-border-soft bg-bg/45"
+                      >
+                        <div className="flex items-center gap-3 border-b border-border-soft/60 px-4 py-3">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-[12px] font-bold text-primary-bright">
+                            {di + 1}
+                          </span>
+                          <input
+                            value={day.name}
+                            onChange={(event) =>
+                              mutate(
+                                (current) =>
+                                  void (current.weeks[wi].workouts[di].name =
+                                    event.target.value),
+                              )
+                            }
+                            placeholder="Day name (e.g. Lower body)"
+                            className="min-w-0 flex-1 border-none bg-transparent text-[15px] font-semibold text-text-primary outline-none"
+                          />
+                          <span className="shrink-0 text-[12px] text-text-muted">
+                            {day.exercises.length} exercise
+                            {day.exercises.length === 1 ? "" : "s"}
+                          </span>
+                          {week.workouts.length > 1 ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                mutate(
+                                  (current) =>
+                                    void current.weeks[wi].workouts.splice(di, 1),
+                                )
+                              }
+                              className="text-text-muted transition hover:text-red-400"
+                              aria-label={`Remove ${day.name || `Day ${di + 1}`}`}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          ) : null}
+                        </div>
+
+                        <div className="border-b border-border-soft/60 px-4 py-2.5">
+                          <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+                            Workout note
+                            <span className="ml-1.5 font-normal normal-case tracking-normal text-text-muted/80">
+                              shown before the client starts
+                            </span>
+                          </label>
+                          <textarea
+                            value={day.note ?? ""}
+                            onChange={(event) =>
+                              mutate(
+                                (current) =>
+                                  void (current.weeks[wi].workouts[di].note =
+                                    event.target.value),
+                              )
+                            }
+                            placeholder="e.g. Hit every rep with intent. Beat last week on incline press."
+                            rows={2}
+                            className={`${fieldInput} mt-1.5 w-full resize-none text-[13px] text-text-secondary`}
+                          />
+                        </div>
+
+                        <div className="hidden gap-2.5 border-b border-border-soft/40 bg-surface-muted/20 px-4 py-2 text-[10.5px] font-semibold uppercase tracking-wide text-text-muted sm:grid sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px]">
+                          <span />
+                          <span>Exercise</span>
+                          <span>Sets</span>
+                          <span>Reps</span>
+                          <span>Notes</span>
+                          <span />
+                        </div>
+
+                        <div className="space-y-2 px-4 py-3">
+                          {day.exercises.map((exercise, ei) => {
+                            const conflict =
+                              exercise.coachReviewWarning ??
+                              getExerciseConflictWarning(
+                                exercise.name,
+                                exerciseConflictCtx,
+                              );
+                            return (
+                              <div key={ei} className="space-y-1">
+                                <div
+                                  onDragOver={(event) => {
+                                    const drag = exerciseDragRef.current;
+                                    if (!drag || drag.wi !== wi || drag.di !== di) return;
+                                    event.preventDefault();
+                                    if (drag.ei === ei) return;
+                                    const from = drag.ei;
+                                    exerciseDragRef.current = { wi, di, ei };
+                                    mutate((current) => {
+                                      const exercises =
+                                        current.weeks[wi].workouts[di].exercises;
+                                      const [moved] = exercises.splice(from, 1);
+                                      exercises.splice(ei, 0, moved);
+                                    });
+                                  }}
+                                  onDrop={(event) => event.preventDefault()}
+                                  className={`grid grid-cols-1 gap-2 sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px] sm:items-center ${
+                                    conflict
+                                      ? "rounded-xl bg-red-500/5 px-2 py-1.5 ring-1 ring-red-500/35"
+                                      : ""
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    draggable
+                                    onDragStart={(event) => {
+                                      exerciseDragRef.current = { wi, di, ei };
+                                      event.dataTransfer.effectAllowed = "move";
+                                    }}
+                                    onDragEnd={() => {
+                                      exerciseDragRef.current = null;
+                                    }}
+                                    className="hidden cursor-grab items-center justify-center text-text-muted transition hover:text-text-primary active:cursor-grabbing sm:flex"
+                                    aria-label="Drag to reorder exercise"
+                                    title="Drag to reorder"
+                                  >
+                                    <GripVertical size={15} />
+                                  </button>
+                                  <ExerciseCombobox
+                                    value={exercise.name}
+                                    posterUrl={exercise.posterUrl}
+                                    className={fieldInput}
+                                    onChangeText={(name) =>
+                                      mutate((current) => {
+                                        const target =
+                                          current.weeks[wi].workouts[di].exercises[ei];
+                                        target.name = name;
+                                        target.coachReviewWarning = undefined;
+                                        target.exerciseId = undefined;
+                                        target.posterUrl = undefined;
+                                      })
+                                    }
+                                    onSelectExercise={(found) =>
+                                      mutate((current) => {
+                                        const target =
+                                          current.weeks[wi].workouts[di].exercises[ei];
+                                        const changed =
+                                          target.name.trim() !== found.name.trim();
+                                        target.name = found.name;
+                                        target.coachReviewWarning = undefined;
+                                        target.exerciseId = found.id;
+                                        target.posterUrl = found.poster_url ?? undefined;
+                                        if (!target.sets.trim()) {
+                                          target.sets = String(found.default_sets);
+                                        }
+                                        if (!target.reps.trim()) {
+                                          target.reps = String(found.default_reps);
+                                        }
+                                        if (changed || !target.notes.trim()) {
+                                          const cue = cueForCatalogExercise(found);
+                                          if (cue) target.notes = cue;
+                                        }
+                                      })
+                                    }
+                                  />
+                                  <label className="sm:contents">
+                                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-text-muted sm:hidden">
+                                      Sets
+                                    </span>
+                                    <input
+                                      value={exercise.sets}
+                                      onChange={(event) =>
+                                        mutate(
+                                          (current) =>
+                                            void (current.weeks[wi].workouts[
+                                              di
+                                            ].exercises[ei].sets = event.target.value),
+                                        )
+                                      }
+                                      placeholder="3"
+                                      className={`${fieldInput} text-center`}
+                                    />
+                                  </label>
+                                  <label className="sm:contents">
+                                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-text-muted sm:hidden">
+                                      Reps
+                                    </span>
+                                    <input
+                                      value={exercise.reps}
+                                      onChange={(event) =>
+                                        mutate(
+                                          (current) =>
+                                            void (current.weeks[wi].workouts[
+                                              di
+                                            ].exercises[ei].reps = event.target.value),
+                                        )
+                                      }
+                                      placeholder="8-10"
+                                      className={`${fieldInput} text-center`}
+                                    />
+                                  </label>
+                                  <label className="sm:contents">
+                                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-text-muted sm:hidden">
+                                      Notes
+                                    </span>
+                                    <input
+                                      value={exercise.notes}
+                                      onChange={(event) =>
+                                        mutate(
+                                          (current) =>
+                                            void (current.weeks[wi].workouts[
+                                              di
+                                            ].exercises[ei].notes = event.target.value),
+                                        )
+                                      }
+                                      placeholder="Tempo, RPE, cues…"
+                                      className={`${fieldInput} text-text-secondary`}
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      mutate(
+                                        (current) =>
+                                          void current.weeks[wi].workouts[
+                                            di
+                                          ].exercises.splice(ei, 1),
+                                      )
+                                    }
+                                    className="flex items-center justify-center text-text-muted transition hover:text-red-400"
+                                    aria-label="Remove exercise"
+                                  >
+                                    <X size={16} />
+                                  </button>
+                                </div>
+                                {conflict ? (
+                                  <p className="flex items-start gap-1.5 pl-1 text-[12px] leading-snug text-red-300 sm:pl-7">
+                                    <AlertTriangle
+                                      size={13}
+                                      className="mt-0.5 shrink-0 text-red-400"
+                                    />
+                                    <span>{conflict}</span>
+                                  </p>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="border-t border-border-soft/60 px-4 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              mutate(
+                                (current) =>
+                                  void current.weeks[wi].workouts[
+                                    di
+                                  ].exercises.push(emptyExercise()),
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary-bright transition hover:text-primary"
+                          >
+                            <Plus size={15} /> Add exercise
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+
+                    {!reviewingJobId || reviewSource === "scratch" ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          mutate((current) => {
+                            const workouts = current.weeks[wi].workouts;
+                            workouts.push({
+                              name: `Day ${workouts.length + 1}`,
+                              exercises: [emptyExercise()],
+                            });
+                          })
+                        }
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-soft px-4 py-3 text-[13px] font-semibold text-text-secondary transition hover:border-white/25 hover:text-text-primary"
+                      >
+                        <Plus size={15} /> Add workout day
+                      </button>
+                    ) : null}
+
+                    <section
+                      ref={wi === 0 ? cardioRef : undefined}
+                      className="scroll-mt-32 space-y-4 rounded-xl border border-border-soft bg-surface-muted/20 p-4"
+                    >
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
+                          Week {wi + 1} cardio
+                        </p>
+                        <h5 className="mt-1 text-[16px] font-semibold text-text-primary">
+                          Schedule conditioning
+                        </h5>
+                        <p className="mt-1 text-[12.5px] leading-relaxed text-text-secondary">
+                          Monday–Sunday are calendar days. They are separate from the workout
+                          day numbers above.
+                        </p>
+                      </div>
+                      <CardioWeekEditor
+                        key={`${wi}-${week.label}`}
+                        week={week}
+                        weekIndex={wi}
+                        fieldInput={fieldInput}
+                        mutate={mutate}
+                      />
+                    </section>
+                  </div>
+                </article>
+              ))}
+            </section>
+
+            {showNutritionTab ? (
+              <section
+                ref={nutritionRef}
+                className="scroll-mt-32 space-y-4 rounded-2xl border border-border-soft bg-surface p-4 sm:p-5"
+              >
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
+                    Nutrition
+                  </p>
+                  <h3
+                    className="mt-1 text-[22px] font-semibold tracking-[-0.35px] text-text-primary"
+                    style={{ fontFamily: "var(--font-display)" }}
+                  >
+                    Meals and targets
+                  </h3>
+                  <p className="mt-1 text-[13px] text-text-secondary">
+                    Review the client&apos;s nutrition alongside the workout plan.
+                  </p>
+                </div>
+
+                {reviewingJobId && onNutritionStateChange && onNutritionMacroPersist ? (
+                  <NutritionAgentPanel
+                    mode="planReview"
+                    jobId={reviewingJobId}
+                    clientName={nutritionClientName}
+                    nutritionMarkdown={nutritionMarkdown}
+                    nutritionPlan={nutritionPlan}
+                    nutritionSkeleton={nutritionSkeleton ?? null}
+                    mealPlan={mealPlan ?? null}
+                    mealPlanDirty={mealPlanDirty}
+                    mealPlanFingerprint={mealPlanFingerprint}
+                    onPollRefresh={onPollNutritionRefresh}
+                    onMacroPersist={onNutritionMacroPersist}
+                    onStateChange={onNutritionStateChange}
+                  />
+                ) : selectedClientId &&
+                  onNutritionStateChange &&
+                  onNutritionMacroPersist ? (
+                  <NutritionAgentPanel
+                    mode="clientDiet"
+                    clientId={selectedClientId}
+                    clientName={nutritionClientName}
+                    nutritionMarkdown={nutritionMarkdown}
+                    nutritionPlan={nutritionPlan}
+                    nutritionSkeleton={nutritionSkeleton ?? null}
+                    mealPlan={mealPlan ?? null}
+                    mealPlanDirty={mealPlanDirty}
+                    mealPlanFingerprint={mealPlanFingerprint}
+                    onPollRefresh={onPollNutritionRefresh}
+                    onMacroPersist={onNutritionMacroPersist}
+                    onStateChange={onNutritionStateChange}
+                  />
+                ) : (
+                  <NutritionPlanPanel
+                    clientName={nutritionClientName}
+                    document={nutritionDocument}
+                    markdown={nutritionMarkdown}
+                    plan={nutritionPlan}
+                    onMarkdownChange={onNutritionMarkdownChange}
+                  />
+                )}
+
+                <div className="rounded-[12px] border border-border-soft/60 bg-surface-muted/20 px-3 py-2 text-[12px] text-text-secondary">
+                  {isPlanReview
+                    ? mealPlanReady
+                      ? "Meals are ready to send with Week 1."
+                      : "Wait for suggested meals to finish generating before you send."
+                    : selectedClientId
+                      ? "Macro and meal edits save to this client's nutrition plan."
+                      : "Edit the underlying nutrition notes when needed."}
+                </div>
+              </section>
+            ) : null}
+          </div>
+
+          <aside className="order-1 space-y-3 xl:order-2 xl:sticky xl:top-20 xl:self-start">
+              <div className="space-y-1.5 rounded-2xl border border-border-soft bg-surface p-2.5">
+                <p className="px-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+                  Jump to
                 </p>
-                <div className="flex items-center gap-1.5" aria-hidden>
-                  {week.workouts.map((_, di) => (
-                    <span
-                      key={di}
-                      className={`h-1.5 rounded-full transition ${
-                        di === activeDay ? "w-4 bg-primary" : "w-1.5 bg-white/20"
-                      }`}
-                    />
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { key: "workout" as const, label: "Workouts" },
+                    { key: "cardio" as const, label: "Cardio" },
+                    ...(showNutritionTab
+                      ? [{ key: "nutrition" as const, label: "Nutrition" }]
+                      : []),
+                  ].map((section) => (
+                    <button
+                      key={section.key}
+                      type="button"
+                      onClick={() => scrollToSection(section.key)}
+                      className="flex min-w-0 items-center justify-center rounded-lg bg-primary px-1.5 py-2 text-[10.5px] font-bold text-black transition hover:bg-primary-bright"
+                    >
+                      {section.label}
+                    </button>
                   ))}
                 </div>
               </div>
-            ) : null}
-          </div>
-        </>
-      ) : null}
-            </div>
-          </div>
-
-          {hasSideInfo ? (
-            <aside className="space-y-3 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-1">
               {hasClientContext ? (
                 <ClientContextPanel
                   deep={clientDeep}
                   review={reviewClientContext}
                   loading={clientDeepLoading}
+                  sidebar
+                  className="rounded-2xl border border-border-soft bg-surface"
                 />
               ) : null}
-              {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
               {hasProgramNotes ? (
                 <ProgramMessageNotes
                   notes={programNotes}
@@ -4683,132 +4642,57 @@ function BuildStep(props: {
                   onOpenMessage={onOpenMessage}
                 />
               ) : null}
-            </aside>
-          ) : null}
+          </aside>
         </div>
-      ) : null}
-
       </div>
 
-      <div className="sticky bottom-0 z-30 mt-auto -mx-1 space-y-3 border-t border-border-soft bg-bg/95 px-1 py-3 backdrop-blur supports-[backdrop-filter]:bg-bg/85">
-        {!isNutritionEditor && !isCardioEditor ? (
-          <AiProgramEditBox
-            variant="dock"
-            source={{
-              programId: reviewingJobId ? undefined : draft.id ?? undefined,
-              planReviewJobId: reviewingJobId ?? undefined,
-              clientId: selectedClientId,
-              weeks: draftToWeeks(draft),
-            }}
-            onApply={onApplyAiWeeks}
-          />
-        ) : null}
+      <div className="sticky bottom-0 z-30 mt-auto -mx-1 border-t border-border-soft bg-bg/95 px-1 py-3 backdrop-blur supports-[backdrop-filter]:bg-bg/85">
+        <AiProgramEditBox
+          variant="dock"
+          source={{
+            programId: reviewingJobId ? undefined : draft.id ?? undefined,
+            planReviewJobId: reviewingJobId ?? undefined,
+            clientId: selectedClientId,
+            weeks: draftToWeeks(draft),
+          }}
+          onApply={onApplyAiWeeks}
+        />
 
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <button
             type="button"
-            onClick={() => {
-              if (isNutritionEditor) {
-                onEditorTabChange("cardio");
-                return;
-              }
-              if (isCardioEditor) {
-                onEditorTabChange("workout");
-                return;
-              }
-              onBack();
-            }}
-            className={ghostBtn}
+            onClick={onBack}
+            className={`${ghostBtn} w-full justify-center sm:w-auto`}
           >
-            <ArrowLeft size={16} />{" "}
-            {isNutritionEditor
-              ? "Back to Cardio"
-              : isCardioEditor
-                ? "Back to Program"
-                : isPlanReview || isExistingProgram
-                  ? "Back"
-                  : "Back to brief"}
+            <ArrowLeft size={16} />
+            {isPlanReview
+              ? "Back to setup"
+              : isExistingProgram
+                ? "Back to plans"
+                : "Back"}
           </button>
-          {editorTab === "workout" ? (
-            <button
-              type="button"
-              onClick={() => onEditorTabChange("cardio")}
-              className={primaryBtn}
-            >
-              Next: Cardio
-              <ArrowRight size={18} strokeWidth={2.2} />
-            </button>
-          ) : editorTab === "cardio" && showNutritionTab ? (
-            <button
-              type="button"
-              onClick={() => onEditorTabChange("nutrition")}
-              className={primaryBtn}
-            >
-              Next: Nutrition
-              <ArrowRight size={18} strokeWidth={2.2} />
-            </button>
-          ) : editorTab === "cardio" && !showNutritionTab ? (
-            isExistingProgram && onSaveExisting ? (
-              <button type="button" onClick={onSaveExisting} className={primaryBtn} disabled={saving}>
-                {saving ? (
-                  <>
-                    <Loader2 size={18} className="animate-spin" />
-                    {savingPhase || "Saving…"}
-                  </>
-                ) : (
-                  "Save program"
-                )}
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            {onSaveExisting ? (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={onSaveExisting}
+                className={`${ghostBtn} w-full justify-center disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto`}
+              >
+                {saving ? <Loader2 size={16} className="animate-spin" /> : null}
+                Save changes
               </button>
-            ) : (
-              <button type="button" onClick={onReview} className={primaryBtn}>
-                Continue
-                <ArrowRight size={18} strokeWidth={2.2} />
-              </button>
-            )
-          ) : isPlanReview ? (
-            <button
-              type="button"
-              disabled={!canSendReview}
-              onClick={onSendReview}
-              className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-45`}
-              title={
-                mealPlanReady
-                  ? undefined
-                  : "Wait for meal recipes to finish generating before sending"
-              }
-            >
-              {saving ? (
-                <>
-                  <Loader2 size={18} className="animate-spin" />
-                  {savingPhase || "Sending…"}
-                </>
-              ) : (
-                <>
-                  {sendLabel || "Send Week 1"}
-                  <ArrowRight size={18} strokeWidth={2.2} />
-                </>
-              )}
-            </button>
-          ) : isExistingProgram ? (
+            ) : null}
             <button
               type="button"
               disabled={saving}
-              onClick={onSaveExisting}
-              className={primaryBtn}
+              onClick={onReview}
+              className={`${primaryBtn} w-full justify-center disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto`}
             >
-              {saving ? (
-                <>
-                  <Loader2 size={18} className="animate-spin" /> Saving…
-                </>
-              ) : (
-                <>Save changes</>
-              )}
+              Review plan
+              <ArrowRight size={18} strokeWidth={2.2} />
             </button>
-          ) : (
-            <button type="button" onClick={onReview} className={primaryBtn}>
-              Review <ArrowRight size={18} strokeWidth={2.2} />
-            </button>
-          )}
+          </div>
         </div>
       </div>
     </div>
@@ -4819,12 +4703,37 @@ function ReviewStep(props: {
   draft: Draft;
   totals: { weeks: number; workouts: number; exercises: number };
   saving: boolean;
+  savingPhase: string | null;
+  warnings: string[];
+  nutritionPlan: Record<string, unknown> | null;
+  mealPlan: PlanReviewDetail["meal_plan"];
+  mealPlanDirty: boolean;
+  publishDisabled: boolean;
   publishLabel: string;
   onBack: () => void;
   onPublish: () => void;
 }) {
-  const { draft, totals, saving, publishLabel, onBack, onPublish } = props;
+  const {
+    draft,
+    totals,
+    saving,
+    savingPhase,
+    warnings,
+    nutritionPlan,
+    mealPlan,
+    mealPlanDirty,
+    publishDisabled,
+    publishLabel,
+    onBack,
+    onPublish,
+  } = props;
   const headline = parseProgramHeadline(draft.name, draft.description);
+  const cardioSessions = draft.weeks.reduce(
+    (sum, week) => sum + week.cardio.length,
+    0,
+  );
+  const cardioTargetWeeks = draft.weeks.filter((week) => week.cardioTarget).length;
+  const mealDays = mealPlan?.days?.length ?? 0;
 
   return (
     <div className="flex w-full flex-col gap-8">
@@ -4851,8 +4760,89 @@ function ReviewStep(props: {
           <SummaryChip>
             <b className="text-text-primary">{totals.exercises}</b> exercises
           </SummaryChip>
+          <SummaryChip>
+            <b className="text-text-primary">{cardioSessions}</b> cardio sessions
+          </SummaryChip>
+          {nutritionPlan ? (
+            <SummaryChip>
+              <b className="text-text-primary">{mealDays}</b> meal days
+            </SummaryChip>
+          ) : null}
         </div>
       </div>
+
+      {warnings.length ? (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-5 py-4 text-[13px] text-amber-100">
+          <p className="font-semibold">Check these before sending</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {warnings.map((warning, index) => (
+              <li key={`${warning}-${index}`}>{warning}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {nutritionPlan ? (
+        <section className="space-y-4 rounded-2xl border border-border-soft bg-surface p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-[17px] font-semibold text-text-primary">Nutrition</h3>
+              <p className="mt-1 text-[13px] text-text-secondary">
+                {mealPlanDirty
+                  ? "Meal suggestions are still being prepared."
+                  : `${mealDays} day${mealDays === 1 ? "" : "s"} of meals ready to send.`}
+              </p>
+            </div>
+            <span
+              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                mealPlanDirty
+                  ? "bg-amber-500/15 text-amber-200"
+                  : "bg-emerald-500/15 text-emerald-200"
+              }`}
+            >
+              {mealPlanDirty ? "Preparing meals" : "Ready"}
+            </span>
+          </div>
+          <NutritionMacroGrid plan={nutritionPlan} />
+        </section>
+      ) : null}
+
+      {cardioSessions > 0 || cardioTargetWeeks > 0 ? (
+        <section className="space-y-3 rounded-2xl border border-border-soft bg-surface p-5">
+          <div>
+            <h3 className="text-[17px] font-semibold text-text-primary">Cardio</h3>
+            <p className="mt-1 text-[13px] text-text-secondary">
+              {cardioSessions > 0
+                ? `${cardioSessions} scheduled session${cardioSessions === 1 ? "" : "s"} across the plan.`
+                : `A weekly cardio target is set for ${cardioTargetWeeks} week${cardioTargetWeeks === 1 ? "" : "s"}.`}
+            </p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {draft.weeks.map((week, weekIndex) =>
+              week.cardio.length || week.cardioTarget ? (
+                <div
+                  key={`cardio-${weekIndex}`}
+                  className="rounded-xl border border-border-soft bg-bg/50 px-4 py-3"
+                >
+                  <p className="text-[13px] font-semibold text-text-primary">
+                    {stripEmDash(week.label) || `Week ${weekIndex + 1}`}
+                  </p>
+                  <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
+                    {week.cardio.length
+                      ? week.cardio
+                          .map(
+                            (session) =>
+                              `${CARDIO_WEEKDAY_LABELS[session.weekday]} · ${session.modality} · ${session.duration_min} min`,
+                          )
+                          .join(" · ")
+                      : `${week.cardioTarget?.total_minutes ?? 0} minutes for the week`}
+                  </p>
+                </div>
+              ) : null,
+            )}
+          </div>
+        </section>
+      ) : null}
 
       <div className="flex flex-col gap-8">
         {draft.weeks.map((w, wi) => (
@@ -4918,8 +4908,14 @@ function ReviewStep(props: {
         <button type="button" onClick={onBack} className={ghostBtn}>
           <ArrowLeft size={16} /> Back
         </button>
-        <button type="button" onClick={onPublish} disabled={saving} className={primaryBtn}>
-          {saving ? "Sending…" : publishLabel}
+        <button
+          type="button"
+          onClick={onPublish}
+          disabled={saving || publishDisabled}
+          className={primaryBtn}
+          title={publishDisabled ? "Wait for the meal plan to finish before sending" : undefined}
+        >
+          {saving ? savingPhase || "Sending…" : publishLabel}
           {!saving ? <ArrowRight size={18} strokeWidth={2.2} /> : null}
         </button>
       </div>

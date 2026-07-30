@@ -87,6 +87,7 @@ export function PresaleReserveCheckout({
     trackCheckoutStarted({
       handle,
       coach_id: coachId,
+      source: handle,
       flow: chargeNow || depositCents > 0 ? "paid" : "card_hold",
     });
   }, [handle, coachId, chargeNow, depositCents]);

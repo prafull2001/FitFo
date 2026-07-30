@@ -57,8 +57,12 @@ from app.services.program_agent_v2_quality_rules import (
     derive_status_and_reasons,
     score_dimensions,
     sort_findings,
+    collect_volume_ledger_findings,
     summarize_role_groups,
     summarize_weekly_muscle_exposure,
+)
+from app.services.program_agent_v2_settings import (
+    volume_ledger_enforced_from_settings,
 )
 from app.services.program_agent_v2_schedule import (
     InitialWeekSchedule,
@@ -70,6 +74,9 @@ from app.services.program_agent_v2_split_selection import (
     select_initial_split,
 )
 from app.services.program_agent_v2_splits import SplitSkeleton, get_split_skeleton
+from app.services.program_agent_v2_skeleton_builder import (
+    augmented_skeleton_for_context,
+)
 
 GOLDEN_HARD_FAILURE_CODE_MAP: tuple[tuple[str, QualityFindingCode], ...] = (
     ("workout_count", QualityFindingCode.SPLIT_STRUCTURE_MISMATCH),
@@ -148,6 +155,14 @@ def validate_initial_week_quality(
             split=split,
             candidate_bundle=candidate_bundle,
             assembled=assembled,
+        )
+    )
+    # 5b weekly direct-volume ledger
+    findings.extend(
+        collect_volume_ledger_findings(
+            context=context,
+            assembled=assembled,
+            enforced=volume_ledger_enforced_from_settings(),
         )
     )
     # 6 fatigue
@@ -316,7 +331,9 @@ def preview_reviewed_initial_week(
     decision = planning
     try:
         split_selection = select_initial_split(context)
-        split = get_split_skeleton(split_selection.split_id)
+        split, _augmentation_reasons = augmented_skeleton_for_context(
+            context, get_split_skeleton(split_selection.split_id)
+        )
         schedule = schedule_initial_week(context, split)
         candidate_bundle = build_split_candidate_bundle(
             context,

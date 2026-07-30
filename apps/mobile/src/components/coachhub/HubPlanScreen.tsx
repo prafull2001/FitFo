@@ -64,6 +64,11 @@ interface HubPlanScreenProps {
   coachHandle?: string | null;
   coachId?: string | null;
   coachPhotoUrl?: string | null;
+  communityName?: string | null;
+  /** Duo headshots when this is a 2:1 community. */
+  duoAvatarUrls?: string[] | null;
+  /** Length of entitlement.directCoaches (2+ ⇒ equal-duo / 2:1). */
+  directCoachCount?: number | null;
   /** When false, suppress the blocking wait modal (tab not focused). */
   surfaceActive?: boolean;
   onStartWorkout?: (args: {
@@ -109,6 +114,9 @@ export function HubPlanScreen({
   coachHandle = null,
   coachId = null,
   coachPhotoUrl = null,
+  communityName = null,
+  duoAvatarUrls = null,
+  directCoachCount = null,
   surfaceActive = true,
   onStartWorkout,
   onScheduleWeek,
@@ -336,14 +344,14 @@ export function HubPlanScreen({
             style={s.refreshBox}
             hitSlop={8}
           >
-            <Ionicons name="refresh" size={18} color={c.primary} />
+            <Ionicons name="refresh" size={15} color={c.primary} />
           </Pressable>
         </View>
       ) : (
         <View style={s.header}>
           {onBack ? (
             <Pressable accessibilityRole="button" onPress={onBack} style={s.iconBtn} hitSlop={10}>
-              <Ionicons name="chevron-back" size={24} color={c.textPrimary} />
+              <Ionicons name="chevron-back" size={22} color={c.textPrimary} />
             </Pressable>
           ) : (
             <View style={s.iconBtn} />
@@ -352,7 +360,7 @@ export function HubPlanScreen({
             Your plan
           </Text>
           <Pressable accessibilityRole="button" onPress={onRefresh} style={s.iconBtn} hitSlop={10}>
-            <Ionicons name="refresh" size={20} color={c.primary} />
+            <Ionicons name="refresh" size={17} color={c.primary} />
           </Pressable>
         </View>
       )}
@@ -362,6 +370,7 @@ export function HubPlanScreen({
         contentContainerStyle={[
           s.content,
           embedded ? s.contentEmbedded : null,
+          waitingForCoach ? s.contentWaiting : null,
           // In-flow coaching nav needs a short pad; floating shell keeps the old inset.
           { paddingBottom: embedded ? COACHING_PAGE.scrollBottom : tabBarScrollPad },
         ]}
@@ -377,18 +386,42 @@ export function HubPlanScreen({
           <CoachPlanWaitingGate
             clientId={clientId}
             coachName={coachName}
+            coachPhotoUrl={coachPhotoUrl}
+            coachHandle={coachHandle}
+            coachId={coachId}
+            communityName={communityName}
+            duoAvatarUrls={duoAvatarUrls}
+            directCoachCount={directCoachCount}
             planDelivery={planDelivery}
             surfaceActive={surfaceActive}
             themeMode={themeMode}
             variant="plan"
             waiting
+            action={
+              onSubmitIntake && onLoadIntake ? (
+                <CoachingIntakeCard
+                  clientId={clientId}
+                  coachName={coachName}
+                  coachPhotoUrl={coachPhotoUrl}
+                  coachHandle={coachHandle}
+                  coachId={coachId}
+                  completed
+                  onSubmit={onSubmitIntake}
+                  onLoadIntake={onLoadIntake}
+                  onCompleted={onRefresh}
+                  variant="plan-update"
+                  appearance="link"
+                  themeMode={themeMode}
+                />
+              ) : null
+            }
           />
         ) : null}
 
-        {/* Update-your-plan entry — sits above the week, per the redesign. */}
-        {onSubmitIntake && onLoadIntake ? (
+        {/* Update-your-plan entry — sits above the week when a plan already exists. */}
+        {onSubmitIntake && onLoadIntake && !waitingForCoach ? (
           <View style={s.intakeSection}>
-            {changePending && !waitingForCoach && !presalePreview ? (
+            {changePending && !presalePreview ? (
               <View style={s.pendingNote}>
                 <Ionicons name="time-outline" size={16} color={c.primary} />
                 <Text style={s.pendingText}>Update in progress</Text>
@@ -912,17 +945,17 @@ function createStyles(mode: ThemeMode) {
     embeddedHeader: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
+      gap: 10,
       paddingHorizontal: COACHING_PAGE.padH,
       paddingTop: COACHING_PAGE.padTop,
-      paddingBottom: COACHING_PAGE.headerBottom,
+      paddingBottom: 6,
     },
     refreshBox: {
-      width: 38,
-      height: 38,
-      borderRadius: 12,
+      width: 32,
+      height: 32,
+      borderRadius: 10,
       backgroundColor: c.surface,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       alignItems: "center",
       justifyContent: "center",
@@ -943,11 +976,12 @@ function createStyles(mode: ThemeMode) {
     content: {
       paddingHorizontal: COACHING_PAGE.padH,
       paddingTop: COACHING_PAGE.padTop,
-      gap: COACHING_PAGE.gap,
+      gap: 10,
     },
     contentEmbedded: { paddingTop: 0 },
+    contentWaiting: { flexGrow: 1 },
 
-    intakeSection: { gap: COACHING_PAGE.gap },
+    intakeSection: { gap: 8 },
 
     // ── week + days ──
     planWrap: { gap: COACHING_PAGE.gap },

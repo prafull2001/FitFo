@@ -1,8 +1,14 @@
 export type PresaleQuizQuestionId = "goal" | "frequency" | "experience" | "age";
 
+/** Tap-through ICP quiz, plus optional JN Coaching apply-modal freeform fields. */
 export type PresaleAudienceQuizAnswers = Partial<
   Record<PresaleQuizQuestionId, string>
->;
+> & {
+  why?: string;
+  struggle?: string;
+  commitment?: string;
+  tier?: string;
+};
 
 export type PresaleQuizQuestion = {
   id: PresaleQuizQuestionId;

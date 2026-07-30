@@ -60,6 +60,9 @@ from app.services.program_agent_v2_splits import (
     SplitSkeleton,
     get_split_skeleton,
 )
+from app.services.program_agent_v2_skeleton_builder import (
+    augmented_skeleton_for_context,
+)
 from app.services.program_agent_v2_taxonomy import (
     PAIN_TRIGGER_TAGS,
     role_rep_range,
@@ -100,13 +103,19 @@ def normalize_pain_trigger_token(raw: object) -> str | None:
 
 
 def _flatten_pain_triggers(context: ProgramAgentV2Context) -> frozenset[str]:
+    """Return movement-specific triggers that justify a hard conflict.
+
+    ``other`` is an unresolved questionnaire response. It still requires coach
+    review, but it cannot prove that an exercise with the catalog's generic
+    ``other`` tag conflicts with the client's pain.
+    """
     out: set[str] = set()
     for values in (context.client.limitations.pain_triggers or {}).values():
         if not isinstance(values, (list, tuple)):
             continue
         for item in values:
             token = normalize_pain_trigger_token(item)
-            if token:
+            if token and token != "other":
                 out.add(token)
     return frozenset(out)
 
@@ -956,7 +965,9 @@ def preview_assembled_initial_week(
     decision = planning
     try:
         split_selection = select_initial_split(context)
-        split = get_split_skeleton(split_selection.split_id)
+        split, _augmentation_reasons = augmented_skeleton_for_context(
+            context, get_split_skeleton(split_selection.split_id)
+        )
         schedule = schedule_initial_week(context, split)
         candidate_bundle = build_split_candidate_bundle(
             context,

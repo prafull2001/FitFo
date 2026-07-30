@@ -37,6 +37,10 @@ export type LaunchEvent =
   | "ios_clicked"
   | "android_clicked"
   | "join_now_clicked"
+  | "apply_started"
+  | "apply_basics_completed"
+  | "apply_application_completed"
+  | "apply_plan_selected"
   | "email_phone_captured"
   | "contact_captured"
   | "checkout_started"
@@ -120,6 +124,39 @@ export function trackJoinNowClicked(
 ): void {
   capture("join_now_clicked", props);
   capture("checkout_cta_clicked", props);
+  capture("apply_started", props);
+}
+
+/** JN / creator apply modal opened — alias of join intent for funnel charts. */
+export function trackApplyStarted(
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("apply_started", props);
+  capture("join_now_clicked", props);
+}
+
+/** Name / phone / email captured on the apply basics step (before payment). */
+export function trackApplyBasicsCompleted(
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("apply_basics_completed", props);
+  capture("contact_captured", props);
+  capture("email_phone_captured", props);
+}
+
+/** Freeform / tap quiz finished (why + struggle, or creator 4-tap quiz). */
+export function trackApplyApplicationCompleted(
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("apply_application_completed", props);
+  capture("presale_quiz_completed", props);
+}
+
+/** Plan tier chosen — about to open Stripe / hosted checkout. */
+export function trackApplyPlanSelected(
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("apply_plan_selected", props);
 }
 
 /**

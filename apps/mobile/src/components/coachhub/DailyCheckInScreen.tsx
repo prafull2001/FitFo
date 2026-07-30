@@ -7,6 +7,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../LocalizedText";
@@ -335,7 +336,7 @@ export function DailyCheckInScreen({
         <HubScreenHeader themeMode={themeMode} title="Daily check-in" onBack={onBack} />
         <View style={s.centered}>
           <Text style={s.doneTitle}>Saved</Text>
-          <Text style={s.doneBody}>One check-in per day — you can edit anytime.</Text>
+          <Text style={s.doneBody}>One check-in per day. You can edit anytime.</Text>
           <Pressable onPress={() => setPhase("summary")} style={s.primaryBtn}>
             <Text style={s.primaryBtnText}>View / edit</Text>
           </Pressable>
@@ -376,21 +377,21 @@ export function DailyCheckInScreen({
           <View style={s.metricGrid}>
             <View style={s.metricBox}>
               <Text style={s.metricLabel}>Weight</Text>
-              <Text style={s.metricValue}>{weight.trim() ? `${weight} lb` : "—"}</Text>
-            </View>
-            <View style={s.metricBox}>
-              <Text style={s.metricLabel}>Steps</Text>
-              <Text style={s.metricValue}>{steps.trim() || "—"}</Text>
+              <Text style={s.metricValue}>{weight.trim() ? `${weight} lb` : "-"}</Text>
             </View>
             <View style={s.metricBox}>
               <Text style={s.metricLabel}>Sleep</Text>
               <Text style={s.metricValue}>
-                {sleepHours.trim() ? `${sleepHours}h` : "—"}
+                {sleepHours.trim() ? `${sleepHours}h` : "-"}
               </Text>
             </View>
             <View style={s.metricBox}>
               <Text style={s.metricLabel}>Hunger</Text>
-              <Text style={s.metricValue}>{hunger != null ? `${hunger}/5` : "—"}</Text>
+              <Text style={s.metricValue}>{hunger != null ? `${hunger}/5` : "-"}</Text>
+            </View>
+            <View style={s.metricBox}>
+              <Text style={s.metricLabel}>Soreness</Text>
+              <Text style={s.metricValue}>{soreness != null ? `${soreness}/5` : "-"}</Text>
             </View>
           </View>
           {community && weightTrend.length >= 2 ? (
@@ -441,139 +442,180 @@ export function DailyCheckInScreen({
           </Pressable>
         </ScrollView>
       ) : phase === "vitals" ? (
-        <ScrollView
-          contentContainerStyle={[
-            s.vitalsBody,
-            { paddingBottom: Math.max(insets.bottom, 16) + 24 },
-          ]}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={s.progressTrack}>
-            <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%` }]} />
-          </View>
-          <View style={s.headerGroup}>
-            <Text style={s.stepMeta}>Today</Text>
-            <Text style={s.prompt}>Daily log</Text>
-            <Text style={s.optionalHint}>
-              Optional. Log it in 20 seconds, or skip for today.
-            </Text>
-            {healthPrefillSource ? (
-              <Text style={s.healthPrefillHint}>
-                Prefilled from {healthPrefillSourceLabel(healthPrefillSource)} —
-                edit anything that looks off.
+        <View style={s.vitalsShell}>
+          <ScrollView
+            style={s.vitalsScroll}
+            contentContainerStyle={s.vitalsBody}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={s.progressTrack}>
+              <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%` }]} />
+            </View>
+            <View style={s.headerGroup}>
+              <Text style={s.stepMeta}>Today</Text>
+              <Text style={s.prompt}>Daily log</Text>
+              <Text style={s.optionalHint}>
+                Optional. Log it in 20 seconds, or skip for today.
               </Text>
+              {healthPrefillSource ? (
+                <Text style={s.healthPrefillHint}>
+                  Prefilled from {healthPrefillSourceLabel(healthPrefillSource)}.
+                  Edit anything that looks off.
+                </Text>
+              ) : null}
+            </View>
+
+            {/* Numbers — compact metric inputs */}
+            <View style={s.sectionCard}>
+              <View style={s.sectionHead}>
+                <View style={s.sectionIconWrap}>
+                  <Ionicons name="stats-chart-outline" size={16} color={theme.colors.primary} />
+                </View>
+                <View style={s.sectionHeadText}>
+                  <Text style={s.sectionTitle}>Numbers</Text>
+                  <Text style={s.sectionSub}>Weight and sleep</Text>
+                </View>
+              </View>
+              <View style={s.metricInputs}>
+                <View style={s.metricCell}>
+                  <Text style={s.metricInputLabel}>Weight</Text>
+                  <View style={s.metricInputRow}>
+                    <TextInput
+                      value={weight}
+                      onChangeText={setWeight}
+                      keyboardType="decimal-pad"
+                      placeholder="175"
+                      placeholderTextColor={theme.colors.textMuted}
+                      style={s.metricInput}
+                    />
+                    <Text style={s.metricUnit}>lb</Text>
+                  </View>
+                </View>
+                <View style={s.metricDivider} />
+                <View style={s.metricCell}>
+                  <Text style={s.metricInputLabel}>Sleep</Text>
+                  <View style={s.metricInputRow}>
+                    <TextInput
+                      value={sleepHours}
+                      onChangeText={setSleepHours}
+                      keyboardType="decimal-pad"
+                      placeholder="7.5"
+                      placeholderTextColor={theme.colors.textMuted}
+                      style={s.metricInput}
+                    />
+                    <Text style={s.metricUnit}>hr</Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            {/* How you feel — 1-5 scales */}
+            <View style={s.feelSection}>
+              <View style={s.sectionHead}>
+                <View style={[s.sectionIconWrap, s.sectionIconFeel]}>
+                  <Ionicons name="heart-outline" size={16} color={theme.colors.primary} />
+                </View>
+                <View style={s.sectionHeadText}>
+                  <Text style={s.sectionTitle}>How you feel</Text>
+                  <Text style={s.sectionSub}>Tap 1-5 for each</Text>
+                </View>
+              </View>
+
+              <View style={s.scaleCard}>
+                <Text style={s.scaleQuestion}>How hungry are you?</Text>
+                <View style={s.chipPair}>
+                  {READINESS_SCALE.map((n) => {
+                    const active = hunger === n;
+                    return (
+                      <Pressable
+                        key={n}
+                        onPress={() => setHunger(n)}
+                        style={[s.chipFlex, active ? s.chipActive : null]}
+                      >
+                        <Text style={[s.chipText, active ? s.chipTextActive : null]}>{n}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={s.caps}>
+                  <Text style={s.cap}>Not hungry</Text>
+                  <Text style={s.cap}>Very hungry</Text>
+                </View>
+              </View>
+
+              <View style={s.scaleCard}>
+                <Text style={s.scaleQuestion}>How sore do you feel?</Text>
+                <View style={s.chipPair}>
+                  {READINESS_SCALE.map((n) => {
+                    const active = soreness === n;
+                    return (
+                      <Pressable
+                        key={n}
+                        onPress={() => setSoreness(n)}
+                        style={[s.chipFlex, active ? s.chipActive : null]}
+                      >
+                        <Text style={[s.chipText, active ? s.chipTextActive : null]}>{n}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={s.caps}>
+                  <Text style={s.cap}>Fresh</Text>
+                  <Text style={s.cap}>Very sore</Text>
+                </View>
+              </View>
+            </View>
+
+            {coaching ? (
+              <View style={s.photosSection}>
+                <View style={s.sectionHead}>
+                  <View style={[s.sectionIconWrap, s.sectionIconPhotos]}>
+                    <Ionicons name="camera-outline" size={16} color={theme.colors.textSecondary} />
+                  </View>
+                  <View style={s.sectionHeadText}>
+                    <View style={s.sectionTitleRow}>
+                      <Text style={s.sectionTitle}>Progress photos</Text>
+                      <Text style={s.optionalBadge}>Optional</Text>
+                    </View>
+                    <Text style={s.sectionSub}>
+                      Front, side, and back. Your coach can review these.
+                    </Text>
+                  </View>
+                </View>
+                <ProgressPhotoSlots
+                  photos={photos}
+                  onChange={setPhotos}
+                  themeMode={themeMode}
+                  disabled={saving}
+                />
+              </View>
             ) : null}
-          </View>
 
-          <View style={s.fieldRow}>
-            <View style={s.fieldHalf}>
-              <Text style={s.fieldLabel}>Weight (lb)</Text>
-              <TextInput
-                value={weight}
-                onChangeText={setWeight}
-                keyboardType="decimal-pad"
-                placeholder="175"
-                placeholderTextColor={theme.colors.textMuted}
-                style={s.input}
-              />
-            </View>
-            <View style={s.fieldHalf}>
-              <Text style={s.fieldLabel}>Steps</Text>
-              <TextInput
-                value={steps}
-                onChangeText={setSteps}
-                keyboardType="number-pad"
-                placeholder="8500"
-                placeholderTextColor={theme.colors.textMuted}
-                style={s.input}
-              />
-            </View>
-          </View>
+            {error ? <Text style={s.error}>{error}</Text> : null}
+          </ScrollView>
 
-          <View style={s.fieldGroup}>
-            <Text style={s.fieldLabel}>Sleep (hours)</Text>
-            <TextInput
-              value={sleepHours}
-              onChangeText={setSleepHours}
-              keyboardType="decimal-pad"
-              placeholder="7.5"
-              placeholderTextColor={theme.colors.textMuted}
-              style={s.input}
-            />
-          </View>
-          <View style={s.fieldGroup}>
-            <Text style={s.fieldLabel}>Stress / hunger — how hungry are you?</Text>
-            <View style={s.chipPair}>
-              {READINESS_SCALE.map((n) => {
-                const active = hunger === n;
-                return (
-                  <Pressable
-                    key={n}
-                    onPress={() => setHunger(n)}
-                    style={[s.chipFlex, active ? s.chipActive : null]}
-                  >
-                    <Text style={[s.chipText, active ? s.chipTextActive : null]}>{n}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <View style={s.caps}>
-              <Text style={s.cap}>Not hungry</Text>
-              <Text style={s.cap}>Very hungry</Text>
-            </View>
-          </View>
-          <View style={s.fieldGroup}>
-            <Text style={s.fieldLabel}>Soreness / recovery</Text>
-            <View style={s.chipPair}>
-              {READINESS_SCALE.map((n) => {
-                const active = soreness === n;
-                return (
-                  <Pressable
-                    key={n}
-                    onPress={() => setSoreness(n)}
-                    style={[s.chipFlex, active ? s.chipActive : null]}
-                  >
-                    <Text style={[s.chipText, active ? s.chipTextActive : null]}>{n}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <View style={s.caps}>
-              <Text style={s.cap}>Fresh</Text>
-              <Text style={s.cap}>Very sore</Text>
-            </View>
-          </View>
-
-          {coaching ? (
-            <View style={s.fieldGroup}>
-              <Text style={s.fieldLabel}>Progress photos (optional)</Text>
-              <ProgressPhotoSlots
-                photos={photos}
-                onChange={setPhotos}
-                themeMode={themeMode}
-                disabled={saving}
-                hint="Front, side, and back. Your coach can review these on your profile."
-              />
-            </View>
-          ) : null}
-
-          {error ? <Text style={s.error}>{error}</Text> : null}
-
-          <Pressable
-            disabled={saving}
-            onPress={() => void persistVitals()}
-            style={[s.primaryBtn, saving ? { opacity: 0.6 } : null]}
+          <View
+            style={[
+              s.stickyFooter,
+              { paddingBottom: Math.max(insets.bottom, 10) },
+            ]}
           >
-            <Text style={s.primaryBtnText}>{saving ? "Saving…" : "Save"}</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => (hasCheckin ? setPhase("summary") : onBack())}
-            disabled={saving}
-            style={s.skipBtn}
-          >
-            <Text style={s.skipBtnText}>{hasCheckin ? "Cancel" : "Skip for today"}</Text>
-          </Pressable>
-        </ScrollView>
+            <Pressable
+              disabled={saving}
+              onPress={() => void persistVitals()}
+              style={[s.primaryBtn, saving ? { opacity: 0.6 } : null]}
+            >
+              <Text style={s.primaryBtnText}>{saving ? "Saving…" : "Save"}</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => (hasCheckin ? setPhase("summary") : onBack())}
+              disabled={saving}
+              style={s.skipBtn}
+            >
+              <Text style={s.skipBtnText}>{hasCheckin ? "Cancel" : "Skip for today"}</Text>
+            </Pressable>
+          </View>
+        </View>
       ) : !current ? (
         <View style={s.centered}>
           <Text style={s.doneBody}>Check-in saved.</Text>
@@ -717,24 +759,149 @@ function createStyles(themeMode: ThemeMode) {
       justifyContent: "center",
       gap: 18,
     },
+    vitalsShell: {
+      flex: 1,
+    },
+    vitalsScroll: {
+      flex: 1,
+    },
     vitalsBody: {
       paddingHorizontal: 24,
       paddingTop: 12,
-      gap: 20,
+      paddingBottom: 16,
+      gap: 22,
+    },
+    stickyFooter: {
+      paddingHorizontal: 24,
+      paddingTop: 10,
+      gap: 10,
+      backgroundColor: c.background,
     },
     headerGroup: {
       gap: 2,
     },
-    fieldGroup: {
+    sectionHead: {
+      flexDirection: "row",
+      alignItems: "flex-start",
       gap: 10,
     },
-    fieldRow: {
+    sectionIconWrap: {
+      width: 32,
+      height: 32,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.coachAccentSoft,
+    },
+    sectionIconFeel: {
+      backgroundColor: c.surfaceStrong,
+    },
+    sectionIconPhotos: {
+      backgroundColor: c.surfaceMuted,
+    },
+    sectionHeadText: {
+      flex: 1,
+      gap: 2,
+      paddingTop: 2,
+    },
+    sectionTitleRow: {
       flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      flexWrap: "wrap",
+    },
+    sectionTitle: {
+      fontFamily: F.bold,
+      fontSize: 17,
+      letterSpacing: -0.3,
+      color: c.textPrimary,
+    },
+    sectionSub: {
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 17,
+      color: c.textMuted,
+    },
+    optionalBadge: {
+      fontFamily: F.semiBold,
+      fontSize: 11,
+      color: c.textMuted,
+      backgroundColor: c.surfaceMuted,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+      overflow: "hidden",
+    },
+    sectionCard: {
+      borderRadius: 18,
+      backgroundColor: c.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borderSoft,
+      padding: 14,
+      gap: 14,
+    },
+    metricInputs: {
+      flexDirection: "row",
+      alignItems: "stretch",
+      backgroundColor: c.surfaceMuted,
+      borderRadius: 14,
+      overflow: "hidden",
+    },
+    metricCell: {
+      flex: 1,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      gap: 6,
+    },
+    metricDivider: {
+      width: StyleSheet.hairlineWidth,
+      backgroundColor: c.borderSoft,
+      marginVertical: 10,
+    },
+    metricInputLabel: {
+      fontFamily: F.semiBold,
+      fontSize: 11,
+      color: c.textMuted,
+      textTransform: "uppercase",
+      letterSpacing: 0.5,
+    },
+    metricInputRow: {
+      flexDirection: "row",
+      alignItems: "baseline",
+      gap: 4,
+    },
+    metricInput: {
+      flex: 1,
+      minWidth: 0,
+      padding: 0,
+      fontFamily: F.bold,
+      fontSize: 20,
+      letterSpacing: -0.4,
+      color: c.textPrimary,
+    },
+    metricUnit: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textMuted,
+    },
+    feelSection: {
+      gap: 10,
+    },
+    scaleCard: {
+      borderRadius: 16,
+      backgroundColor: c.surfaceMuted,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
       gap: 12,
     },
-    fieldHalf: {
-      flex: 1,
-      gap: 8,
+    scaleQuestion: {
+      fontFamily: F.semiBold,
+      fontSize: 15,
+      letterSpacing: -0.2,
+      color: c.textPrimary,
+    },
+    photosSection: {
+      gap: 12,
     },
     metricGrid: {
       flexDirection: "row",
@@ -836,44 +1003,9 @@ function createStyles(themeMode: ThemeMode) {
       color: c.textPrimary,
       letterSpacing: -0.4,
     },
-    fieldLabel: {
-      fontFamily: F.semiBold,
-      fontSize: 12,
-      color: c.textMuted,
-      textTransform: "uppercase",
-      letterSpacing: 0.6,
-    },
-    input: {
-      height: 46,
-      borderRadius: 14,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: c.borderSoft,
-      backgroundColor: c.surfaceMuted,
-      paddingHorizontal: 14,
-      fontFamily: F.medium,
-      fontSize: 16,
-      color: c.textPrimary,
-    },
-    chipGrid: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: 8,
-    },
     chipPair: {
       flexDirection: "row",
       gap: 8,
-    },
-    chipCell: {
-      flexGrow: 1,
-      flexBasis: "40%",
-      minHeight: 44,
-      paddingVertical: 11,
-      borderRadius: 12,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: c.surfaceMuted,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: c.borderSoft,
     },
     chipFlex: {
       flex: 1,
@@ -882,7 +1014,7 @@ function createStyles(themeMode: ThemeMode) {
       borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: c.surfaceMuted,
+      backgroundColor: c.surface,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
     },
@@ -958,12 +1090,10 @@ function createStyles(themeMode: ThemeMode) {
       marginTop: 8,
     },
     skipBtn: {
-      marginTop: 8,
       alignSelf: "stretch",
-      minHeight: 44,
       alignItems: "center",
       justifyContent: "center",
-      paddingVertical: 10,
+      paddingVertical: 6,
     },
     skipBtnText: {
       fontFamily: F.semiBold,
@@ -990,7 +1120,6 @@ function createStyles(themeMode: ThemeMode) {
       marginBottom: 8,
     },
     primaryBtn: {
-      marginTop: 16,
       minWidth: 160,
       height: 48,
       borderRadius: 14,
@@ -1000,6 +1129,7 @@ function createStyles(themeMode: ThemeMode) {
       paddingHorizontal: 24,
       alignSelf: "stretch",
     },
+
     primaryBtnText: {
       fontFamily: F.semiBold,
       fontSize: 16,

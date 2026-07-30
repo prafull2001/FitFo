@@ -64,6 +64,7 @@ import { ManageSubscriptionScreen } from "./ManageSubscriptionScreen";
 import { AddTestimonialScreen } from "./AddTestimonialScreen";
 import { HubQuickAccessModal } from "../HubQuickAccessModal";
 import { HubGridCard } from "./HubGridCard";
+import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 
 interface CoachHubProps {
@@ -650,234 +651,272 @@ export function CoachHub({
           />
         )}
 
+        {isCoachTab ? (
+          <CoachingPageHeader
+            eyebrow="Your coaching"
+            title="Coach"
+            subtitle={coachName}
+            themeMode={themeMode}
+            style={{ marginBottom: 2 }}
+          />
+        ) : null}
+
         {presalePreview ? (
-          <View style={s.linkList}>
-            <HubLinkRow
-              themeMode={themeMode}
-              icon="people-outline"
-              title="Presale lounge"
-              muted={isChannelMutedInMap(mutedChats, coachId, "presale")}
-              onPress={() => openChat("presale")}
-              isLast
-            />
+          <View style={s.section}>
+            <Text style={s.sectionLabel}>Lounge</Text>
+            <View style={s.linkList}>
+              <HubLinkRow
+                themeMode={themeMode}
+                icon="people-outline"
+                title="Presale lounge"
+                muted={isChannelMutedInMap(mutedChats, coachId, "presale")}
+                onPress={() => openChat("presale")}
+                isLast
+              />
+            </View>
           </View>
         ) : (
           <>
-            <View style={s.gridRow}>
-              <HubGridCard
-                themeMode={themeMode}
-                title="Check-in"
-                subtitle={checkInSubtitle}
-                primaryLabel={checkInSubmitted ? "View" : "Open"}
-                onPrimaryPress={() => setView({ name: "checkin" })}
-                ringProgress={checkInRingProgress}
-                ringComplete={checkInSubmitted}
-                primaryVariant="primary"
-              />
-              {/* Community (low-tier) members lead with chat, not calls — the
-                  Calls tile moves to the end of the chat row below. */}
-              {isLowTierTab ? null : (
-                <HubGridCard
-                  themeMode={themeMode}
-                  title="Calls"
-                  subtitle={liveSubtitle}
-                  primaryLabel={livePrimary.label}
-                  onPrimaryPress={livePrimary.onPress}
-                  icon="videocam-outline"
-                  accent={isLiveNow ? "live" : undefined}
-                  primaryVariant={isLiveNow ? "live" : "secondary"}
-                />
-              )}
+            <View style={s.section}>
+              <Text style={s.sectionLabel}>Check-ins</Text>
+              <View style={s.sectionBody}>
+                <View style={s.gridRow}>
+                  <HubGridCard
+                    themeMode={themeMode}
+                    title="Check-in"
+                    subtitle={checkInSubtitle}
+                    primaryLabel={checkInSubmitted ? "View" : "Open"}
+                    onPrimaryPress={() => setView({ name: "checkin" })}
+                    ringProgress={checkInRingProgress}
+                    ringComplete={checkInSubmitted}
+                    primaryVariant="primary"
+                  />
+                  {/* Community (low-tier) members lead with chat, not calls — the
+                      Calls tile moves into Community below. */}
+                  {isLowTierTab ? null : (
+                    <HubGridCard
+                      themeMode={themeMode}
+                      title="Calls"
+                      subtitle={liveSubtitle}
+                      primaryLabel={livePrimary.label}
+                      onPrimaryPress={livePrimary.onPress}
+                      icon="videocam-outline"
+                      accent={isLiveNow ? "live" : undefined}
+                      primaryVariant={isLiveNow ? "live" : "secondary"}
+                    />
+                  )}
+                </View>
+
+                {showDailyCheckin ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      dailyCheckinDone
+                        ? "Open today’s daily check-in"
+                        : "Log today’s daily check-in"
+                    }
+                    onPress={() => setView({ name: "dailyCheckin" })}
+                    style={({ pressed }) => [
+                      s.fuelRow,
+                      dailyCheckinDone ? s.fuelRowDone : null,
+                      pressed ? s.pressed : null,
+                    ]}
+                  >
+                    <View style={[s.fuelIcon, dailyCheckinDone ? s.fuelIconDone : null]}>
+                      <Ionicons
+                        name={dailyCheckinDone ? "checkmark" : "pulse-outline"}
+                        size={18}
+                        color={dailyCheckinDone ? "#fff" : theme.colors.primary}
+                      />
+                    </View>
+                    <View style={s.fuelCopy}>
+                      <Text
+                        style={[s.fuelTitle, dailyCheckinDone ? s.fuelTitleDone : null]}
+                      >
+                        Daily check-in
+                      </Text>
+                      <Text
+                        style={[s.fuelSubtitle, dailyCheckinDone ? s.fuelSubtitleDone : null]}
+                      >
+                        {dailyCheckinDone
+                          ? "Logged today. Tap to view or edit"
+                          : "One per day. View or edit anytime"}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={16}
+                      color={
+                        dailyCheckinDone ? "rgba(255,255,255,0.85)" : theme.colors.textMuted
+                      }
+                    />
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
 
-            {showDailyCheckin ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  dailyCheckinDone
-                    ? "Open today’s daily check-in"
-                    : "Log today’s daily check-in"
-                }
-                onPress={() => setView({ name: "dailyCheckin" })}
-                style={({ pressed }) => [
-                  s.fuelRow,
-                  dailyCheckinDone ? s.fuelRowDone : null,
-                  pressed ? s.pressed : null,
-                ]}
-              >
-                <View style={[s.fuelIcon, dailyCheckinDone ? s.fuelIconDone : null]}>
-                  <Ionicons
-                    name={dailyCheckinDone ? "checkmark" : "pulse-outline"}
-                    size={24}
-                    color={dailyCheckinDone ? "#fff" : theme.colors.primary}
-                  />
-                </View>
-                <View style={s.fuelCopy}>
-                  <Text
-                    style={[s.fuelTitle, dailyCheckinDone ? s.fuelTitleDone : null]}
-                  >
-                    Daily check-in
-                  </Text>
-                  <Text
-                    style={[s.fuelSubtitle, dailyCheckinDone ? s.fuelSubtitleDone : null]}
-                  >
-                    {dailyCheckinDone
-                      ? "Logged today. Tap to view or edit"
-                      : "One per day. View or edit anytime"}
-                  </Text>
-                </View>
-                <Ionicons
-                  name="chevron-forward"
-                  size={20}
-                  color={dailyCheckinDone ? "rgba(255,255,255,0.85)" : theme.colors.textMuted}
-                />
-              </Pressable>
-            ) : null}
-
             {hasDuoDirect && canDirectMessage ? (
-              <View style={s.linkList}>
-                {directCoaches.map((coach, index) => {
-                  const personName =
-                    coach.name?.trim() || coach.handle?.trim() || "Coach";
-                  return (
-                    <HubLinkRow
-                      key={coach.id}
-                      themeMode={themeMode}
-                      icon="mail-outline"
-                      title={`Message ${personName}`}
-                      muted={isChannelMutedInMap(mutedChats, coach.id, "direct")}
-                      onPress={() =>
-                        openDirectChat({
-                          coachId: coach.id,
-                          coachName: personName,
-                        })
-                      }
-                      isLast={index === directCoaches.length - 1 && isCoachTab}
-                    />
-                  );
-                })}
+              <View style={s.section}>
+                <Text style={s.sectionLabel}>Messages</Text>
+                <View style={s.linkList}>
+                  {directCoaches.map((coach, index) => {
+                    const personName =
+                      coach.name?.trim() || coach.handle?.trim() || "Coach";
+                    return (
+                      <HubLinkRow
+                        key={coach.id}
+                        themeMode={themeMode}
+                        icon="mail-outline"
+                        title={`Message ${personName}`}
+                        muted={isChannelMutedInMap(mutedChats, coach.id, "direct")}
+                        onPress={() =>
+                          openDirectChat({
+                            coachId: coach.id,
+                            coachName: personName,
+                          })
+                        }
+                        isLast={index === directCoaches.length - 1}
+                      />
+                    );
+                  })}
+                </View>
               </View>
             ) : null}
 
             {isCoachTab ? (
-              <View style={s.chatTileRow}>
-                {(
-                  [
+              <View style={s.section}>
+                <Text style={s.sectionLabel}>Community</Text>
+                <View style={s.chatTileRow}>
+                  {(
+                    [
+                      ...(hasDuoDirect || !canDirectMessage
+                        ? []
+                        : [
+                            {
+                              key: "direct" as const,
+                              icon: "mail-outline" as const,
+                              title: "DM",
+                            },
+                          ]),
+                      {
+                        key: "general" as const,
+                        icon: "chatbubbles-outline" as const,
+                        title: "General",
+                      },
+                      {
+                        key: "announcement" as const,
+                        icon: "megaphone-outline" as const,
+                        title: "News",
+                      },
+                      {
+                        key: "ask" as const,
+                        icon: "help-circle-outline" as const,
+                        title: "Ask",
+                      },
+                    ] as const
+                  ).map((row) => {
+                    const muted = isChannelMutedInMap(mutedChats, coachId, row.key);
+                    return (
+                      <Pressable
+                        key={row.key}
+                        accessibilityRole="button"
+                        accessibilityLabel={row.title}
+                        onPress={() => openChat(row.key)}
+                        style={({ pressed }) => [
+                          s.chatTile,
+                          muted ? s.chatTileMuted : null,
+                          pressed ? s.pressed : null,
+                        ]}
+                      >
+                        <Ionicons
+                          name={row.icon}
+                          size={20}
+                          color={theme.colors.textSecondary}
+                        />
+                        <Text style={s.chatTileLabel}>{row.title}</Text>
+                      </Pressable>
+                    );
+                  })}
+                  {isLowTierTab ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Calls"
+                      onPress={livePrimary.onPress}
+                      style={({ pressed }) => [
+                        s.chatTile,
+                        isLiveNow ? s.chatTileLive : null,
+                        pressed ? s.pressed : null,
+                      ]}
+                    >
+                      <Ionicons
+                        name="videocam-outline"
+                        size={20}
+                        color={
+                          isLiveNow ? theme.colors.primary : theme.colors.textSecondary
+                        }
+                      />
+                      <Text style={s.chatTileLabel}>Calls</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            ) : (
+              <View style={s.section}>
+                <Text style={s.sectionLabel}>Community</Text>
+                <View style={s.linkList}>
+                  {[
                     ...(hasDuoDirect || !canDirectMessage
                       ? []
                       : [
                           {
-                            key: "direct" as const,
+                            key: "direct",
                             icon: "mail-outline" as const,
-                            title: "DM",
+                            title: "Coach DM",
+                            kind: "direct" as const,
+                            onPress: () => openDirectChat(),
+                            comingSoon: false,
                           },
                         ]),
                     {
-                      key: "general" as const,
+                      key: "general",
                       icon: "chatbubbles-outline" as const,
                       title: "General",
+                      kind: "general" as const,
+                      onPress: () => openChat("general"),
+                      comingSoon: false,
                     },
                     {
-                      key: "announcement" as const,
+                      key: "announcements",
                       icon: "megaphone-outline" as const,
-                      title: "News",
+                      title: "Announcements",
+                      kind: "announcement" as const,
+                      onPress: () => openChat("announcement"),
+                      comingSoon: false,
                     },
                     {
-                      key: "ask" as const,
+                      key: "ask",
                       icon: "help-circle-outline" as const,
                       title: "Ask",
+                      kind: "ask" as const,
+                      onPress: () => openChat("ask"),
+                      comingSoon: false,
                     },
-                  ] as const
-                ).map((row) => {
-                  const muted = isChannelMutedInMap(mutedChats, coachId, row.key);
-                  return (
-                    <Pressable
+                  ].map((row, index, rows) => (
+                    <HubLinkRow
                       key={row.key}
-                      accessibilityRole="button"
-                      accessibilityLabel={row.title}
-                      onPress={() => openChat(row.key)}
-                      style={({ pressed }) => [
-                        s.chatTile,
-                        muted ? s.chatTileMuted : null,
-                        pressed ? s.pressed : null,
-                      ]}
-                    >
-                      <Ionicons name={row.icon} size={26} color={theme.colors.textSecondary} />
-                      <Text style={s.chatTileLabel}>{row.title}</Text>
-                    </Pressable>
-                  );
-                })}
-                {isLowTierTab ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Calls"
-                    onPress={livePrimary.onPress}
-                    style={({ pressed }) => [
-                      s.chatTile,
-                      isLiveNow ? s.chatTileLive : null,
-                      pressed ? s.pressed : null,
-                    ]}
-                  >
-                    <Ionicons
-                      name="videocam-outline"
-                      size={26}
-                      color={isLiveNow ? theme.colors.primary : theme.colors.textSecondary}
+                      themeMode={themeMode}
+                      icon={row.icon}
+                      title={row.title}
+                      muted={
+                        !row.comingSoon &&
+                        isChannelMutedInMap(mutedChats, coachId, row.kind)
+                      }
+                      onPress={row.onPress}
+                      isLast={index === rows.length - 1}
+                      comingSoon={row.comingSoon}
                     />
-                    <Text style={s.chatTileLabel}>Calls</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : (
-              <View style={s.linkList}>
-                {[
-                  ...(hasDuoDirect || !canDirectMessage
-                    ? []
-                    : [
-                        {
-                          key: "direct",
-                          icon: "mail-outline" as const,
-                          title: "Coach DM",
-                          kind: "direct" as const,
-                          onPress: () => openDirectChat(),
-                          comingSoon: false,
-                        },
-                      ]),
-                  {
-                    key: "general",
-                    icon: "chatbubbles-outline" as const,
-                    title: "General",
-                    kind: "general" as const,
-                    onPress: () => openChat("general"),
-                    comingSoon: false,
-                  },
-                  {
-                    key: "announcements",
-                    icon: "megaphone-outline" as const,
-                    title: "Announcements",
-                    kind: "announcement" as const,
-                    onPress: () => openChat("announcement"),
-                    comingSoon: false,
-                  },
-                  {
-                    key: "ask",
-                    icon: "help-circle-outline" as const,
-                    title: "Ask",
-                    kind: "ask" as const,
-                    onPress: () => openChat("ask"),
-                    comingSoon: false,
-                  },
-                ].map((row, index, rows) => (
-                  <HubLinkRow
-                    key={row.key}
-                    themeMode={themeMode}
-                    icon={row.icon}
-                    title={row.title}
-                    muted={!row.comingSoon && isChannelMutedInMap(mutedChats, coachId, row.kind)}
-                    onPress={row.onPress}
-                    isLast={index === rows.length - 1}
-                    comingSoon={row.comingSoon}
-                  />
-                ))}
+                  ))}
+                </View>
               </View>
             )}
           </>
@@ -1009,6 +1048,16 @@ export function CoachHub({
           coachHandle={active.coach.handle ?? null}
           coachId={active.coach.id ?? null}
           coachPhotoUrl={active.coach.avatarUrl ?? null}
+          communityName={communities[0]?.name ?? null}
+          duoAvatarUrls={
+            directCoaches.length >= 2
+              ? directCoaches
+                  .map((coach) => coach.avatarUrl?.trim())
+                  .filter((url): url is string => Boolean(url))
+                  .slice(0, 2)
+              : null
+          }
+          directCoachCount={directCoaches.length}
           program={program}
           currentWeek={currentWeek}
           planDelivery={planDelivery}
@@ -1139,7 +1188,7 @@ function HubLinkRow({
       ]}
     >
       <View style={[s.linkIcon, comingSoon ? s.linkIconDisabled : null]}>
-        <Ionicons name={icon} size={22} color={theme.colors.textMuted} />
+        <Ionicons name={icon} size={18} color={theme.colors.textMuted} />
       </View>
       <Text
         style={[s.linkTitle, comingSoon ? s.linkTitleDisabled : null]}
@@ -1156,12 +1205,12 @@ function HubLinkRow({
           {muted ? (
             <Ionicons
               name="notifications-off-outline"
-              size={18}
+              size={15}
               color={theme.colors.textMuted}
               accessibilityLabel="Notifications muted"
             />
           ) : null}
-          <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
+          <Ionicons name="chevron-forward" size={15} color={theme.colors.textMuted} />
         </>
       )}
     </Pressable>
@@ -1176,45 +1225,58 @@ function createStyles(mode: ThemeMode) {
     content: {
       paddingHorizontal: COACHING_PAGE.padH,
       paddingTop: COACHING_PAGE.padTop,
-      gap: 14,
+      gap: 22,
     },
-    coachChips: { gap: COACHING_PAGE.gap, paddingVertical: 0 },
+    section: {
+      gap: 10,
+    },
+    sectionLabel: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+      color: c.textMuted,
+      paddingHorizontal: 2,
+    },
+    sectionBody: {
+      gap: 10,
+    },
+    coachChips: { gap: 8, paddingVertical: 0 },
     chip: {
-      paddingVertical: 8,
-      paddingHorizontal: 16,
+      paddingVertical: 6,
+      paddingHorizontal: 12,
       borderRadius: 999,
       backgroundColor: c.surface,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
     },
     chipActive: { backgroundColor: c.primary, borderColor: c.primary },
-    chipText: { fontFamily: F.semiBold, fontSize: 13, color: c.textSecondary, maxWidth: 160 },
+    chipText: { fontFamily: F.semiBold, fontSize: 12, color: c.textSecondary, maxWidth: 160 },
     chipTextActive: { color: mode === "dark" ? "#1a1208" : "#fff" },
     gridRow: {
       flexDirection: "row",
-      gap: COACHING_PAGE.gap,
+      gap: 10,
       alignItems: "stretch",
     },
     fuelRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 14,
-      paddingVertical: 20,
-      paddingHorizontal: 16,
-      borderRadius: COACHING_PAGE.cardRadius + 2,
+      gap: 10,
+      paddingVertical: 12,
+      paddingHorizontal: 12,
+      borderRadius: COACHING_PAGE.cardRadius,
       backgroundColor: c.surface,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
-      ...theme.shadows.card,
     },
     fuelRowDone: {
       backgroundColor: c.primary,
       borderColor: c.primary,
     },
     fuelIcon: {
-      width: 48,
-      height: 48,
-      borderRadius: COACHING_PAGE.iconRadius + 2,
+      width: 34,
+      height: 34,
+      borderRadius: COACHING_PAGE.iconRadius,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: mode === "dark" ? "rgba(255,140,60,0.14)" : "rgba(255,111,34,0.12)",
@@ -1222,10 +1284,10 @@ function createStyles(mode: ThemeMode) {
     fuelIconDone: {
       backgroundColor: "rgba(255,255,255,0.22)",
     },
-    fuelCopy: { flex: 1, gap: 3 },
+    fuelCopy: { flex: 1, gap: 1 },
     fuelTitle: {
       fontFamily: F.bold,
-      fontSize: 18,
+      fontSize: 15,
       color: c.textPrimary,
     },
     fuelTitleDone: {
@@ -1233,7 +1295,7 @@ function createStyles(mode: ThemeMode) {
     },
     fuelSubtitle: {
       fontFamily: F.regular,
-      fontSize: 14,
+      fontSize: 12,
       color: c.textMuted,
     },
     fuelSubtitleDone: {
@@ -1242,25 +1304,24 @@ function createStyles(mode: ThemeMode) {
     linkList: {
       borderRadius: COACHING_PAGE.cardRadius,
       backgroundColor: c.surface,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       overflow: "hidden",
-      ...theme.shadows.card,
     },
     chatTileRow: {
       flexDirection: "row",
-      gap: COACHING_PAGE.gap,
+      gap: 8,
     },
     chatTile: {
       flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      gap: 10,
-      paddingVertical: 22,
-      paddingHorizontal: 8,
-      borderRadius: COACHING_PAGE.cardRadius + 2,
+      gap: 6,
+      paddingVertical: 14,
+      paddingHorizontal: 6,
+      borderRadius: COACHING_PAGE.cardRadius,
       backgroundColor: c.surface,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
     },
     chatTileMuted: {
@@ -1271,25 +1332,25 @@ function createStyles(mode: ThemeMode) {
       backgroundColor: "rgba(255,111,34,0.08)",
     },
     chatTileLabel: {
-      fontFamily: F.bold,
-      fontSize: 14,
+      fontFamily: F.semiBold,
+      fontSize: 12,
       color: c.textPrimary,
     },
     linkRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      paddingVertical: 18,
-      paddingHorizontal: 16,
+      gap: 10,
+      paddingVertical: 12,
+      paddingHorizontal: 12,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: c.borderSoft,
     },
     linkRowPressed: { opacity: 0.88 },
     linkRowLast: { borderBottomWidth: 0 },
     linkIcon: {
-      width: 42,
-      height: 42,
-      borderRadius: COACHING_PAGE.iconRadius + 2,
+      width: 32,
+      height: 32,
+      borderRadius: COACHING_PAGE.iconRadius,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
@@ -1297,7 +1358,7 @@ function createStyles(mode: ThemeMode) {
     linkTitle: {
       flex: 1,
       fontFamily: F.semiBold,
-      fontSize: 17,
+      fontSize: 14,
       color: c.textPrimary,
     },
     linkTitleDisabled: {
@@ -1307,16 +1368,16 @@ function createStyles(mode: ThemeMode) {
       opacity: 0.6,
     },
     comingSoonPill: {
-      paddingVertical: 4,
-      paddingHorizontal: 10,
+      paddingVertical: 3,
+      paddingHorizontal: 8,
       borderRadius: 999,
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
     },
     comingSoonText: {
       fontFamily: F.bold,
-      fontSize: 11,
+      fontSize: 10,
       color: c.textMuted,
     },
     membershipLink: {
@@ -1324,18 +1385,18 @@ function createStyles(mode: ThemeMode) {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 8,
+      gap: 6,
       marginTop: 0,
-      paddingVertical: 11,
+      paddingVertical: 9,
       paddingHorizontal: COACHING_PAGE.cardPad,
       borderRadius: COACHING_PAGE.btnRadius,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
     },
     membershipText: {
       fontFamily: F.semiBold,
-      fontSize: 14,
+      fontSize: 13,
       color: c.textPrimary,
     },
     membershipLinkLocked: {

@@ -181,16 +181,61 @@ export function CoachVoiceSetupCard() {
 
   const addFiles = useCallback(
     (fileList: FileList | null) => {
-      if (!fileList?.length) return;
+      if (!fileList?.length) {
+        setError("No files were selected. Pick an MP3, M4A, WAV, or MP4 clip.");
+        return;
+      }
       setError(null);
+      setNotice(null);
       const max = status?.max_samples ?? 5;
+      const picked = Array.from(fileList);
       setSamples((prev) => {
         const next = [...prev];
-        for (const file of Array.from(fileList)) {
-          if (next.length >= max) break;
-          next.push({ file, label: file.name, seconds: null });
+        const room = Math.max(0, max - next.length);
+        const accepted: Sample[] = [];
+        let skippedUnsupported = 0;
+        let skippedOversize = 0;
+        for (const file of picked) {
+          if (accepted.length >= room) break;
+          const name = (file.name || "").toLowerCase();
+          const type = (file.type || "").toLowerCase();
+          const looksAudio =
+            type.startsWith("audio/") ||
+            type === "video/mp4" ||
+            type === "video/quicktime" ||
+            type === "application/octet-stream" ||
+            type === "" ||
+            /\.(mp3|m4a|mp4|wav|webm|ogg|mov)$/i.test(name);
+          if (!looksAudio) {
+            skippedUnsupported += 1;
+            continue;
+          }
+          if (file.size > 10 * 1024 * 1024) {
+            skippedOversize += 1;
+            continue;
+          }
+          accepted.push({
+            file,
+            label: file.name || `Clip ${next.length + accepted.length + 1}`,
+            seconds: null,
+          });
         }
-        return next;
+        const added = accepted.length;
+        if (added === 0 && skippedUnsupported > 0) {
+          setError("Those files weren't audio. Use MP3, M4A, WAV, or MP4.");
+        } else if (added === 0 && skippedOversize > 0) {
+          setError("Those clips were over 10 MB. Keep each under 10 MB.");
+        } else if (skippedUnsupported > 0 || skippedOversize > 0) {
+          setError("Some clips were skipped (wrong type or over 10 MB).");
+          setNotice(added === 1 ? "1 clip added." : `${added} clips added.`);
+        } else if (added > 0) {
+          setNotice(
+            added === 1
+              ? "Clip added. Create your voice when you're ready."
+              : `${added} clips added. Create your voice when you're ready.`,
+          );
+        }
+        return added > 0 ? [...next, ...accepted] : next;
       });
       if (fileInputRef.current) fileInputRef.current.value = "";
     },
@@ -400,24 +445,26 @@ export function CoachVoiceSetupCard() {
             {recording ? `Stop (${formatSeconds(elapsed)})` : "Record"}
           </button>
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="audio/*,video/mp4,.m4a,.mp3,.wav"
-            multiple
-            className="hidden"
-            onChange={(event) => addFiles(event.target.files)}
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={busy !== null || recording || atSampleLimit}
-            className="inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-[13px] font-semibold transition hover:bg-white/5 disabled:opacity-50"
+          <label
+            className={`relative inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-[13px] font-semibold transition ${
+              busy !== null || recording || atSampleLimit
+                ? "cursor-not-allowed opacity-50"
+                : "cursor-pointer hover:bg-white/5"
+            }`}
             style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.text }}
           >
             <Upload size={15} />
-            Upload
-          </button>
+            Upload clip
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="audio/*,audio/mpeg,audio/mp4,audio/m4a,audio/wav,audio/webm,video/mp4,video/quicktime,.mp3,.m4a,.mp4,.wav,.webm,.ogg,.mov"
+              multiple
+              disabled={busy !== null || recording || atSampleLimit}
+              className="absolute inset-0 cursor-pointer opacity-0"
+              onChange={(event) => addFiles(event.target.files)}
+            />
+          </label>
 
           <span className="ml-auto text-[12px]" style={{ color: DASHBOARD.textMuted }}>
             {samples.length}/{maxSamples}

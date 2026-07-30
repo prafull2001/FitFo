@@ -5,12 +5,12 @@ import { TwoOnOnePresale } from "@/components/coaching/TwoOnOnePresale";
 import { SITE_URL } from "@/lib/siteUrls";
 
 const OG_PATH = "/og/coaching-jacob-and-nuno.png";
-const TITLE = "2:1 Coaching with Jacob & Nuno";
+const TITLE = "JN Coaching | Private 2-on-1 Coaching";
 const DESCRIPTION =
-  "Two coaches rebuild your body around your results. Custom training and nutrition. Start with a free trial, then from $29.99/mo. Cancel anytime.";
+  "Build the body you actually want. Private 2-on-1 coaching with Jacob and Nuno. Apply for coaching — start with a free trial. Cancel anytime.";
 
 export const metadata: Metadata = {
-  title: "Coaching with Jacob & Nuno",
+  title: "JN Coaching | Private 2-on-1 Coaching",
   description: DESCRIPTION,
   robots: { index: false, follow: false },
   openGraph: {
@@ -25,7 +25,7 @@ export const metadata: Metadata = {
         url: OG_PATH,
         width: 1200,
         height: 630,
-        alt: "Jacob and Nuno, 2:1 Coaching on FitFo",
+        alt: "JN Coaching — Private 2-on-1 Coaching",
       },
     ],
   },

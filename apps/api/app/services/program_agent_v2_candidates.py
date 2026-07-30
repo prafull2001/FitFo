@@ -221,6 +221,13 @@ def _equipment_available(
 
 
 def _flatten_pain_triggers(context: ProgramAgentV2Context) -> frozenset[str]:
+    """Return only movement-specific triggers that are safe to hard-exclude.
+
+    ``other`` is a questionnaire catch-all, not a shared movement identity.
+    Matching it against catalog entries tagged ``other`` would otherwise make
+    every such exercise look like a confirmed pain trigger. The client's pain
+    region still keeps those candidates behind coach review.
+    """
     out: set[str] = set()
     for values in (context.client.limitations.pain_triggers or {}).values():
         for item in values or []:
@@ -230,7 +237,7 @@ def _flatten_pain_triggers(context: ProgramAgentV2Context) -> frozenset[str]:
             while "__" in token:
                 token = token.replace("__", "_")
             token = token.strip("_")
-            if token:
+            if token and token != "other":
                 out.add(token)
     return frozenset(out)
 

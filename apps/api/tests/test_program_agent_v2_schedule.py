@@ -8,11 +8,12 @@ from app.services.program_agent_v2_context import build_program_agent_v2_context
 from app.services.program_agent_v2_contracts import WeekdaySlug
 from app.services.program_agent_v2_schedule import (
     eligible_slots_for_workout,
+    max_slots_for_minutes,
     omitted_by_time_slots_for_workout,
     schedule_initial_week,
 )
-from app.services.program_agent_v2_splits import get_split_skeleton
-from app.services.program_agent_v2_taxonomy import SplitId
+from app.services.program_agent_v2_splits import RoleSlotSpec, get_split_skeleton
+from app.services.program_agent_v2_taxonomy import ProgramRoleId, SplitId
 
 
 def _snapshot(**overrides) -> dict:
@@ -230,17 +231,75 @@ class ProgramAgentV2ScheduleTests(unittest.TestCase):
         b = schedule_initial_week(ctx, split)
         self.assertEqual(a.model_dump(), b.model_dump())
 
-    def test_eligible_slots_ignore_session_minutes(self):
+    def test_required_slots_survive_every_session_length(self):
+        """Time pressure never removes required work.
+
+        Every slot in the static skeletons is required, so a short session sees
+        the same workout it always did. The cap only trims the optional slots
+        appended by the volume-ledger augmentation pass.
+        """
         workout = get_split_skeleton(SplitId.FULL_BODY_1).workouts[0]
-        for minutes in (45, 60, 75, None):
+        for minutes in (15, 45, 60, 75, 120, None):
             eligible = eligible_slots_for_workout(workout, available_minutes=minutes)
             self.assertEqual(len(eligible), len(workout.slots))
 
-    def test_no_slots_are_omitted_by_time(self):
+    def test_no_required_slots_are_omitted_by_time(self):
         workout = get_split_skeleton(SplitId.FULL_BODY_1).workouts[0]
         for minutes in (15, 45, None):
             omitted = omitted_by_time_slots_for_workout(workout, available_minutes=minutes)
             self.assertEqual(omitted, ())
+
+    def test_max_slots_for_minutes_scales_with_session_length(self):
+        self.assertEqual(max_slots_for_minutes(None), 7)
+        self.assertEqual(max_slots_for_minutes(30), 5)
+        self.assertEqual(max_slots_for_minutes(45), 6)
+        self.assertEqual(max_slots_for_minutes(60), 7)
+        self.assertEqual(max_slots_for_minutes(80), 8)
+        self.assertEqual(max_slots_for_minutes(120), 10)
+
+    def test_optional_slots_are_trimmed_by_short_sessions(self):
+        base = get_split_skeleton(SplitId.FULL_BODY_1).workouts[0]
+        extra = tuple(
+            RoleSlotSpec(
+                slot_id=f"extra_{i}",
+                order=len(base.slots) + i,
+                default_role_id=ProgramRoleId.CALF_ISOLATION,
+                allowed_role_ids=(ProgramRoleId.CALF_ISOLATION,),
+                required=False,
+                min_session_minutes=75 + (i - 1) * 15,
+                purpose="Volume floor: calves.",
+            )
+            for i in (1, 2, 3)
+        )
+        workout = base.model_copy(update={"slots": (*base.slots, *extra)})
+        self.assertEqual(len(workout.slots), 10)
+
+        # Short session keeps all seven required slots, drops all three extras.
+        eligible = eligible_slots_for_workout(workout, available_minutes=45)
+        omitted = omitted_by_time_slots_for_workout(workout, available_minutes=45)
+        self.assertEqual(len(eligible), 7)
+        self.assertTrue(all(s.required for s in eligible))
+        self.assertEqual([s.slot_id for s in omitted], ["extra_1", "extra_2", "extra_3"])
+
+        # A long session keeps everything.
+        self.assertEqual(
+            len(eligible_slots_for_workout(workout, available_minutes=120)), 10
+        )
+        self.assertEqual(
+            omitted_by_time_slots_for_workout(workout, available_minutes=120), ()
+        )
+
+        # Eligible + omitted always reconstructs the workout exactly.
+        for minutes in (15, 45, 60, 80, 120, None):
+            self.assertEqual(
+                (
+                    *eligible_slots_for_workout(workout, available_minutes=minutes),
+                    *omitted_by_time_slots_for_workout(
+                        workout, available_minutes=minutes
+                    ),
+                ),
+                tuple(workout.slots),
+            )
 
     def test_eligible_slots_75_all_optional(self):
         workout = get_split_skeleton(SplitId.FULL_BODY_1).workouts[0]

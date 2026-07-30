@@ -5,8 +5,11 @@ import {
   AlertTriangle,
   Ban,
   Brain,
+  Bug,
   ChevronDown,
+  Database,
   Dumbbell,
+  ExternalLink,
   HeartPulse,
   Loader2,
   MessageCircle,
@@ -25,9 +28,14 @@ import {
   CoachingApiError,
   buildCreatorBrain,
   getCreatorBrain,
+  getCreatorBrainData,
+  runCreatorBrainDataPass,
   saveCreatorBrainSection,
+  toggleCreatorBrainDataCron,
   type CreatorBrain,
+  type CreatorBrainDataStatus,
   type CreatorBrainSection,
+  type CreatorBrainSectionPreview,
   type CreatorBrainState,
 } from "@/lib/coachingApi";
 import { CoachVoiceSetupCard } from "./CoachVoiceSetupCard";
@@ -324,6 +332,32 @@ function CreatorBrainMotionStyles() {
       .creator-brain-cta:not(:disabled):hover::after {
         animation: creator-brain-sheen 0.85s ease;
       }
+      @keyframes creator-brain-debug-pulse {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.25); }
+        50% { box-shadow: 0 0 0 6px rgba(251, 191, 36, 0); }
+      }
+      .creator-brain-debug-btn {
+        position: relative;
+        overflow: hidden;
+        transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+      }
+      .creator-brain-debug-btn::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,0.22) 50%, transparent 65%);
+        transform: translateX(-120%);
+        pointer-events: none;
+      }
+      .creator-brain-debug-btn-busy {
+        animation: creator-brain-debug-pulse 1.4s ease-in-out infinite;
+      }
+      .creator-brain-debug-btn-busy::after {
+        animation: creator-brain-sheen 1.1s ease-in-out infinite;
+      }
+      .creator-brain-debug-panel {
+        animation: creator-brain-fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
       .creator-brain-input:focus-within {
         border-color: rgba(255,90,20,0.45);
         box-shadow: 0 0 0 3px rgba(255,90,20,0.08);
@@ -334,7 +368,10 @@ function CreatorBrainMotionStyles() {
         .creator-brain-orb-ring,
         .creator-brain-orb-busy,
         .creator-brain-dot,
-        .creator-brain-cta:not(:disabled):hover::after {
+        .creator-brain-cta:not(:disabled):hover::after,
+        .creator-brain-debug-btn-busy,
+        .creator-brain-debug-btn-busy::after,
+        .creator-brain-debug-panel {
           animation: none !important;
         }
       }
@@ -371,6 +408,7 @@ function SetupPhase({
   brain,
   error,
   onBuild,
+  onDebugOne,
   onWriteManually,
 }: {
   handle: string;
@@ -381,6 +419,7 @@ function SetupPhase({
   brain: CreatorBrain | null;
   error: string | null;
   onBuild: () => void;
+  onDebugOne: () => void;
   onWriteManually: () => void;
 }) {
   const failed = brain?.status === "failed";
@@ -530,6 +569,18 @@ function SetupPhase({
                 Write your training philosophy
               </button>
             </p>
+            <p className="mt-2 text-[13px] text-text-muted">
+              Debugging the pipeline?{" "}
+              <button
+                type="button"
+                disabled={!canSubmit}
+                onClick={onDebugOne}
+                className="inline-flex items-center gap-1 font-semibold text-amber-300 underline-offset-2 transition hover:underline disabled:opacity-40"
+              >
+                <Bug size={13} />
+                Scrape 1 video
+              </button>
+            </p>
           </AgentMessage>
         ) : null}
       </div>
@@ -545,6 +596,309 @@ function formatCaptionSample(raw: string): string {
     .trim();
 }
 
+const DEBUG_EVENT_LABELS: Record<string, string> = {
+  build_started: "Build started",
+  scrape_started: "Scraping TikTok profile",
+  scrape_done: "Scrape finished",
+  scrape_empty: "No videos found",
+  no_new_videos: "No unread videos",
+  transcribe_started: "Transcribing audio",
+  transcribe_done: "Transcription finished",
+  distill_started: "Distilling rules",
+  distill_section_started: "Distilling section",
+  distill_section_done: "Section distilled",
+  distill_done: "Distill finished",
+  build_done: "Build complete",
+};
+
+function sectionPreviewLabel(preview: CreatorBrainSectionPreview): string {
+  const key = preview.section_key;
+  if (key && key in SECTION_META) {
+    return SECTION_META[key as SectionKey].title;
+  }
+  return preview.section_title || key || "Section";
+}
+
+function DebugRulesPanel({
+  previews,
+  batchAdded,
+  batchRejected,
+  sectionsTouched,
+  running,
+}: {
+  previews: CreatorBrainSectionPreview[];
+  batchAdded?: number;
+  batchRejected?: number;
+  sectionsTouched?: string[];
+  running?: boolean;
+}) {
+  if (!previews.length) return null;
+
+  const withNewRules = [...previews]
+    .filter((section) => (section.added_points?.length ?? 0) > 0)
+    .sort((a, b) => {
+      const ai = SECTION_ORDER.indexOf(a.section_key as SectionKey);
+      const bi = SECTION_ORDER.indexOf(b.section_key as SectionKey);
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    });
+
+  return (
+    <div className="space-y-3 border-t border-border-soft/70 pt-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
+            New rules from this video
+          </p>
+          <p className="mt-1 text-[12px] leading-relaxed text-text-muted">
+            Only rules this pass actually added.
+            {running ? " Distill still running…" : ""}
+          </p>
+        </div>
+        {typeof batchAdded === "number" ? (
+          <span
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+              batchAdded > 0
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                : "border-border-soft/70 bg-black/20 text-text-muted"
+            }`}
+          >
+            {batchAdded} new rule{batchAdded === 1 ? "" : "s"}
+            {sectionsTouched?.length
+              ? ` · ${sectionsTouched.length} section${
+                  sectionsTouched.length === 1 ? "" : "s"
+                }`
+              : ""}
+          </span>
+        ) : null}
+      </div>
+
+      {withNewRules.length > 0 ? (
+        <div className="space-y-2">
+          {withNewRules.map((section) => {
+            const key = section.section_key || sectionPreviewLabel(section);
+            const added = section.added_points ?? [];
+            const meta =
+              section.section_key && section.section_key in SECTION_META
+                ? SECTION_META[section.section_key as SectionKey]
+                : null;
+            const Icon = meta?.icon ?? Brain;
+            return (
+              <div
+                key={key}
+                className="rounded-xl border border-border-soft/70 bg-black/25 px-3.5 py-3"
+              >
+                <div className="flex items-start gap-2.5">
+                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-300">
+                    <Icon size={14} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="text-[13px] font-semibold text-text-primary">
+                        {sectionPreviewLabel(section)}
+                      </p>
+                      <p className="text-[11px] text-text-muted">+{added.length}</p>
+                    </div>
+                    <ul className="mt-2 space-y-1.5">
+                      {added.map((point) => (
+                        <li key={point} className="text-[13px] text-text-primary">
+                          + {point}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-[13px] leading-relaxed text-text-muted">
+          {running
+            ? "Waiting for sections that add new rules…"
+            : "No new rules from this video."}
+          {!running && typeof batchRejected === "number" && batchRejected > 0
+            ? ` ${batchRejected} duplicate${batchRejected === 1 ? "" : "s"} rejected.`
+            : ""}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function DebugProcessPanel({ brain }: { brain: CreatorBrain | null }) {
+  const stats = brain?.source_stats;
+  const log = stats?.debug_log ?? [];
+  const video = stats?.debug_video;
+  const preview = stats?.last_section_preview;
+  const stage = stats?.stage;
+  const running = stage === "scraping" || stage === "transcribing" || stage === "distilling";
+
+  if (!stats?.debug_mode) return null;
+
+  return (
+    <div className="creator-brain-debug-panel w-full space-y-4 rounded-2xl border border-amber-500/25 bg-amber-500/5 px-5 py-5 sm:px-6 lg:px-8">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-amber-300">
+            <Bug size={13} />
+            Scrape 1 debug
+          </p>
+          <p className="mt-1 text-[15px] font-semibold text-text-primary">
+            {running ? stageLabel(brain) : stage === "done" ? "Pass finished" : "Debug pass"}
+          </p>
+          <p className="mt-1 text-[13px] text-text-secondary">
+            Full pipeline for a single video so you can inspect scrape, transcript, and distill.
+          </p>
+        </div>
+        <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
+          batch = {stats.batch_size ?? 1}
+        </span>
+      </div>
+
+      <ol className="space-y-2 border-t border-border-soft/70 pt-3">
+        {buildSteps(brain).map((step) => (
+          <li key={step.key} className="flex items-start gap-3 py-1">
+            <span
+              className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                step.active
+                  ? "animate-pulse bg-amber-400"
+                  : step.done
+                    ? "bg-amber-400/80"
+                    : "bg-border-soft"
+              }`}
+            />
+            <div className="min-w-0">
+              <p
+                className={`text-[13px] font-semibold ${
+                  step.active || step.done ? "text-text-primary" : "text-text-muted"
+                }`}
+              >
+                {step.label}
+              </p>
+              <p className="text-[12px] text-text-muted">{step.detail}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      {video ? (
+        <div className="space-y-3 border-t border-border-soft/70 pt-3">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
+            Video under test
+          </p>
+          <div className="rounded-xl border border-border-soft/70 bg-black/25 px-3.5 py-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-text-muted">
+              {video.id ? <span>id {video.id}</span> : null}
+              {typeof video.play_count === "number" ? (
+                <span>{video.play_count.toLocaleString()} plays</span>
+              ) : null}
+              {video.caption_chars ? <span>{video.caption_chars} caption chars</span> : null}
+              {video.transcript_chars ? (
+                <span>{video.transcript_chars} transcript chars</span>
+              ) : null}
+              {video.url ? (
+                <a
+                  href={video.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                >
+                  Open on TikTok
+                  <ExternalLink size={12} />
+                </a>
+              ) : null}
+            </div>
+            {video.caption ? (
+              <div className="mt-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                  Caption
+                </p>
+                <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-text-secondary">
+                  {video.caption}
+                </p>
+              </div>
+            ) : null}
+            {video.transcript ? (
+              <div className="mt-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                  Transcript
+                </p>
+                <pre className="mt-1 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-black/30 px-3 py-2.5 font-sans text-[12.5px] leading-relaxed text-text-secondary">
+                  {video.transcript}
+                </pre>
+              </div>
+            ) : running && stage === "transcribing" ? (
+              <p className="mt-3 flex items-center gap-2 text-[12px] text-text-muted">
+                <Loader2 className="animate-spin" size={13} />
+                Waiting for transcript…
+              </p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Rules across every brain section (tone, programming, never-recommends…). */}
+      {stats.last_batch_section_previews?.length || preview ? (
+        <DebugRulesPanel
+          previews={
+            stats.last_batch_section_previews?.length
+              ? stats.last_batch_section_previews
+              : preview
+                ? [preview]
+                : []
+          }
+          batchAdded={stats.last_batch_added_rules}
+          batchRejected={stats.last_batch_rejected_duplicates}
+          sectionsTouched={stats.last_batch_sections_touched}
+          running={running && stage === "distilling"}
+        />
+      ) : null}
+
+      {log.length ? (
+        <div className="border-t border-border-soft/70 pt-3">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
+            Event log
+          </p>
+          <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+            {[...log].reverse().map((entry, index) => {
+              const label =
+                DEBUG_EVENT_LABELS[entry.event || ""] || entry.event || "event";
+              const at = entry.at
+                ? new Date(entry.at).toLocaleTimeString(undefined, {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    second: "2-digit",
+                  })
+                : "";
+              const detail = entry.detail
+                ? Object.entries(entry.detail)
+                    .map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`)
+                    .join(" · ")
+                : "";
+              return (
+                <li
+                  key={`${entry.at}-${entry.event}-${index}`}
+                  className="rounded-lg border border-border-soft/50 bg-black/20 px-3 py-2"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-[12.5px] font-semibold text-text-primary">{label}</p>
+                    {at ? <p className="shrink-0 text-[11px] text-text-muted">{at}</p> : null}
+                  </div>
+                  {detail ? (
+                    <p className="mt-0.5 break-all text-[11px] leading-snug text-text-muted">
+                      {detail}
+                    </p>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
   const steps = buildSteps(brain);
   const snippets = brain?.source_stats?.recent_snippets ?? [];
@@ -552,6 +906,11 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
   const scraped = (brain?.source_stats?.scraped_samples ?? [])
     .map(formatCaptionSample)
     .filter(Boolean);
+  const debugMode = Boolean(brain?.source_stats?.debug_mode);
+
+  if (debugMode) {
+    return <DebugProcessPanel brain={brain} />;
+  }
 
   return (
     <div className="space-y-4 rounded-2xl border border-primary/20 bg-primary/4 px-5 py-5 sm:px-6 sm:py-6">
@@ -973,14 +1332,19 @@ function ActivePhase({
   brain,
   stillBuilding = false,
   learningMore = false,
+  debugging = false,
   onLearnMore,
+  onDebugOne,
   onSaveSection,
 }: {
   entries: { key: SectionKey; section: CreatorBrainSection }[];
   brain: CreatorBrain;
   stillBuilding?: boolean;
   learningMore?: boolean;
+  /** Scrape-1 pass in flight — animate that button, not Learn more. */
+  debugging?: boolean;
   onLearnMore?: () => void;
+  onDebugOne?: () => void;
   onSaveSection: (
     key: SectionKey,
     input: { summary: string; points: string[] },
@@ -1015,12 +1379,19 @@ function ActivePhase({
   const totalIngested =
     brain.ingestion?.total_ingested ?? brain.source_stats?.total_ingested ?? 0;
   const lastSynced = brain.last_synced_at || brain.generated_at;
-  const canLearnMore = Boolean(brain.can_learn_more ?? true) && !stillBuilding && !learningMore;
+  const busy = stillBuilding || learningMore || debugging;
+  const canLearnMore = Boolean(brain.can_learn_more ?? true) && !busy;
+  const showDebugPanel =
+    Boolean(brain.source_stats?.debug_mode) &&
+    (stillBuilding || debugging || Boolean(brain.source_stats?.debug_log?.length));
+  const scrapeBusy = debugging || (stillBuilding && Boolean(brain.source_stats?.debug_mode));
+  const learnBusy = (stillBuilding || learningMore) && !scrapeBusy;
 
   return (
-    <div className="space-y-4">
+    <div className="w-full space-y-4">
       {stillBuilding ? <SyncProgressCard brain={brain} /> : null}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-4 sm:px-5">
+      {!stillBuilding && showDebugPanel ? <DebugProcessPanel brain={brain} /> : null}
+      <div className="flex w-full flex-col gap-4 rounded-2xl border border-border-soft bg-surface px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="min-w-0 flex-1 space-y-1.5">
           <p className="text-[11px] font-bold uppercase tracking-wide text-primary">I&apos;m live</p>
           {brain.source_handle ? (
@@ -1045,21 +1416,47 @@ function ActivePhase({
             I only learn when you ask. Each pass digests up to {batchSize} more videos.
           </p>
         </div>
-        {onLearnMore ? (
-          <button
-            type="button"
-            onClick={onLearnMore}
-            disabled={!canLearnMore}
-            className="creator-brain-cta inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13px] font-semibold text-black transition duration-200 hover:-translate-y-px hover:shadow-[0_12px_28px_-12px_rgba(255,90,20,0.75)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-none"
-          >
-            {stillBuilding || learningMore ? (
-              <Loader2 className="animate-spin" size={15} />
-            ) : (
-              <Sparkles size={15} />
-            )}
-            {stillBuilding || learningMore ? "Learning…" : `Learn ${batchSize} more`}
-          </button>
-        ) : null}
+        <div
+          className={`flex w-full flex-col items-stretch gap-2 ${
+            scrapeBusy ? "sm:max-w-none" : "sm:max-w-xs sm:shrink-0"
+          }`}
+        >
+          {onLearnMore ? (
+            <button
+              type="button"
+              onClick={onLearnMore}
+              disabled={!canLearnMore}
+              className="creator-brain-cta inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13px] font-semibold text-black transition duration-200 hover:-translate-y-px hover:shadow-[0_12px_28px_-12px_rgba(255,90,20,0.75)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-none"
+            >
+              {learnBusy ? (
+                <Loader2 className="animate-spin" size={15} />
+              ) : (
+                <Sparkles size={15} />
+              )}
+              {learnBusy ? "Learning…" : `Learn ${batchSize} more`}
+            </button>
+          ) : null}
+          {onDebugOne ? (
+            <button
+              type="button"
+              onClick={onDebugOne}
+              disabled={!canLearnMore && !scrapeBusy}
+              aria-busy={scrapeBusy}
+              className={`creator-brain-debug-btn inline-flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[13px] font-semibold transition disabled:cursor-not-allowed ${
+                scrapeBusy
+                  ? "creator-brain-debug-btn-busy border-amber-400/60 bg-amber-500/20 text-amber-100"
+                  : "border-amber-500/35 bg-amber-500/10 text-amber-200 hover:border-amber-500/55 hover:bg-amber-500/15 disabled:opacity-40"
+              }`}
+            >
+              {scrapeBusy ? (
+                <Loader2 className="animate-spin" size={15} />
+              ) : (
+                <Bug size={15} />
+              )}
+              {scrapeBusy ? "Scraping 1…" : "Scrape 1 video"}
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
@@ -1134,18 +1531,313 @@ function ActivePhase({
   );
 }
 
+function DataPhase({
+  onDebugOne,
+  canDebug,
+  debugging,
+}: {
+  onDebugOne?: () => void;
+  canDebug?: boolean;
+  debugging?: boolean;
+}) {
+  const [data, setData] = useState<CreatorBrainDataStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const next = await getCreatorBrainData();
+      setData(next);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof CoachingApiError ? e.message : "Couldn't load data status.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!data?.running && !data?.enabled) return;
+    const id = window.setInterval(() => void refresh(), 4000);
+    return () => window.clearInterval(id);
+  }, [data?.enabled, data?.running, refresh]);
+
+  const toggleCron = async (enabled: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await toggleCreatorBrainDataCron(enabled);
+      setData(next);
+    } catch (e) {
+      setError(e instanceof CoachingApiError ? e.message : "Couldn't update cron.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runPass = async (dryRun: boolean) => {
+    setBusy(true);
+    if (dryRun) setPreviewing(true);
+    setError(null);
+    try {
+      const res = await runCreatorBrainDataPass({
+        limit: dryRun ? 5 : undefined,
+        dryRun,
+      });
+      if (dryRun && res.result) setPreview(res.result);
+      else setPreview(null);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof CoachingApiError ? e.message : "Couldn't run data pass.");
+    } finally {
+      setBusy(false);
+      setPreviewing(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 py-10 text-[14px] text-text-muted">
+        <Loader2 className="animate-spin" size={16} />
+        Loading scrape data…
+      </div>
+    );
+  }
+
+  const daily = data?.daily;
+  const cursor = data?.cursor;
+  const cap = daily?.daily_cap ?? 100;
+  const scrapedToday = daily?.scraped_today ?? 0;
+  const remaining = daily?.remaining_today ?? cap;
+  const pct = Math.min(100, Math.round((scrapedToday / Math.max(cap, 1)) * 100));
+
+  return (
+    <div className="w-full space-y-5">
+      <div className="rounded-2xl border border-border-soft bg-surface px-5 py-5 sm:px-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-primary">
+              <Database size={13} />
+              Data
+            </p>
+            <h2 className="mt-1 text-[18px] font-bold text-text-primary">
+              TikTok scrape pipeline
+            </h2>
+            <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-text-secondary">
+              Same pattern as VC outreach: debug 1 video end-to-end, then cron continues from the
+              last scraped URL up to {cap}/day. History is tracked by URL under{" "}
+              <code className="text-text-muted">apps/api/data/</code>.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void toggleCron(!data?.enabled)}
+            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[12px] font-semibold transition disabled:opacity-50 ${
+              data?.enabled
+                ? "border border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
+                : "border border-border-soft bg-surface-muted text-text-secondary"
+            }`}
+          >
+            {busy ? <Loader2 className="animate-spin" size={14} /> : null}
+            {data?.enabled ? "Cron on" : "Cron off"}
+          </button>
+        </div>
+
+        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-border-soft bg-surface-muted/40 px-3.5 py-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+              Today
+            </p>
+            <p className="mt-1 text-[20px] font-bold text-text-primary">
+              {scrapedToday}
+              <span className="text-[13px] font-semibold text-text-muted"> / {cap}</span>
+            </p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border-soft">
+              <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+            </div>
+            <p className="mt-1.5 text-[11px] text-text-muted">{remaining} remaining today</p>
+          </div>
+          <div className="rounded-xl border border-border-soft bg-surface-muted/40 px-3.5 py-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+              Cursor
+            </p>
+            <p className="mt-1 text-[13px] font-semibold text-text-primary">
+              start {cursor?.start_index ?? 0} → end {cursor?.end_index ?? 0}
+            </p>
+            <p className="mt-1 text-[12px] text-text-muted">
+              next index {cursor?.next_index ?? 0}
+            </p>
+            {cursor?.last_url ? (
+              <a
+                href={cursor.last_url}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-2 inline-flex items-center gap-1 truncate text-[11px] font-semibold text-primary hover:underline"
+              >
+                Last URL
+                <ExternalLink size={11} />
+              </a>
+            ) : (
+              <p className="mt-2 text-[11px] text-text-muted">No videos scraped yet</p>
+            )}
+          </div>
+          <div className="rounded-xl border border-border-soft bg-surface-muted/40 px-3.5 py-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+              Status
+            </p>
+            <p className="mt-1 text-[13px] font-semibold text-text-primary">
+              {data?.running ? "Running…" : data?.note || "Idle"}
+            </p>
+            <p className="mt-1 text-[12px] text-text-muted">
+              {data?.url_history_count ?? 0} URLs in history
+              {data?.handle ? ` · @${data.handle}` : ""}
+            </p>
+            <p className="mt-1 text-[12px] text-text-muted">
+              lifetime scraped {data?.scraped_total ?? 0}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busy || !canDebug}
+            onClick={onDebugOne}
+            aria-busy={debugging}
+            className={`creator-brain-debug-btn inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold transition disabled:opacity-40 sm:flex-none ${
+              debugging
+                ? "creator-brain-debug-btn-busy border-amber-400/60 bg-amber-500/20 text-amber-100"
+                : "border-amber-500/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15"
+            }`}
+          >
+            {debugging ? <Loader2 className="animate-spin" size={14} /> : <Bug size={14} />}
+            {debugging ? "Scraping 1…" : "Debug scrape 1"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            aria-busy={previewing}
+            onClick={() => void runPass(true)}
+            className={`inline-flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold transition disabled:opacity-40 ${
+              previewing
+                ? "border-primary/40 bg-primary/10 text-primary"
+                : "border-border-soft text-text-secondary hover:text-text-primary"
+            }`}
+          >
+            {previewing ? <Loader2 className="animate-spin" size={14} /> : null}
+            {previewing ? "Loading preview…" : "Preview next 5"}
+          </button>
+          <button
+            type="button"
+            disabled={busy || remaining <= 0}
+            onClick={() => void runPass(false)}
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-3.5 py-2 text-[12px] font-semibold text-black transition hover:bg-primary-bright disabled:opacity-40"
+          >
+            {busy ? <Loader2 className="animate-spin" size={14} /> : <Sparkles size={14} />}
+            Run pass now
+          </button>
+        </div>
+        {error ? <p className="mt-3 text-[13px] text-red-300">{error}</p> : null}
+      </div>
+
+      {preview ? (
+        <div className="rounded-2xl border border-border-soft bg-surface px-5 py-4">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
+            Dry-run preview
+          </p>
+          <p className="mt-1 text-[13px] text-text-secondary">
+            start {String(preview.start_index)} → end {String(preview.end_index)} · next{" "}
+            {String(preview.next_index)} · planned {String(preview.planned)}
+          </p>
+          <ul className="mt-3 space-y-2">
+            {((preview.sample as Array<Record<string, unknown>>) || []).map((row) => (
+              <li
+                key={String(row.url)}
+                className="rounded-xl border border-border-soft/70 bg-black/20 px-3 py-2 text-[12px] text-text-secondary"
+              >
+                <span className="font-semibold text-text-primary">#{String(row.index)}</span>{" "}
+                {String(row.caption || row.url)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="rounded-2xl border border-border-soft bg-surface px-5 py-4">
+        <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
+          Scraped URL history
+        </p>
+        {data?.recent_urls?.length ? (
+          <ul className="mt-3 max-h-80 space-y-2 overflow-y-auto">
+            {data.recent_urls.map((row) => (
+              <li
+                key={row.url}
+                className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-border-soft/60 bg-surface-muted/30 px-3 py-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <a
+                    href={row.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 truncate text-[13px] font-semibold text-primary hover:underline"
+                  >
+                    {row.video_id || row.url}
+                    <ExternalLink size={12} />
+                  </a>
+                  <p className="mt-0.5 text-[11px] text-text-muted">
+                    {row.source || "cron"}
+                    {row.status ? ` · ${row.status}` : ""}
+                    {row.transcript_chars ? ` · ${row.transcript_chars} transcript chars` : ""}
+                    {row.scraped_at
+                      ? ` · ${new Date(row.scraped_at).toLocaleString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}`
+                      : ""}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 text-[13px] text-text-muted">
+            No URLs yet. Run Debug scrape 1, then turn the cron on.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type CreatorBrainTab = "brain" | "voice" | "data";
+
 export function CreatorBrainPanel() {
   const [state, setState] = useState<CreatorBrainState | null>(null);
   const [loading, setLoading] = useState(true);
   const [handle, setHandle] = useState("");
   const [handleTouched, setHandleTouched] = useState(false);
   const [starting, setStarting] = useState(false);
+  /** True from Scrape-1 click until that debug pass finishes. */
+  const [debugPass, setDebugPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<CreatorBrainTab>("brain");
   const pollTimer = useRef<number | null>(null);
 
   const brain = state?.brain ?? null;
   const syncing = brainIsSyncing(brain);
   const running = brain?.status === "running";
+  const debugging =
+    debugPass || (syncing && Boolean(brain?.source_stats?.debug_mode));
 
   const load = useCallback(async () => {
     try {
@@ -1179,15 +1871,26 @@ export function CreatorBrainPanel() {
     };
   }, [load, syncing]);
 
-  const startBuild = async () => {
+  useEffect(() => {
+    if (!syncing && !starting) {
+      setDebugPass(false);
+    }
+  }, [starting, syncing]);
+
+  const startBuild = async (options?: { batchSize?: number; debug?: boolean }) => {
     if (starting || running) return;
     setStarting(true);
+    setDebugPass(Boolean(options?.debug));
     setError(null);
     try {
-      const next = await buildCreatorBrain(handle || brain?.source_handle || undefined);
+      const next = await buildCreatorBrain(
+        handle || brain?.source_handle || undefined,
+        options,
+      );
       setState((prev) => ({ ...(prev ?? { enabled: true }), ...next }));
     } catch (e) {
       setError(e instanceof CoachingApiError ? e.message : "Couldn't start the build.");
+      setDebugPass(false);
     } finally {
       setStarting(false);
     }
@@ -1248,76 +1951,129 @@ export function CreatorBrainPanel() {
     );
   }
 
+  const brainTitle =
+    flowPhase === "active"
+      ? "Your coaching brain"
+      : flowPhase === "building"
+        ? "Learning how you coach"
+        : "Meet your coaching agent";
+  const pageTitle =
+    tab === "voice" ? "Voice messages" : tab === "data" ? "Scrape data" : brainTitle;
+
   return (
-    <div
-      className={`space-y-8 px-1 py-2 sm:px-2 sm:py-3 ${
-        flowPhase === "setup" || flowPhase === "building"
-          ? "mx-auto w-full max-w-2xl"
-          : ""
-      }`}
-    >
+    <div className="w-full space-y-6 px-1 py-2 sm:px-2 sm:py-3">
       <CreatorBrainMotionStyles />
-      <header className="space-y-2.5">
+      <header className="space-y-3">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
           Creator Brain
         </p>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <h1
-            className="text-[22px] font-bold tracking-[-0.03em] text-text-primary sm:text-[26px]"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            {flowPhase === "active"
-              ? "Your coaching brain"
-              : flowPhase === "building"
-                ? "Learning how you coach"
-                : "Meet your coaching agent"}
-          </h1>
+        <h1
+          className="text-[22px] font-bold tracking-[-0.03em] text-text-primary sm:text-[26px]"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          {pageTitle}
+        </h1>
+        <div
+          className="flex items-center gap-1 border-b"
+          style={{ borderColor: "rgba(255,255,255,0.08)" }}
+          role="tablist"
+          aria-label="Creator Brain sections"
+        >
+          {(
+            [
+              { key: "brain" as const, label: "Brain", icon: Brain },
+              { key: "data" as const, label: "Data", icon: Database },
+              { key: "voice" as const, label: "Voice", icon: Mic },
+            ] as const
+          ).map(({ key, label, icon: Icon }) => {
+            const active = tab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(key)}
+                className="relative flex items-center gap-1.5 px-3.5 pb-2.5 pt-1 text-[13.5px] font-semibold transition"
+                style={{ color: active ? "#f5f5f4" : "#71717a" }}
+              >
+                <Icon size={15} />
+                {label}
+                {active ? (
+                  <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary" />
+                ) : null}
+              </button>
+            );
+          })}
         </div>
       </header>
 
-      {flowPhase === "setup" ? (
-        <SetupPhase
-          brain={brain}
-          error={error}
-          handle={handle}
-          onBuild={() => void startBuild()}
-          onWriteManually={() => setManualRequested(true)}
-          running={running}
-          setHandle={setHandle}
-          setHandleTouched={setHandleTouched}
-          starting={starting}
-        />
-      ) : null}
+      {tab === "brain" ? (
+        <div
+          className={
+            flowPhase === "setup" || flowPhase === "building"
+              ? "mx-auto w-full max-w-2xl space-y-8"
+              : "w-full space-y-8"
+          }
+        >
+          {flowPhase === "setup" ? (
+            <SetupPhase
+              brain={brain}
+              error={error}
+              handle={handle}
+              onBuild={() => void startBuild()}
+              onDebugOne={() => void startBuild({ debug: true, batchSize: 1 })}
+              onWriteManually={() => setManualRequested(true)}
+              running={running}
+              setHandle={setHandle}
+              setHandleTouched={setHandleTouched}
+              starting={starting}
+            />
+          ) : null}
 
-      {syncing && !showPartialBrain ? <BuildingPhase brain={brain} /> : null}
+          {syncing && !showPartialBrain ? <BuildingPhase brain={brain} /> : null}
 
-      {showBrainContent ? (
-        <ActivePhase
-          brain={brain ?? { status: "idle" }}
-          entries={entries}
-          learningMore={starting}
-          onLearnMore={() => void startBuild()}
-          onSaveSection={saveSection}
-          stillBuilding={syncing}
-        />
-      ) : null}
-
-      <section className="mx-auto w-full max-w-2xl space-y-4 rounded-2xl border border-border-soft bg-surface px-5 py-5 sm:px-6">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-            <Mic size={18} />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <h2 className="text-[16px] font-bold tracking-tight text-text-primary">
-              Voice messages
-            </h2>
-            <p className="text-[13px] leading-snug text-text-muted">
-              Clone your voice so typed chat replies can send as audio in your tone.
-            </p>
-          </div>
+          {showBrainContent ? (
+            <ActivePhase
+              brain={brain ?? { status: "idle" }}
+              entries={entries}
+              learningMore={starting && !debugPass}
+              debugging={debugging}
+              onLearnMore={() => void startBuild()}
+              onDebugOne={() => void startBuild({ debug: true, batchSize: 1 })}
+              onSaveSection={saveSection}
+              stillBuilding={syncing}
+            />
+          ) : null}
         </div>
-        <CoachVoiceSetupCard />
-      </section>
+      ) : null}
+
+      {tab === "data" ? (
+        <DataPhase
+          canDebug={Boolean(handle.trim() || brain?.source_handle) && !running && !starting}
+          debugging={debugging}
+          onDebugOne={() => void startBuild({ debug: true, batchSize: 1 })}
+        />
+      ) : null}
+
+      {tab === "voice" ? (
+        <section className="w-full space-y-5 rounded-2xl border border-border-soft bg-surface px-5 py-6 sm:px-8 sm:py-7">
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+              <Mic size={18} />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <h2 className="text-[16px] font-bold tracking-tight text-text-primary">
+                Clone your voice
+              </h2>
+              <p className="max-w-2xl text-[13px] leading-snug text-text-muted">
+                Record a short sample so typed chat replies can send as audio in your tone.
+              </p>
+            </div>
+          </div>
+          <CoachVoiceSetupCard />
+        </section>
+      ) : null}
     </div>
   );
 }

@@ -240,6 +240,73 @@ export function findCoachingPlanDayByName(
   return null;
 }
 
+/** Program week index (1-based) for a completion timestamp from `start_date`. */
+export function programWeekForCompletedAt(
+  program: CoachingProgram | null | undefined,
+  completedAt: string | Date | null | undefined,
+): number | null {
+  if (!program) return null;
+  const weekCount = program.weeks?.length ?? 0;
+  if (weekCount <= 0) return null;
+  const startRaw = program.start_date?.trim();
+  if (!startRaw) return 1;
+  const startMs = Date.parse(`${startRaw.slice(0, 10)}T00:00:00.000Z`);
+  const completedMs =
+    completedAt instanceof Date
+      ? completedAt.getTime()
+      : Date.parse(String(completedAt ?? ""));
+  if (!Number.isFinite(startMs) || !Number.isFinite(completedMs)) return 1;
+  const elapsedDays = Math.floor((completedMs - startMs) / 86_400_000);
+  return Math.max(1, Math.min(weekCount, Math.floor(elapsedDays / 7) + 1));
+}
+
+/**
+ * Match a finished workout title to the plan day in the week that contained
+ * `completedAt` (not necessarily the current calendar week). Falls back to
+ * `fallbackWeek` when start_date / timestamp math is unavailable.
+ */
+export function findCoachingPlanDayByCompletedWorkout(
+  program: CoachingProgram | null | undefined,
+  title: string | null | undefined,
+  completedAt: string | Date | null | undefined,
+  fallbackWeek?: number | null,
+): { week: number; day: number; name: string; program_id: string } | null {
+  const week =
+    programWeekForCompletedAt(program, completedAt) ?? fallbackWeek ?? 1;
+  return findCoachingPlanDayByName(program, week, title);
+}
+
+type CoachingSessionLike = {
+  day?: number | null;
+  completed_at?: string | null;
+  notes?: string | null;
+};
+
+/**
+ * True when an existing coaching session already covers this plan day.
+ * Same-named sessions from other weeks must not block the target week.
+ */
+export function coachingSessionAlreadyCoversPlanDay(
+  sessions: CoachingSessionLike[] | null | undefined,
+  matched: { week: number; day: number; name: string },
+): boolean {
+  const key = sessionKeyForCoachingWorkout(matched.week, matched.day);
+  return (sessions ?? []).some((s) => {
+    if (!s.completed_at) return false;
+    const meta = parseCoachingSessionNotes(s.notes);
+    const sessionWeek = meta.week ?? matched.week;
+    const sessionDay = meta.day ?? s.day;
+    if (
+      sessionDay != null &&
+      sessionKeyForCoachingWorkout(sessionWeek, sessionDay) === key
+    ) {
+      return true;
+    }
+    if (sessionWeek !== matched.week) return false;
+    return coachingWorkoutNamesMatch(matched.name, meta.name);
+  });
+}
+
 export function isProgramWeekLocked(week?: { status?: string; workouts?: unknown[] } | null): boolean {
   if (!week) return true;
   if (week.status === "locked") return true;

@@ -260,6 +260,7 @@ def build_context_snapshot(
                 "exercise_name": row.get("exercise_name"),
                 "weight_lbs": row.get("weight_lbs"),
                 "reps": row.get("reps"),
+                "set_position": row.get("set_position") or row.get("set_number"),
                 "performed_at": row.get("performed_at") or row.get("created_at"),
             }
             for row in lifts[:40]

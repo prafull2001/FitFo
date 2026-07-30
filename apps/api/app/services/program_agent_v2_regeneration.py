@@ -52,6 +52,9 @@ from app.services.program_agent_v2_settings import (
 )
 from app.services.program_agent_v2_split_selection import select_initial_split
 from app.services.program_agent_v2_splits import get_split_skeleton
+from app.services.program_agent_v2_skeleton_builder import (
+    augmented_skeleton_for_context,
+)
 
 MembershipChecker = Callable[[str, str], bool]
 
@@ -360,7 +363,9 @@ def regenerate_client_program_v2(
 
     context = build_program_agent_v2_context(dict(snapshot))
     split_selection = select_initial_split(context)
-    split = get_split_skeleton(split_selection.split_id)
+    split, _augmentation_reasons = augmented_skeleton_for_context(
+        context, get_split_skeleton(split_selection.split_id)
+    )
     schedule = schedule_initial_week(context, split)
 
     memory_context = None

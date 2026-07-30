@@ -324,6 +324,38 @@ class TwoOnOnePresaleCheckoutRequest(BaseModel):
     audience_quiz: Optional[Dict[str, str]] = None
 
 
+class TwoOnOneApplyProgressRequest(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=200)
+    phone: str = Field(..., min_length=7, max_length=32)
+    email: Optional[str] = Field(default=None, max_length=320)
+    source: Optional[str] = Field(default=None, max_length=80)
+    stage: str = Field(..., min_length=2, max_length=40)
+    tier: Optional[str] = Field(default=None, max_length=40)
+    audience_quiz: Optional[Dict[str, str]] = None
+
+
+@router.post("/2on1-presale/apply-progress")
+def save_2on1_apply_progress(body: TwoOnOneApplyProgressRequest) -> JSONResponse:
+    """Soft-capture JN apply steps (basics / why / struggle / plan) before pay."""
+    try:
+        result = coaching_public.upsert_2on1_apply_progress(
+            name=body.name,
+            phone=body.phone,
+            email=body.email,
+            source=body.source,
+            stage=body.stage,
+            audience_quiz=body.audience_quiz,
+            tier=body.tier,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        return JSONResponse({"error": "apply_progress_failed"}, status_code=500)
+    return JSONResponse(result, status_code=200)
+
+
 @router.get("/presale/stats/{handle}")
 def get_presale_stats(handle: str) -> JSONResponse:
     """Public signup counter for a coach presale page (e.g. 56 / 100)."""

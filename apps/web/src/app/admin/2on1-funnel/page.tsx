@@ -10,8 +10,8 @@ export default function TwoOnOneFunnelPage() {
   return (
     <main className={ADMIN_PAGE_MAIN_CLASS}>
       <AdminPageHeader
-        title="JN Funnel"
-        description="Live conversion funnel for the Jacob & Nuno 2:1 landing page — turning traffic into paid users."
+        title="Funnels"
+        description="Conversion funnels for JN Coaching and every creator landing — including where unpaid applicants drop off."
       />
       <div className="mt-8">
         <TwoOnOneFunnelSummary

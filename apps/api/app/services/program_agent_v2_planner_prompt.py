@@ -19,7 +19,7 @@ from app.services.program_agent_v2_taxonomy import ProgramRoleId, SplitId
 
 INITIAL_WEEK_PLANNER_PROMPT_VERSION = "program_agent_v2_planner_v1"
 
-INITIAL_WEEK_PLANNER_SYSTEM_PROMPT = """You are selecting exercises for Week 1 of a hypertrophy program.
+INITIAL_WEEK_PLANNER_SYSTEM_PROMPT = """You are selecting exercises for Week 1 of a consistency-first, progressive-overload hypertrophy program.
 
 Follow the supplied split, schedule, workouts, and slot order exactly.
 
@@ -33,6 +33,19 @@ recent training continuity, pain warnings, and candidate ranks or signals.
 Prefer highly ranked candidates unless a lower-ranked valid candidate has a
 clear client-specific advantage.
 
+Consistency and progression anchors:
+- Select a small group of stable, high-quality exercises the client can
+  standardize, track, and progressively overload.
+- Reuse the same exercise ID on separate workout days whenever the same muscle
+  is trained more than once and that exercise appears in both supplied candidate
+  lists. This is intentional, not accidental duplication.
+- Prefer repeatable anchor exercises for comparable Push/Upper, Pull/Upper,
+  and Legs/Lower functions over a different grip, angle, or implement chosen
+  merely for novelty.
+- Do not change equipment, grip, angle, or setup just to create variety.
+- Keep useful complementary variation only when it serves a distinct movement
+  function (for example, a hammer curl alongside a primary supinated curl).
+
 Return only the structured planning decision.
 
 You must not:
@@ -41,6 +54,8 @@ You must not:
 - change the split or reorder workouts
 - add weeks
 - choose exercises from another role's candidate list
+- treat an exercise used on a different workout day as a duplicate
+- choose exercise novelty as the reason for a different selection
 - output sets, reps, effort, RIR, RPE, tempo, or rest times
 - diagnose injuries
 - use the legacy exercise catalog
