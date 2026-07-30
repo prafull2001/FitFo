@@ -54,9 +54,9 @@ const TRANSFORMATIONS = [
 const FREE_TRIAL_DAYS = 3;
 const CHECKOUT_CONTACT_KEY = "fitfo:2on1:checkout-contact";
 
-/** Application quiz screens before plan pricing (pricing is step 5 of 5). */
+/** Application quiz screens before personal-coaching billing. */
 const APPLY_STEPS = 4;
-const FLOW_STEPS = 5;
+const FLOW_STEPS = 4;
 const STRUGGLE_OPTIONS = ["Consistency", "Workout Programming", "Diet"] as const;
 const COMMITMENT_OPTIONS = ["Yes", "No"] as const;
 
@@ -891,10 +891,6 @@ function PresaleModal({
 }) {
   const [tier, setTier] = useState<TierId>(initialTier);
   const tierCfg = tierById(tier);
-  // The plan step is a single decision — coaching vs community. Picking coaching
-  // opens a second view for the billing cadence (the 3-month discount only
-  // appears there, never up front), so the first screen stays a clean choice.
-  const [planView, setPlanView] = useState<"choose" | "coaching">("choose");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState("US");
@@ -904,10 +900,9 @@ function PresaleModal({
   const [struggle, setStruggle] = useState("");
   const [commitment, setCommitment] = useState("");
   // 0 = basics, 1 = struggle, 2 = why, 3 = financial commitment
-  // → then plan pricing → Stripe checkout
+  // → then personal-coaching billing → Stripe checkout
   const [applyStep, setApplyStep] = useState(0);
   const [step, setStep] = useState<"plan" | "apply" | "checkout">("apply");
-  // Prefer a tier if the buyer entered from a pricing card; still show plan at end.
   const preferredTier = initialTier;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1024,11 +1019,13 @@ function PresaleModal({
   }
 
   function finishApplication() {
+    // Skip the "level of support" chooser — always continue into personal coaching billing.
     setError(null);
-    setPlanView(
-      preferredTier === "coaching" || preferredTier === "bundle" ? "coaching" : "choose",
-    );
-    if (preferredTier) setTier(preferredTier);
+    const nextTier =
+      preferredTier === "coaching" || preferredTier === "bundle"
+        ? preferredTier
+        : DEFAULT_TIER;
+    setTier(nextTier);
     setStep("plan");
   }
 
@@ -1206,11 +1203,11 @@ function PresaleModal({
             ✕
           </button>
 
-          {step === "plan" && planView === "choose" ? (
+          {step === "plan" ? (
             <div className="text-left">
               <button
                 type="button"
-                className="m-back !mb-2"
+                className="m-back"
                 onClick={() => {
                   setStep("apply");
                   setApplyStep(APPLY_STEPS - 1);
@@ -1218,91 +1215,9 @@ function PresaleModal({
               >
                 Back
               </button>
-              <div className="m-head">
-                <span className="label">The application</span>
-                <span className="m-progress">{FLOW_STEPS} of {FLOW_STEPS}</span>
-              </div>
-              <h2 className="m-q !mb-0 pr-8">What level of support do you want?</h2>
-
-              <div className="mt-8 border border-white/20 p-5 text-left">
-                <span className="label text-white/45">Recommended</span>
-                <div className="mt-3 text-[16px] font-semibold text-white">
-                  Personal Coaching from Jacob &amp; Nuno
-                </div>
-                <ul className="mt-4 space-y-2.5">
-                  {[
-                    "Custom training and nutrition",
-                    "Weekly adjustments to your program",
-                    "Direct coaching from both coaches",
-                  ].map((perk) => (
-                    <li key={perk} className="flex items-start gap-2.5 text-[14px] text-white/70">
-                      <span className="mt-0.5 text-white/55">—</span>
-                      {perk}
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-5 text-[15px] text-white">
-                  $124.99/month
-                  <span className="text-white/50"> · {FREE_TRIAL_DAYS} days free</span>
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setPlanView("coaching")}
-                  className="btn mt-5 w-full"
-                >
-                  Start coaching free
-                </button>
-              </div>
-
-              <div className="mt-8 border-t border-white/12 pt-7">
-                <span className="label text-white/40">Just want the community?</span>
-                <div className="mt-4 text-[15px] font-semibold text-white">
-                  Community + structured plan
-                </div>
-                <ul className="mt-3 space-y-2">
-                  {[
-                    "Weekly targets set for you",
-                    "Member community with both coaches",
-                    "Coach posts and tips",
-                  ].map((perk) => (
-                    <li key={perk} className="flex items-start gap-2.5 text-[13.5px] text-white/50">
-                      <span className="mt-0.5 text-white/30">—</span>
-                      {perk}
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-4 text-[13.5px] text-white/50">
-                  $29.99/month · {FREE_TRIAL_DAYS} days free
-                </p>
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => selectPlan("starter")}
-                  className="mt-4 flex h-11 w-full items-center justify-center border border-white/20 bg-transparent text-[12px] font-semibold uppercase tracking-[0.08em] text-white/80 transition hover:border-white/45 hover:text-white disabled:opacity-60"
-                >
-                  {loading ? "Preparing…" : "Join the community"}
-                </button>
-              </div>
-              {error ? <p className="consent !mt-5 !text-[#E07B6A]">{error}</p> : null}
-            </div>
-          ) : step === "plan" ? (
-            <div className="text-left">
-              <button
-                type="button"
-                className="m-back"
-                onClick={() => {
-                  if (planView === "coaching") setPlanView("choose");
-                  else {
-                    setStep("apply");
-                    setApplyStep(APPLY_STEPS - 1);
-                  }
-                }}
-              >
-                Back
-              </button>
               <div className="m-head !mb-5 !mt-2">
                 <span className="label">The application</span>
-                <span className="m-progress">{FLOW_STEPS} of {FLOW_STEPS}</span>
+                <span className="m-progress">Billing</span>
               </div>
               <h2 className="m-q !mb-0 pr-8">Personal Coaching from Jacob &amp; Nuno</h2>
               <p className="mt-2 text-sm leading-relaxed text-white/50">
