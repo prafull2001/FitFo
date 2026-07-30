@@ -814,10 +814,6 @@ export function SettingsScreen({
               });
               return refreshCoachingSubs();
             })
-            .catch(() => {
-              setCoachingCancelNotice(
-                "Couldn't cancel, try again or email support@fitfo.app",
-              );
             .catch((err: unknown) => {
               if (err instanceof ApiError) {
                 setCoachingCancelError(err.message);
