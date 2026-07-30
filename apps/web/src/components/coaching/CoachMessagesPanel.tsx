@@ -89,16 +89,15 @@ import {
 } from "./dashboard/inboxStatus";
 import { DASHBOARD } from "./dashboard/dashboardTheme";
 import {
+  ChatMessageAttachments,
   ChatReplyComposeBar,
   CoachingChatMessageRow,
   chatMessageGroupStart,
 } from "./CoachingChatMessage";
 import { hideWhopChatEmptyState, whopChatHasMessages } from "@/lib/whopChatDom";
 import {
+  chatMessageListPreview,
   formatMessageDayDivider,
-  isChatAudioAttachment,
-  isChatImageAttachment,
-  isChatVideoAttachment,
   messageDayKey,
 } from "@/lib/coachingChatFormat";
 import { useCoachingChatReminders } from "@/lib/coachingChatReminders";
@@ -1057,51 +1056,6 @@ function roomRules(roomType: CoachChatRoom["room_type"]): string {
   return "Group chat";
 }
 
-function ChatMessageAttachments({
-  attachments,
-  messageType,
-}: {
-  attachments: CoachRoomChatMessage["attachments"];
-  messageType?: string;
-}) {
-  return attachments.map((a) => {
-    if (isChatAudioAttachment(a, messageType)) {
-      return (
-        <audio
-          key={a.id}
-          src={a.url}
-          controls
-          preload="metadata"
-          className="mt-1.5 w-full max-w-[280px]"
-        />
-      );
-    }
-    if (isChatVideoAttachment(a, messageType)) {
-      return (
-        <video
-          key={a.id}
-          src={a.url}
-          controls
-          playsInline
-          className="mt-1.5 max-h-80 max-w-sm rounded-xl"
-        />
-      );
-    }
-    if (isChatImageAttachment(a, messageType)) {
-      return (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          key={a.id}
-          src={a.url}
-          alt={a.filename || "Photo"}
-          className="mt-1.5 max-h-80 max-w-sm rounded-xl object-cover"
-        />
-      );
-    }
-    return null;
-  });
-}
-
 function ChatDateDivider({ label }: { label: string }) {
   return (
     <div className="flex justify-center py-1">
@@ -1496,7 +1450,7 @@ function DirectClientChat({
           awaiting: Boolean(latest && !latest.author.is_coach),
           preview:
             latest && !latest.author.is_coach
-              ? latest.content?.trim().slice(0, 240) || null
+              ? chatMessageListPreview(latest)
               : null,
           at: latest?.created_at ?? null,
         });
@@ -1784,6 +1738,14 @@ function DirectClientChat({
                       onEditSave={() => void saveEditMessage()}
                       onEditCancel={cancelEditMessage}
                       editBusy={editBusy && editingMessageId === m.id}
+                      attachments={
+                        m.attachments.length > 0 ? (
+                          <ChatMessageAttachments
+                            attachments={m.attachments}
+                            messageType={m.message_type}
+                          />
+                        ) : null
+                      }
                     />
                   </div>
                 </div>

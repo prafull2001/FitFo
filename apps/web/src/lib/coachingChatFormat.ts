@@ -81,3 +81,30 @@ export function isChatAudioAttachment(
     /\.(mp3|m4a|wav|ogg|webm)(\?|$)/i.test(attachment.url)
   );
 }
+
+/** Inbox / request preview when the latest client message may be photo-only. */
+export function chatMessageListPreview(
+  message: {
+    content?: string | null;
+    message_type?: string | null;
+    attachments?: Array<{ url: string; content_type?: string }> | null;
+  } | null | undefined,
+  maxLen = 240,
+): string | null {
+  if (!message) return null;
+  const text = message.content?.trim() ?? "";
+  if (text) return text.slice(0, maxLen);
+  const attachments = message.attachments ?? [];
+  if (attachments.length === 0) return null;
+  const first = attachments[0];
+  if (isChatVideoAttachment(first, message.message_type ?? undefined)) {
+    return "Sent a video";
+  }
+  if (isChatAudioAttachment(first, message.message_type ?? undefined)) {
+    return "Sent a voice note";
+  }
+  if (isChatImageAttachment(first, message.message_type ?? undefined)) {
+    return "Sent a photo";
+  }
+  return "Sent an attachment";
+}
