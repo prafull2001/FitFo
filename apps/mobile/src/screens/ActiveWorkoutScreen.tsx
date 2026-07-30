@@ -1057,6 +1057,69 @@ export function ActiveWorkoutScreen({
     ],
   );
 
+  /**
+   * Opening-set prefill: seed each exercise's first set with the weight the
+   * athlete opened that lift with last session, so the common case is "tap Log"
+   * instead of retyping. Blanks only — a set that's completed, skipped, or
+   * already has a weight is never touched.
+   *
+   * Lift history loads asynchronously, so this retries as snapshots arrive. Each
+   * exercise is prefilled at most once per session (tracked below), which means
+   * clearing the field stays cleared.
+   */
+  const prefilledOpeningSetsRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!resolveHistoricalLiftSetSnapshot) return;
+    const prefilled = prefilledOpeningSetsRef.current;
+
+    // Decide which sets to fill *outside* the state updater: React can invoke an
+    // updater twice in dev StrictMode, and marking exercises as prefilled from
+    // in there would make the second pass discard its own result.
+    const fills = new Map<string, string>();
+    for (const exercise of exercisesRef.current) {
+      const openingSet = exercise.sets[0];
+      const key = `${session.startedAt}:${exercise.id}`;
+      if (!openingSet || prefilled.has(key)) continue;
+      if (openingSet.completed || openingSet.skipped) continue;
+      if (openingSet.targetDurationSec != null) continue;
+      if (String(openingSet.loggedWeight ?? "").trim()) continue;
+
+      const previousWeight = formatPreviousWeightText(
+        resolveHistoricalLiftSetSnapshot(exercise.name, 1),
+        sessionWeightUnit,
+      );
+      // No history for this lift yet — leave it unmarked so a later snapshot
+      // load still gets a chance to fill it.
+      if (!previousWeight) continue;
+      fills.set(exercise.id, previousWeight);
+      prefilled.add(key);
+    }
+    if (fills.size === 0) return;
+
+    setExercises((prev) => {
+      const next = deepCloneExercises(prev);
+      let didPrefill = false;
+      for (const exercise of next) {
+        const weight = fills.get(exercise.id);
+        const openingSet = exercise.sets[0];
+        if (!weight || !openingSet) continue;
+        // Re-check against the freshest state — the athlete may have typed or
+        // logged between this effect deciding and React applying the update.
+        if (openingSet.completed || openingSet.skipped) continue;
+        if (String(openingSet.loggedWeight ?? "").trim()) continue;
+        openingSet.loggedWeight = weight;
+        openingSet.weightUnit = sessionWeightUnit;
+        didPrefill = true;
+      }
+      return didPrefill ? next : prev;
+    });
+  }, [
+    resolveHistoricalLiftSetSnapshot,
+    session.startedAt,
+    sessionWeightUnit,
+    exercises,
+  ]);
+
   const handleTakeWeightScanPhoto = useCallback(async () => {
       if (!accessToken) {
         Alert.alert("Sign in required", "Sign in to scan weights from photos.");

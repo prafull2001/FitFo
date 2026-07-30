@@ -29,9 +29,10 @@ import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import type { SuggestedNextSet } from "../../lib/suggestedNextSet";
 import { PlateCalculatorFloatingButton } from "./PlateCalculatorFloatingButton";
-import { BarbellPlatesIcon } from "./BarbellPlatesIcon";
+import { BarbellPlateVisual } from "./BarbellPlateVisual";
 import {
   calculatePlateLoadOptions,
+  formatPlatesPerSide,
   getDefaultBarWeight,
   isPlateLoadedExercise,
 } from "../../lib/plateCalculator";
@@ -40,6 +41,12 @@ const SWIPE_THRESHOLD = 110;
 const CARD_BG = "#1c1815";
 /** Shared iOS toolbar so number-pad / decimal-pad have a stable Done action. */
 const SET_INPUT_ACCESSORY_ID = "fitfo.workoutSetNumericDone";
+
+/** Weight nudge buttons as a 2×2 grid: adds on the top row, subtracts below. */
+const WEIGHT_NUDGE_ROWS = [
+  [5, 10],
+  [-5, -10],
+] as const;
 
 interface WorkoutSetCardProps {
   exercise: ActiveExercisePreview;
@@ -492,43 +499,115 @@ export default function WorkoutSetCard({
                         onFocusChange={setInputsFocused}
                       />
                     </View>
-                    {/* Quick weight nudges so the athlete never has to retype a
-                        2–3 digit load — tap instead of type for faster logging. */}
-                    <View style={styles.weightStepperRow}>
-                      {[-10, -5, 5, 10].map((delta) => (
-                        <Pressable
-                          key={delta}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${delta > 0 ? "Add" : "Subtract"} ${Math.abs(delta)} ${displayWeightUnit}`}
-                          hitSlop={4}
-                          onPress={() => {
-                            const cur = parseFloat(
-                              String(set.loggedWeight).replace(/[^0-9.]/g, ""),
+                    {/* Fast-entry controls under each field: weight nudges under
+                        WEIGHT, rep quick-picks under REPS. Tap instead of type. */}
+                    <View style={styles.controlsRow}>
+                      {/* 2×2 grid — adds on top, subtracts on bottom — so the
+                          weight column fills the same height as the rep column
+                          and each button gets a full-size tap target. */}
+                      <View style={styles.controlsCol}>
+                        {WEIGHT_NUDGE_ROWS.map((row) => (
+                          <View key={row.join()} style={styles.pillRow}>
+                            {row.map((delta) => (
+                              <Pressable
+                                key={delta}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${delta > 0 ? "Add" : "Subtract"} ${Math.abs(delta)} ${displayWeightUnit}`}
+                                hitSlop={4}
+                                onPress={() => {
+                                  const cur = parseFloat(
+                                    String(set.loggedWeight).replace(
+                                      /[^0-9.]/g,
+                                      "",
+                                    ),
+                                  );
+                                  const fallback = parseFloat(
+                                    String(
+                                      suggestedWeightPlaceholder ?? "",
+                                    ).replace(/[^0-9.]/g, ""),
+                                  );
+                                  const base = Number.isFinite(cur)
+                                    ? cur
+                                    : Number.isFinite(fallback)
+                                      ? fallback
+                                      : 0;
+                                  const nextVal = Math.max(
+                                    0,
+                                    Math.round((base + delta) * 100) / 100,
+                                  );
+                                  onWeightChange(
+                                    sanitizeWeightInput(String(nextVal)),
+                                  );
+                                }}
+                                style={styles.adjPill}
+                              >
+                                <Text
+                                  style={styles.adjPillText}
+                                  translate={false}
+                                >
+                                  {delta > 0 ? `+${delta}` : `${delta}`}
+                                </Text>
+                              </Pressable>
+                            ))}
+                          </View>
+                        ))}
+                      </View>
+                      <View style={styles.controlsCol}>
+                        <View style={styles.pillRow}>
+                          {[6, 8, 10, 12].map((rep) => {
+                            const active =
+                              String(set.loggedReps).trim() === String(rep);
+                            return (
+                              <Pressable
+                                key={rep}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${rep} reps`}
+                                hitSlop={4}
+                                onPress={() => onRepsChange(String(rep))}
+                                style={[
+                                  styles.adjPill,
+                                  active && styles.adjPillActive,
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.adjPillText,
+                                    active && styles.adjPillTextActive,
+                                  ]}
+                                  translate={false}
+                                >
+                                  {rep}
+                                </Text>
+                              </Pressable>
                             );
-                            const fallback = parseFloat(
-                              String(suggestedWeightPlaceholder ?? "").replace(
-                                /[^0-9.]/g,
-                                "",
-                              ),
-                            );
-                            const base = Number.isFinite(cur)
-                              ? cur
-                              : Number.isFinite(fallback)
-                                ? fallback
-                                : 0;
-                            const nextVal = Math.max(
-                              0,
-                              Math.round((base + delta) * 100) / 100,
-                            );
-                            onWeightChange(sanitizeWeightInput(String(nextVal)));
-                          }}
-                          style={styles.weightStepBtn}
-                        >
-                          <Text style={styles.weightStepText} translate={false}>
-                            {delta > 0 ? `+${delta}` : `${delta}`}
-                          </Text>
-                        </Pressable>
-                      ))}
+                          })}
+                        </View>
+                        <View style={styles.pillRow}>
+                          {[-1, 1].map((delta) => (
+                            <Pressable
+                              key={delta}
+                              accessibilityRole="button"
+                              accessibilityLabel={`${delta > 0 ? "Add" : "Subtract"} ${Math.abs(delta)} rep`}
+                              hitSlop={4}
+                              onPress={() => {
+                                const cur = parseInt(
+                                  String(set.loggedReps).replace(/\D/g, ""),
+                                  10,
+                                );
+                                const base = Number.isFinite(cur) ? cur : 0;
+                                onRepsChange(
+                                  String(Math.max(0, base + delta)),
+                                );
+                              }}
+                              style={styles.adjPill}
+                            >
+                              <Text style={styles.adjPillText} translate={false}>
+                                {delta > 0 ? `+${delta}` : `${delta}`}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
                     </View>
                     {/* Barbell plate visual — shows plates per side for straight-bar
                         lifts once the load reaches the bar weight (≥45 lb / 20 kg). */}
@@ -555,35 +634,24 @@ export default function WorkoutSetCard({
                           barWeight: barW,
                           unit: pUnit,
                         }).options[0]?.platesPerSide ?? [];
+                      const perSideText =
+                        perSide.length > 0
+                          ? formatPlatesPerSide(perSide)
+                          : "Just the bar";
                       return (
-                        <View style={styles.plateVisualRow}>
-                          <BarbellPlatesIcon color={C.primary} size={15} />
-                          <View style={styles.plateChips}>
-                            {perSide.length > 0 ? (
-                              perSide.map((p, i) => (
-                                <View key={`${p}-${i}`} style={styles.plateChip}>
-                                  <Text
-                                    style={styles.plateChipText}
-                                    translate={false}
-                                  >
-                                    {p}
-                                  </Text>
-                                </View>
-                              ))
-                            ) : (
-                              <Text
-                                style={styles.plateBarOnly}
-                                translate={false}
-                              >
-                                Just the bar
-                              </Text>
-                            )}
-                          </View>
+                        <View style={styles.plateVisual}>
+                          <BarbellPlateVisual
+                            platesPerSide={perSide}
+                            unit={pUnit}
+                            height={34}
+                            width={124}
+                          />
                           <Text
-                            style={styles.platePerSideLabel}
+                            style={styles.plateCaption}
+                            numberOfLines={2}
                             translate={false}
                           >
-                            per side
+                            {perSideText} per side
                           </Text>
                         </View>
                       );
@@ -614,9 +682,9 @@ export default function WorkoutSetCard({
             </GestureDetector>
           </View>
 
-          {/* Bottom buttons — Log Set is the primary action and takes the full
-              width on Set 1. A compact previous-set chevron appears only on
-              Set 2+ so it never competes with logging. */}
+          {/* Bottom buttons — the previous-set chevron only exists on Set 2+, but
+              its slot is reserved on every set so Log Set is the exact same size
+              throughout the workout instead of resizing as you move between sets. */}
           <View style={styles.bottomRow}>
             {showBackButton ? (
               <Pressable
@@ -628,7 +696,9 @@ export default function WorkoutSetCard({
               >
                 <Ionicons name="chevron-back" size={22} color={C.textPrimary} />
               </Pressable>
-            ) : null}
+            ) : (
+              <View style={styles.bottomSpacer} />
+            )}
             <Pressable
               onPress={handleLogPress}
               disabled={!canCommit}
@@ -1538,15 +1608,15 @@ const styles = StyleSheet.create({
   bottomRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 10,
     marginTop: 0,
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 32,
     backgroundColor: CARD_BG,
   },
   backChevronBtn: {
-    width: 52,
+    width: 44,
     height: 56,
     borderRadius: 14,
     borderWidth: 1,
@@ -1556,10 +1626,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
+  bottomSpacer: {
+    width: 44,
+    flexShrink: 0,
+  },
   logBtn: {
     flex: 1,
-    height: 66,
-    borderRadius: 18,
+    height: 86,
+    borderRadius: 20,
     backgroundColor: C.primary,
     alignItems: "center",
     justifyContent: "center",
@@ -1576,71 +1650,57 @@ const styles = StyleSheet.create({
   },
   logBtnText: {
     fontFamily: F.bold,
-    fontSize: 19,
-    letterSpacing: 0.4,
+    fontSize: 23,
+    letterSpacing: 0.5,
     color: "#fff",
   },
-  weightStepperRow: {
+  controlsRow: {
     flexDirection: "row",
-    gap: 8,
+    gap: 10,
     marginTop: 10,
   },
-  weightStepBtn: {
+  controlsCol: {
     flex: 1,
-    height: 44,
-    borderRadius: 12,
+    gap: 6,
+  },
+  pillRow: {
+    flexDirection: "row",
+    gap: 7,
+  },
+  adjPill: {
+    flex: 1,
+    height: 54,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: C.borderSoft,
     backgroundColor: C.surfaceMuted,
     alignItems: "center",
     justifyContent: "center",
   },
-  weightStepText: {
+  adjPillActive: {
+    borderColor: "rgba(255, 111, 34, 0.55)",
+    backgroundColor: "rgba(255, 111, 34, 0.16)",
+  },
+  adjPillText: {
     fontFamily: F.bold,
-    fontSize: 15,
+    fontSize: 17,
     color: C.textPrimary,
   },
-  plateVisualRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 10,
-    flexWrap: "wrap",
+  adjPillTextActive: {
+    color: C.primary,
   },
-  plateChips: {
+  plateVisual: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    marginTop: 12,
+    gap: 10,
+  },
+  plateCaption: {
     flex: 1,
-    flexWrap: "wrap",
-  },
-  plateChip: {
-    minWidth: 30,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "rgba(255, 111, 34, 0.42)",
-    backgroundColor: "rgba(255, 111, 34, 0.14)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  plateChipText: {
-    fontFamily: F.bold,
-    fontSize: 13,
-    color: C.textPrimary,
-  },
-  plateBarOnly: {
     fontFamily: F.bold,
     fontSize: 13,
     color: C.textPrimary,
     opacity: 0.6,
-  },
-  platePerSideLabel: {
-    fontFamily: F.bold,
-    fontSize: 12,
-    color: C.textPrimary,
-    opacity: 0.55,
   },
   logBtnTextDisabled: {
     color: "#5b524b",
