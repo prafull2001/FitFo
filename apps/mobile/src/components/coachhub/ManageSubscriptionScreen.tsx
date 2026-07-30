@@ -415,6 +415,62 @@ export function ManageSubscriptionScreen({
               <Text style={s.ghostText}>Never mind</Text>
             </Pressable>
           </View>
+        ) : step === "confirm" ? (
+          <View style={[shared.card, shared.cardMuted, s.confirmCard]}>
+            <Text style={s.confirmTitle}>Cancel your membership?</Text>
+            <Text style={shared.cardBody}>
+              You&apos;ll keep access{periodEnd ? ` until ${periodEnd}` : " until your period ends"},
+              then it won&apos;t renew. You can resume anytime before then.
+            </Text>
+            <Text style={s.reasonLabel}>Why are you cancelling?</Text>
+            <View style={s.reasonChips}>
+              {CANCEL_REASONS.map((entry) => {
+                const selected = entry.id === reasonId;
+                return (
+                  <Pressable
+                    key={entry.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => setReasonId(entry.id)}
+                    style={[s.chip, selected ? s.chipSelected : null]}
+                  >
+                    <Text style={[s.chipText, selected ? s.chipTextSelected : null]}>
+                      {entry.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={s.reasonLabel}>Tell us more (required)</Text>
+            <TextInput
+              value={reason}
+              onChangeText={setReason}
+              placeholder="Help your coach improve, tell them why"
+              placeholderTextColor={c.textMuted}
+              multiline
+              style={s.reasonInput}
+              maxLength={1000}
+            />
+            <Pressable
+              style={[s.dangerBtn, !canConfirmCancel ? s.btnDisabled : null]}
+              onPress={() => void doCancel()}
+              disabled={!canConfirmCancel}
+              accessibilityRole="button"
+            >
+              {busy ? (
+                <ActivityIndicator color={c.error} />
+              ) : (
+                <Text style={s.dangerBtnText}>Confirm cancellation</Text>
+              )}
+            </Pressable>
+            <Pressable
+              style={s.ghostBtn}
+              onPress={() => setStep("retention")}
+              disabled={busy}
+            >
+              <Text style={s.ghostText}>Back to offer</Text>
+            </Pressable>
+          </View>
         ) : (
           <Pressable
             style={({ pressed }) => [s.cancelLink, pressed ? s.cancelLinkPressed : null]}

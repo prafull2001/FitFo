@@ -354,6 +354,9 @@ export function CancelCoachingSubscriptionModal({
               </View>
 
               <Text style={styles.body}>
+                Your coaching access continues until the end of the paid period.
+                Tell us why you&apos;re cancelling, this is required and goes to
+                the FitFo team.
                 Cancellation requires a full exit interview. Every question is
                 required, answers must be detailed, and we review them before
                 your subscription is set to end at period close.
