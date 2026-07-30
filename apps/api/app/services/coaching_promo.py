@@ -117,6 +117,25 @@ def create_discount_link(
     expires_at: Optional[str] = None,
     notes: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """Create a coach discount link. Three shapes, picked by which fields are set:
+
+      - ``discount_pct`` only: plain percent-off coupon (``discount_duration_months``
+        months, or forever when ``None``).
+      - ``intro_price_cents`` only (``discount_pct`` omitted): "$X for the first
+        ``intro_days`` days" — ``$0`` is a true Stripe free trial, ``$1+`` is an
+        amount-off once coupon sized to the coach's current price.
+      - ``discount_pct`` AND ``intro_days`` together, with ``intro_price_cents``
+        left ``None``: a free trial (``intro_days`` days) followed by
+        ``discount_pct``% off for ``discount_duration_months`` month(s) once the
+        trial ends — e.g. the lead-nurture drip's "3 days free + 25% off" TRY25
+        tier (see ``coaching_drip_offers.ensure_promo_code``). This is NOT the
+        ``intro_price_cents`` case — there is no dollar intro price, just a
+        trial length riding alongside the percent coupon.
+
+    ``intro_price_cents`` and ``discount_pct`` remain mutually exclusive: an
+    intro *price* row and a percent row are different discount shapes and
+    combining them would be ambiguous (which one wins on the first invoice?).
+    """
     normalized = normalize_promo_code(code)
     if not normalized:
         raise ValueError("invalid_code")
@@ -154,6 +173,16 @@ def create_discount_link(
             percent_off=pct,
             duration_months=duration,
         )
+        if intro_days is not None:
+            # Trial + first-month-percent combo (e.g. the drip's TRY25 tier):
+            # intro_price_cents stays NULL — there is no dollar intro price —
+            # but intro_days carries the free-trial length that precedes the
+            # percent-off coupon. resolve_discount_for_checkout below reads
+            # this combination to hand the checkout router both a
+            # trial_period_days and a stripe_coupon_id.
+            intro_d = int(intro_days)
+            if intro_d < 1 or intro_d > 31:
+                raise ValueError("invalid_intro_days")
 
     if max_uses is not None:
         max_uses = int(max_uses)
@@ -384,7 +413,11 @@ def _load_valid_discount_row(
         "discount_pct": pct,
         "discount_duration_months": duration,
         "intro_price_cents": None,
-        "intro_days": None,
+        # None for a plain percent row. Set only for the trial+percent combo
+        # (intro_price_cents NULL, intro_days present) — previously this was
+        # hardcoded to None here, silently dropping the trial length for that
+        # combo before resolve_discount_for_checkout ever saw it.
+        "intro_days": intro_days,
     }
 
 
@@ -412,7 +445,19 @@ def resolve_discount_for_checkout(
     amount_cents: Optional[int] = None,
     currency: str = "usd",
 ) -> Optional[Dict[str, Any]]:
-    """Validate an active discount code for checkout. Raises ValueError if invalid."""
+    """Validate an active discount code for checkout. Raises ValueError if invalid.
+
+    Returns a dict shaped by the row's kind (see ``create_discount_link``):
+      - plain percent row: ``stripe_coupon_id`` set, ``intro_days`` ``None``.
+      - ``$0``/``$X`` intro-price row: ``intro_days`` set; ``stripe_coupon_id``
+        is ``None`` for the ``$0`` true-trial case, set for ``$1+``.
+      - trial+percent combo row: BOTH ``stripe_coupon_id`` and ``intro_days``
+        set — the caller (``coaching_billing._resolve_checkout_discount`` /
+        the checkout handlers) must apply the trial via
+        ``trial_period_days=intro_days`` on the Checkout Session AND still
+        pass the coupon through, unlike the ``$0``-intro case where the
+        trial alone is the whole discount.
+    """
     row = _load_valid_discount_row(coach_id, raw_code)
     if not row:
         return None
@@ -500,7 +545,12 @@ def resolve_discount_for_checkout(
         "discount_pct": pct,
         "discount_duration_months": duration,
         "intro_price_cents": None,
-        "intro_days": None,
+        # Set only for the trial+percent combo row (free trial, then the
+        # coupon above). Plain percent rows have no intro_days, so this stays
+        # None for them — coupon-only behavior is unchanged. The checkout
+        # router reads this to set Checkout Session trial_period_days
+        # alongside discount_coupon_id.
+        "intro_days": row.get("intro_days"),
         "stripe_coupon_id": coupon_id,
     }
 

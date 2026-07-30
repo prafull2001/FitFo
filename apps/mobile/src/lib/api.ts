@@ -327,17 +327,23 @@ export class ApiError extends Error {
   status: number;
   code?: string;
   mergeMethod?: "apple" | "google" | "phone";
+  fieldErrors?: Record<string, string>;
 
   constructor(
     status: number,
     message: string,
-    options?: { code?: string; mergeMethod?: "apple" | "google" | "phone" },
+    options?: {
+      code?: string;
+      mergeMethod?: "apple" | "google" | "phone";
+      fieldErrors?: Record<string, string>;
+    },
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = options?.code;
     this.mergeMethod = options?.mergeMethod;
+    this.fieldErrors = options?.fieldErrors;
   }
 }
 
@@ -564,6 +570,7 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
   let message = defaultMessageForStatus(response.status);
   let code: string | undefined;
   let mergeMethod: "apple" | "google" | "phone" | undefined;
+  let fieldErrors: Record<string, string> | undefined;
 
   try {
     const parsed = JSON.parse(body) as { detail?: unknown; error?: unknown };
@@ -581,6 +588,7 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
         message?: string;
         code?: string;
         method?: string;
+        field_errors?: Record<string, unknown>;
       };
       message = structured.message?.trim() || message;
       code = structured.code?.trim() || undefined;
@@ -590,6 +598,21 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
         structured.method === "phone"
       ) {
         mergeMethod = structured.method;
+      }
+      if (
+        structured.field_errors &&
+        typeof structured.field_errors === "object" &&
+        !Array.isArray(structured.field_errors)
+      ) {
+        const mapped: Record<string, string> = {};
+        for (const [key, value] of Object.entries(structured.field_errors)) {
+          if (typeof value === "string" && value.trim()) {
+            mapped[key] = value.trim();
+          }
+        }
+        if (Object.keys(mapped).length > 0) {
+          fieldErrors = mapped;
+        }
       }
     } else if (typeof detail === "string" && detail.trim()) {
       message = looksLikeHtmlPayload(detail)
@@ -603,6 +626,7 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
   return new ApiError(response.status, normalizeApiErrorMessage(message), {
     code,
     mergeMethod,
+    fieldErrors,
   });
 }
 
@@ -4064,17 +4088,45 @@ export interface CoachingSubscriptionState {
  * Cancel the caller's coaching subscription at the end of the paid period.
  * `entitlementId`/`coachId` are only needed when the user has more than one.
  */
+export type CoachingCancelSurveyPayload = {
+  primary_reasons: string[];
+  tenure: string;
+  checkin_frequency: string;
+  coach_responsiveness: string;
+  value_for_money: string;
+  would_return: string;
+  retention_levers: string[];
+  talked_to_coach: string;
+  primary_reason_detail: string;
+  retention_needs: string;
+  what_we_could_do_differently: string;
+  least_valuable: string;
+  most_frustrating: string;
+  coach_feedback: string;
+  product_feedback: string;
+  anything_else: string;
+  confirm_period_end: true;
+  confirm_considered_retention: true;
+  confirm_answers_honest: true;
+};
+
 export async function cancelCoachingSubscription(
   accessToken: string,
-  opts: { entitlementId?: string; coachId?: string; reason?: string } = {},
+  opts: {
+    entitlementId?: string;
+    coachId?: string;
+    survey: CoachingCancelSurveyPayload;
+  },
 ): Promise<CoachingSubscriptionState> {
   return request<CoachingSubscriptionState>("/coaching/client/subscription/cancel", {
     method: "POST",
     accessToken,
+    // AI survey review can take a bit longer than a normal write.
+    timeoutMs: 90_000,
     body: JSON.stringify({
       entitlement_id: opts.entitlementId,
       coach_id: opts.coachId,
-      reason: opts.reason,
+      survey: opts.survey,
     }),
   });
 }

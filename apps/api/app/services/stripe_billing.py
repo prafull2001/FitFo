@@ -581,15 +581,23 @@ def create_checkout_session(
         if common.get("mode") == "payment":
             common["customer_creation"] = "always"
 
-    # Percent-off / $1+ intro coupons. Skip on setup/deposit reserve sessions
-    # and free-trial checkouts (trial_period_days already makes day-0 $0).
+    # Percent-off / $1+ intro coupons. Skipped on setup/deposit reserve sessions,
+    # which have no invoice to discount.
+    #
+    # A coupon and a trial are NOT mutually exclusive. This used to also skip
+    # whenever trial_period_days was set, on the reasoning that a trial already
+    # makes day 0 free so a coupon adds nothing. That holds for a coupon meant
+    # to discount the first charge at signup, but not for "N days free, then X%
+    # off your first month": there the coupon is supposed to land on the first
+    # real invoice when the trial ends. With the old guard the coupon was
+    # silently dropped and the buyer was billed full price, which matters now
+    # that the lead-nurture drip advertises exactly that combination and the JN
+    # 2:1 funnel always sets a trial (TWOON1_FREE_TRIAL_DAYS).
+    #
+    # trial_end is still excluded: those callers set an explicit absolute end
+    # for migration/backdating flows where an extra discount would be wrong.
     coupon = (discount_coupon_id or "").strip()
-    if (
-        coupon
-        and common.get("mode") not in ("setup",)
-        and not trial_end
-        and trial_period_days is None
-    ):
+    if coupon and common.get("mode") not in ("setup",) and not trial_end:
         common["discounts"] = [{"coupon": coupon}]
 
     params = {k: v for k, v in common.items() if v is not None}

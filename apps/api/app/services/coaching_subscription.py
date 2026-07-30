@@ -145,12 +145,56 @@ def list_subscriptions(profile_id: str) -> Dict[str, Any]:
     return {"subscriptions": [_public_state(r, with_labels=True) for r in rows]}
 
 
+def _persist_cancel_survey(
+    profile_id: str,
+    *,
+    email: Optional[str],
+    reason: Optional[str],
+    survey: Optional[Dict[str, Any]],
+) -> None:
+    """Best-effort write of the required exit survey into cancellation_feedback."""
+    if not survey:
+        return
+    try:
+        from app.services import coaching_cancel_survey
+        from app.services.cancellation_feedback import normalize_reason_code
+        from app.services.supabase_db import get_supabase
+
+        answers = coaching_cancel_survey.feedback_answers_payload(survey)
+        primary = (survey.get("primary_reasons") or [None])[0]
+        cancel_reason = reason or coaching_cancel_survey.compose_cancellation_reason(survey)
+        reason_code = coaching_cancel_survey.reason_code_from_survey(survey)
+        if reason_code == "not_given":
+            reason_code = normalize_reason_code(primary or cancel_reason)
+        email_norm = (email or "").strip().lower() or None
+        payload = {
+            "name": email_norm or "FitFo coaching client",
+            "email": email_norm,
+            "wants_cancellation": True,
+            "cancel_reason": (cancel_reason or "")[:200] or None,
+            "reason_code": reason_code,
+            "answers": answers,
+            "user_id": profile_id,
+            "product": "coaching",
+            "source": "mobile_coaching_cancel_survey",
+            "platform": "mobile",
+        }
+        get_supabase().table("cancellation_feedback").insert(payload).execute()
+    except Exception:  # noqa: BLE001 - cancel already succeeded in Stripe
+        _LOG.warning(
+            "coaching cancel survey persist failed profile=%s",
+            profile_id,
+            exc_info=True,
+        )
+
+
 def cancel_subscription(
     profile_id: str,
     *,
     entitlement_id: Optional[str] = None,
     coach_id: Optional[str] = None,
     reason: Optional[str] = None,
+    survey: Optional[Dict[str, Any]] = None,
     immediate: bool = False,
 ) -> Dict[str, Any]:
     """Cancel the caller's coaching subscription.
@@ -158,6 +202,8 @@ def cancel_subscription(
     Defaults to cancel-at-period-end (keeps access until the paid period ends).
     Raises LookupError / AmbiguousSubscriptionError for resolution problems and
     propagates Stripe errors to the router.
+
+    Callers must pass a validated exit ``survey`` (see coaching_cancel_survey).
     """
     ent = _resolve_target(profile_id, entitlement_id=entitlement_id, coach_id=coach_id)
     sub_id = ent["stripe_subscription_id"]
@@ -209,9 +255,14 @@ def cancel_subscription(
         offer_name = _offer_label(ent.get("offer_id")) or "Unknown plan"
         profile_email = (ent.get("email") or "").strip() or "unknown"
         reason_text = (reason or "").strip() or "(no reason given)"
+        retention = ""
+        differently = ""
+        if survey:
+            retention = (survey.get("retention_needs") or "").strip()
+            differently = (survey.get("what_we_could_do_differently") or "").strip()
         send_email(
             to="support@fitfo.app",
-            subject=f"Coaching cancel: {coach_name} — {profile_email}",
+            subject=f"Coaching cancel: {coach_name} - {profile_email}",
             html=(
                 f"<p>A client cancelled their coaching subscription "
                 f"(cancel at period end).</p>"
@@ -225,9 +276,14 @@ def cancel_subscription(
                 f"<li><strong>Period end:</strong> "
                 f"{ent.get('current_period_end') or 'n/a'}</li>"
                 f"<li><strong>Reason:</strong> {reason_text}</li>"
+                f"<li><strong>What would retain them:</strong> "
+                f"{retention or '(n/a)'}</li>"
+                f"<li><strong>What we could do differently:</strong> "
+                f"{differently or '(n/a)'}</li>"
                 f"</ul>"
-                f"<p>Stripe already has cancel_at_period_end set — no manual "
-                f"action required unless you want to follow up.</p>"
+                f"<p>Stripe already has cancel_at_period_end set - no manual "
+                f"action required unless you want to follow up. Full survey is "
+                f"in cancellation_feedback.</p>"
             ),
             reply_to=profile_email if profile_email != "unknown" else None,
         )
@@ -237,6 +293,13 @@ def cancel_subscription(
             ent["id"],
             exc_info=True,
         )
+
+    _persist_cancel_survey(
+        profile_id,
+        email=ent.get("email"),
+        reason=reason,
+        survey=survey,
+    )
 
     merged = {**ent, **patch}
     return _public_state(merged, with_labels=True)

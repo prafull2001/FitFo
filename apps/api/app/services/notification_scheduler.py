@@ -332,6 +332,28 @@ def _discord_announcements_tick() -> None:
         _LOG.exception("discord announcements tick failed")
 
 
+def _lead_drip_tick() -> None:
+    """31-day lead-nurture drip for coaching leads who never purchased.
+
+    Two phases, both cheap and idempotent: enroll any new lead that has an email
+    and no purchase, then send whatever is due. Each lead's daily email is
+    anchored to the hour they originally signed up, so a 20 minute tick is
+    frequent enough to hit everyone's window without ever double-sending (the
+    unique (state_id, day) claim in coaching_lead_drip_log is the real guard).
+
+    DISABLE_LEAD_DRIP=1 turns it off. It also no-ops without a Resend key.
+    """
+    if (os.environ.get("DISABLE_LEAD_DRIP") or "").strip().lower() in ("1", "true", "yes"):
+        return
+    try:
+        from app.services import coaching_lead_drip
+
+        coaching_lead_drip.enroll_pending_leads()
+        coaching_lead_drip.run_drip_tick()
+    except Exception:
+        _LOG.exception("lead drip tick failed")
+
+
 def start_scheduler() -> None:
     """Start the APScheduler background scheduler. Idempotent."""
     global _scheduler
@@ -493,6 +515,15 @@ def start_scheduler() -> None:
         coalesce=True,
         misfire_grace_time=600,
     )
+    sched.add_job(
+        _lead_drip_tick,
+        trigger="interval",
+        minutes=20,
+        id="lead_drip",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=1800,
+    )
     sched.start()
     _scheduler = sched
     _LOG.info(
@@ -501,7 +532,7 @@ def start_scheduler() -> None:
         "coaching_stream_followup=30m, sms_nudge=30m, launch_calendar=15m, "
         "coaching_next_task=30m, vc_outreach_autopilot=30m, "
         "creator_brain_sync=6h, creator_brain_data=30m, escrow_release=1h, "
-        "streak_risk_pushes=15m, discord_announcements=10m)"
+        "streak_risk_pushes=15m, discord_announcements=10m, lead_drip=20m)"
     )
 
 

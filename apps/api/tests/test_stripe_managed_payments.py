@@ -229,7 +229,11 @@ def test_subscription_checkout_does_not_set_payment_intent_setup():
 
 
 def test_create_checkout_session_free_trial_requires_card():
-    """$0 intro links use trial_period_days and always collect a card."""
+    """$0 intro links use trial_period_days and always collect a card.
+
+    A $0 intro row carries no coupon (coaching_promo returns
+    ``stripe_coupon_id: None`` for it), so nothing to discount reaches Stripe.
+    """
     fake_session = SimpleNamespace(id="cs_trial", client_secret="sec_t", url=None)
     mock_stripe = MagicMock()
     mock_stripe.checkout.Session.create.return_value = fake_session
@@ -246,7 +250,6 @@ def test_create_checkout_session_free_trial_requires_card():
             metadata={"offer_id": "off_trial", "intro_price_cents": "0"},
             embedded=True,
             trial_period_days=7,
-            discount_coupon_id="should_not_apply",
         )
 
     kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
@@ -256,3 +259,63 @@ def test_create_checkout_session_free_trial_requires_card():
     assert kwargs["payment_method_types"] == ["card"]
     assert "discounts" not in kwargs
     assert kwargs["line_items"][0]["price_data"]["unit_amount"] == 10000
+
+
+def test_create_checkout_session_applies_coupon_alongside_a_trial():
+    """"N days free, then X% off the first month" must send BOTH to Stripe.
+
+    Whether a coupon belongs on a trialing subscription is the caller's call
+    (coaching_billing only forwards one for the trial+percent combo, and the
+    JN 2:1 funnel always runs a trial), so create_checkout_session no longer
+    strips it. The coupon lands on the first real invoice after the trial.
+    """
+    fake_session = SimpleNamespace(id="cs_combo", client_secret="sec_c", url=None)
+    mock_stripe = MagicMock()
+    mock_stripe.checkout.Session.create.return_value = fake_session
+
+    with (
+        patch.object(stripe_billing, "_stripe", return_value=mock_stripe),
+        patch.object(stripe_billing, "managed_payments_enabled", return_value=True),
+    ):
+        stripe_billing.create_checkout_session(
+            offer=_offer(amount_cents=12499),
+            customer_email="buyer@example.com",
+            success_url="https://fitfo.app/ok",
+            cancel_url="https://fitfo.app/cancel",
+            metadata={"offer_id": "off_combo"},
+            embedded=True,
+            trial_period_days=3,
+            discount_coupon_id="fitfo_coach_pct25_once",
+        )
+
+    kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
+    assert kwargs["subscription_data"]["trial_period_days"] == 3
+    assert kwargs["discounts"] == [{"coupon": "fitfo_coach_pct25_once"}]
+    # The subscription price itself stays at full price: only the first
+    # invoice is discounted, so month two onward bills normally.
+    assert kwargs["line_items"][0]["price_data"]["unit_amount"] == 12499
+
+
+def test_create_checkout_session_skips_coupon_on_an_explicit_trial_end():
+    """trial_end is migration/backdating, where an extra discount would be wrong."""
+    fake_session = SimpleNamespace(id="cs_end", client_secret="sec_e", url=None)
+    mock_stripe = MagicMock()
+    mock_stripe.checkout.Session.create.return_value = fake_session
+
+    with (
+        patch.object(stripe_billing, "_stripe", return_value=mock_stripe),
+        patch.object(stripe_billing, "managed_payments_enabled", return_value=True),
+    ):
+        stripe_billing.create_checkout_session(
+            offer=_offer(amount_cents=10000),
+            customer_email="buyer@example.com",
+            success_url="https://fitfo.app/ok",
+            cancel_url="https://fitfo.app/cancel",
+            metadata={"offer_id": "off_end"},
+            embedded=True,
+            trial_end=2_000_000_000,
+            discount_coupon_id="should_not_apply",
+        )
+
+    kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
+    assert "discounts" not in kwargs
