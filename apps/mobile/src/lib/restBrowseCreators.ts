@@ -226,6 +226,80 @@ export function tikTokPlayerEmbedUrl(videoId: string, autoplay: boolean): string
   return `https://www.tiktok.com/player/v1/${encodeURIComponent(videoId)}?${params.toString()}`;
 }
 
+/** One creator video from the server's ingested TikTok library. */
+export interface ServerRestClip {
+  id: string;
+  handle: string;
+  url: string | null;
+  caption: string | null;
+  thumbnail_url: string | null;
+  posted_at: string | null;
+  like_count: number | null;
+  view_count: number | null;
+  duration_seconds: number | null;
+}
+
+/** Handles the server fetch expects, from the creator roster. */
+export function restBrowseHandles(creators: CreatorWorkoutCatalog[]): string[] {
+  return creators
+    .map((creator) => normalizeHandle(creator.handle))
+    .filter(Boolean);
+}
+
+function formatCount(value: number | null | undefined): string | null {
+  if (value == null || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (value >= 1_000) {
+    return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return String(Math.round(value));
+}
+
+/** Map server posts onto feed clips, keyed back to the bundled roster. */
+export function buildClipsFromServer(
+  creators: CreatorWorkoutCatalog[],
+  serverClips: ServerRestClip[],
+): RestBrowseClip[] {
+  const byHandle = new Map<string, CreatorWorkoutCatalog>();
+  for (const creator of creators) {
+    const handle = normalizeHandle(creator.handle);
+    if (handle) {
+      byHandle.set(handle, creator);
+    }
+  }
+
+  const clips: RestBrowseClip[] = [];
+  for (const clip of serverClips) {
+    const creator = byHandle.get(normalizeHandle(clip.handle));
+    const url = clip.url?.trim();
+    if (!creator || !url) {
+      continue;
+    }
+    const videoId = extractTikTokVideoId(url);
+    if (!videoId) {
+      continue;
+    }
+    const caption = clip.caption?.trim().split("\n")[0]?.trim() ?? "";
+    const likes = formatCount(clip.like_count);
+    clips.push({
+      id: `${creator.id}:tt:${clip.id}`,
+      creator,
+      title: caption.length > 2 ? caption.slice(0, 80) : `${creator.name} on TikTok`,
+      subtitle: likes ? `♥ ${likes} · @${normalizeHandle(clip.handle)}` : `@${normalizeHandle(clip.handle)}`,
+      openUrl: url,
+      tikTokVideoId: videoId,
+      videoUrl: extractDirectVideoUrl(url),
+      thumbnailUrl: clip.thumbnail_url?.trim() || null,
+      comingSoon: false,
+    });
+  }
+  return clips;
+}
+
 export function buildRestBrowseClips(
   creators: CreatorWorkoutCatalog[],
 ): RestBrowseClip[] {

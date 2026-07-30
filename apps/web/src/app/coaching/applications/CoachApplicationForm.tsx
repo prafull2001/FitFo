@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+
+import {
+  loadCoachApplicationDraft,
+  saveCoachApplicationDraft,
+  type CoachApplicationDraft,
+} from "@/lib/coachApplicationDraft";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -35,7 +41,16 @@ const inputClass =
 
 const textareaClass = `${inputClass} min-h-[120px] resize-y leading-relaxed`;
 
-export function CoachApplicationForm() {
+export function CoachApplicationForm({
+  mode = "standalone",
+  onContinue,
+  onValidChange,
+}: {
+  /** standalone = legacy single-page submit; wizard = step 2 of the 4-step flow */
+  mode?: "standalone" | "wizard";
+  onContinue?: () => void;
+  onValidChange?: (valid: boolean) => void;
+} = {}) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -48,12 +63,62 @@ export function CoachApplicationForm() {
   const [uniqueValue, setUniqueValue] = useState("");
   const [anythingElse, setAnythingElse] = useState("");
   const [agreeTerms, setAgreeTerms] = useState(false);
+  const [draftHydrated, setDraftHydrated] = useState(false);
+
+  useEffect(() => {
+    const draft = loadCoachApplicationDraft();
+    if (draft) {
+      setFullName(draft.full_name ?? "");
+      setEmail(draft.email ?? "");
+      setPhone(draft.phone ?? "");
+      setHandle(draft.handle ?? "");
+      setOtherHandles(draft.other_handles ?? "");
+      setCombinedFollowing(draft.combined_following ?? "");
+      setInterestLevel(draft.interest_level ?? "");
+      setMonthlyEstimate(draft.monthly_estimate ?? "");
+      setPlansOffered(draft.plans_offered ?? "");
+      setUniqueValue(draft.unique_value ?? "");
+      setAnythingElse(draft.anything_else ?? "");
+    }
+    setDraftHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!draftHydrated) return;
+    const draft: CoachApplicationDraft = {
+      full_name: fullName,
+      email,
+      phone,
+      handle,
+      other_handles: otherHandles,
+      combined_following: combinedFollowing,
+      interest_level: interestLevel,
+      monthly_estimate: monthlyEstimate,
+      plans_offered: plansOffered,
+      unique_value: uniqueValue,
+      anything_else: anythingElse,
+    };
+    saveCoachApplicationDraft(draft);
+  }, [
+    draftHydrated,
+    fullName,
+    email,
+    phone,
+    handle,
+    otherHandles,
+    combinedFollowing,
+    interestLevel,
+    monthlyEstimate,
+    plansOffered,
+    uniqueValue,
+    anythingElse,
+  ]);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  const valid = useMemo(
+  const formValid = useMemo(
     () =>
       fullName.trim().length > 0 &&
       /\S+@\S+\.\S+/.test(email.trim()) &&
@@ -63,7 +128,7 @@ export function CoachApplicationForm() {
       monthlyEstimate.length > 0 &&
       plansOffered.trim().length >= 20 &&
       uniqueValue.trim().length >= 20 &&
-      agreeTerms,
+      (mode === "wizard" ? true : agreeTerms),
     [
       agreeTerms,
       combinedFollowing,
@@ -71,11 +136,18 @@ export function CoachApplicationForm() {
       fullName,
       handle,
       interestLevel,
+      mode,
       monthlyEstimate,
       plansOffered,
       uniqueValue,
     ],
   );
+
+  useEffect(() => {
+    onValidChange?.(formValid);
+  }, [formValid, onValidChange]);
+
+  const valid = mode === "standalone" ? formValid && agreeTerms : formValid;
 
   const submit = async () => {
     if (!valid || submitting) return;
@@ -316,45 +388,110 @@ export function CoachApplicationForm() {
         </Field>
       </Section>
 
-      <Section title="Agreement" required>
-        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-[14px] text-[var(--text-secondary)]">
-          <input
-            type="checkbox"
-            checked={agreeTerms}
-            onChange={(e) => setAgreeTerms(e.target.checked)}
-            className="mt-1 accent-[var(--primary)]"
-          />
-          <span>
-            I agree to be contacted by FitFo about this application and understand
-            that submitting does not guarantee approval. I have read the{" "}
-            <Link
-              href="/terms"
-              className="text-[var(--primary-bright)] underline underline-offset-2"
-              target="_blank"
-            >
-              Terms of Service
-            </Link>
-            .
-          </span>
-        </label>
-      </Section>
+      {mode === "standalone" ? (
+        <>
+          <Section title="Agreement" required>
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-[14px] text-[var(--text-secondary)]">
+              <input
+                type="checkbox"
+                checked={agreeTerms}
+                onChange={(e) => setAgreeTerms(e.target.checked)}
+                className="mt-1 accent-[var(--primary)]"
+              />
+              <span>
+                I agree to be contacted by FitFo about this application and understand
+                that submitting does not guarantee approval. I have read the{" "}
+                <Link
+                  href="/terms"
+                  className="text-[var(--primary-bright)] underline underline-offset-2"
+                  target="_blank"
+                >
+                  Terms of Service
+                </Link>
+                .
+              </span>
+            </label>
+          </Section>
 
-      {error ? (
-        <p className="rounded-xl border border-red-500/40 bg-red-950/30 px-4 py-3 text-sm text-red-200">
-          {error}
-        </p>
-      ) : null}
+          {error ? (
+            <p className="rounded-xl border border-red-500/40 bg-red-950/30 px-4 py-3 text-sm text-red-200">
+              {error}
+            </p>
+          ) : null}
 
-      <button
-        type="button"
-        disabled={!valid || submitting}
-        onClick={() => void submit()}
-        className="w-full rounded-2xl bg-[var(--primary)] px-6 py-4 text-[15px] font-semibold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        {submitting ? "Submitting…" : "Submit application"}
-      </button>
+          <button
+            type="button"
+            disabled={!valid || submitting}
+            onClick={() => void submit()}
+            className="w-full rounded-2xl bg-[var(--primary)] px-6 py-4 text-[15px] font-semibold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {submitting ? "Submitting…" : "Submit application"}
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          disabled={!formValid}
+          onClick={() => onContinue?.()}
+          className="w-full rounded-2xl bg-[var(--primary)] px-6 py-4 text-[15px] font-semibold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Continue to live sandbox →
+        </button>
+      )}
     </div>
   );
+}
+
+/** Read the latest draft values for wizard step 4 submit. */
+export function readCoachApplicationFormDraft(): CoachApplicationDraft {
+  return loadCoachApplicationDraft() ?? {};
+}
+
+export async function submitCoachApplicationFromDraft(
+  draft: CoachApplicationDraft,
+  extras?: {
+    agree_terms?: boolean;
+    coach_id?: string;
+    account_mode?: string;
+    sandbox_visited?: boolean;
+    intro_call_email?: string;
+    wants_intro_call?: boolean;
+  },
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/feedback/coach-application`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      full_name: (draft.full_name ?? "").trim(),
+      email: (draft.email ?? "").trim(),
+      phone: (draft.phone ?? "").trim() || undefined,
+      handle: (draft.handle ?? "").trim(),
+      other_handles: (draft.other_handles ?? "").trim() || undefined,
+      combined_following: draft.combined_following ?? "",
+      interest_level: draft.interest_level ?? "",
+      monthly_estimate: draft.monthly_estimate ?? "",
+      plans_offered: (draft.plans_offered ?? "").trim(),
+      unique_value: (draft.unique_value ?? "").trim(),
+      anything_else: (draft.anything_else ?? "").trim() || undefined,
+      agree_terms: extras?.agree_terms ?? true,
+      coach_id: extras?.coach_id,
+      account_mode: extras?.account_mode,
+      sandbox_visited: extras?.sandbox_visited,
+      intro_call_email: extras?.intro_call_email,
+      wants_intro_call: extras?.wants_intro_call,
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    let message = `Something went wrong (HTTP ${res.status}).`;
+    try {
+      const detail: unknown = JSON.parse(body).detail;
+      if (typeof detail === "string" && detail.trim()) message = detail;
+    } catch {
+      /* keep default */
+    }
+    throw new Error(message);
+  }
 }
 
 function Section({

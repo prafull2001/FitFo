@@ -606,7 +606,7 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
   });
 }
 
-async function request<T>(path: string, init?: RequestOptions): Promise<T> {
+export async function request<T>(path: string, init?: RequestOptions): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   const idempotent = method === "GET" || method === "HEAD";
   const maxRetries = init?.retries ?? (idempotent ? DEFAULT_IDEMPOTENT_RETRIES : 0);

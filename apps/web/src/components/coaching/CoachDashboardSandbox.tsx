@@ -35,6 +35,7 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -64,19 +65,23 @@ import { clientHealth } from "./dashboard/health";
 import { waitingOnYou } from "./dashboard/inboxStatus";
 import type { AttentionItem } from "./dashboard/attention";
 import type { CohortClient } from "@/lib/coachingApi";
+import {
+  deriveLandingPriceLabel,
+  deriveRevenueSimulatorFromDraft,
+  deriveSandboxPersonaFromDraft,
+  loadCoachApplicationDraft,
+} from "@/lib/coachApplicationDraft";
 
 import {
   AUTO_REPLIES,
   ILLUSTRATIVE_PLATFORM_FEE_PCT,
   MESSAGE_THREADS,
   REVENUE_HISTORY,
-  REVENUE_SIMULATOR_DEFAULTS,
   REVENUE_SIMULATOR_LIMITS,
   REVENUE_TEXTS,
   SANDBOX_ASSIGNED_PLANS,
   SANDBOX_BRAIN_QA,
   SANDBOX_CHECKINS,
-  SANDBOX_COACH,
   SANDBOX_EXERCISES,
   SANDBOX_FUNNEL,
   SANDBOX_LANDING,
@@ -255,6 +260,8 @@ function RevenueChart({ data }: { data: RevenuePoint[] }) {
 type PlanFlowStep = "list" | "build" | "review";
 
 export function CoachDashboardSandbox() {
+  const searchParams = useSearchParams();
+  const returnToApplication = searchParams.get("return") === "application";
   const [view, setView] = useState<DashboardView>("today");
   const [drawerClient, setDrawerClient] = useState<CohortClient | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -277,6 +284,20 @@ export function CoachDashboardSandbox() {
   const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
 
   /* Plans state */
+  const applicationDraft = useMemo(() => loadCoachApplicationDraft(), []);
+  const coachPersona = useMemo(
+    () => deriveSandboxPersonaFromDraft(applicationDraft),
+    [applicationDraft],
+  );
+  const simulatorSeed = useMemo(
+    () => deriveRevenueSimulatorFromDraft(applicationDraft),
+    [applicationDraft],
+  );
+  const landingPriceLabel = useMemo(
+    () => deriveLandingPriceLabel(applicationDraft, simulatorSeed.tier1PriceDollars),
+    [applicationDraft, simulatorSeed.tier1PriceDollars],
+  );
+
   const [assignedPlans, setAssignedPlans] = useState<SandboxAssignedPlan[]>(SANDBOX_ASSIGNED_PLANS);
   const [planStep, setPlanStep] = useState<PlanFlowStep>("list");
   const [planClientId, setPlanClientId] = useState<string>("sb-sofia");
@@ -300,7 +321,11 @@ export function CoachDashboardSandbox() {
 
   /* Landing editor state */
   const [landingHeadline, setLandingHeadline] = useState<string>(SANDBOX_LANDING.headline);
-  const [landingSubhead, setLandingSubhead] = useState<string>(SANDBOX_LANDING.subhead);
+  const [landingSubhead, setLandingSubhead] = useState<string>(
+    () =>
+      applicationDraft?.unique_value?.trim().slice(0, 160) ||
+      SANDBOX_LANDING.subhead,
+  );
 
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const autoTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -650,17 +675,17 @@ export function CoachDashboardSandbox() {
   const profileMenuNode = profileMenuOpen ? (
     <div className="absolute top-14 right-4 z-50 w-64 overflow-hidden rounded-xl border border-border-soft bg-surface shadow-2xl shadow-black/40">
       <div className="border-b border-border-soft px-4 py-3">
-        <p className="text-sm font-semibold text-text-primary">{SANDBOX_COACH.name}</p>
+        <p className="text-sm font-semibold text-text-primary">{coachPersona.name}</p>
         <p className="text-xs text-text-muted">Demo coach — nothing here is real.</p>
       </div>
       <Link
-        href="/coaching/applications"
+        href={returnToApplication ? "/coaching/applications?sandbox=1&step=4" : "/coaching/applications?step=1"}
         className="block px-4 py-2.5 text-sm font-semibold text-amber-300 transition hover:bg-surface-muted/60"
       >
-        Apply to coach on FitFo →
+        {returnToApplication ? "Continue application →" : "Apply to coach on FitFo →"}
       </Link>
       <Link
-        href="/coaching/applications"
+        href={returnToApplication ? "/coaching/applications?sandbox=1&step=4" : "/coaching/applications"}
         className="block px-4 py-2.5 text-sm text-text-secondary transition hover:bg-surface-muted/60"
       >
         Exit the demo
@@ -706,7 +731,7 @@ export function CoachDashboardSandbox() {
         return (
           <TodayPanel
             overview={SANDBOX_OVERVIEW}
-            firstName={SANDBOX_COACH.first_name}
+            firstName={coachPersona.first_name}
             pendingPlanReviews={pendingPlanReviews}
             brainEnabled
             onClientPrimaryAction={handlePrimaryAction}
@@ -1582,7 +1607,7 @@ export function CoachDashboardSandbox() {
             </PanelCard>
 
             {/* Revenue simulator */}
-            <RevenueSimulatorCard />
+            <RevenueSimulatorCard seed={simulatorSeed} />
           </div>
         );
 
@@ -1726,7 +1751,7 @@ export function CoachDashboardSandbox() {
                   <div className="mx-auto max-w-[340px] rounded-[28px] border-4 border-border-soft bg-black p-4">
                     <div className="mx-auto mb-3 h-1.5 w-16 rounded-full bg-surface-muted" />
                     <p className="text-[10px] font-black uppercase tracking-[0.3em] text-amber-300">
-                      {SANDBOX_COACH.brand_name}
+                      {coachPersona.brand_name}
                     </p>
                     <h4 className="mt-2 text-xl leading-tight font-bold text-text-primary">
                       {landingHeadline || "Your headline"}
@@ -1742,7 +1767,7 @@ export function CoachDashboardSandbox() {
                       ))}
                     </div>
                     <div className="mt-4 rounded-xl bg-amber-400 px-3 py-2.5 text-center text-xs font-bold text-black">
-                      Start coaching — {SANDBOX_LANDING.priceLabel}
+                      Start coaching — {landingPriceLabel}
                     </div>
                   </div>
                 </div>
@@ -1764,7 +1789,7 @@ export function CoachDashboardSandbox() {
                   <input
                     id="sandbox-profile-name"
                     type="text"
-                    defaultValue={SANDBOX_COACH.name}
+                    defaultValue={coachPersona.name}
                     className="mt-1.5 h-10 w-full rounded-lg border border-border-soft bg-surface-muted px-3 text-sm text-text-primary outline-none focus:border-amber-400/60"
                   />
                 </div>
@@ -1775,7 +1800,7 @@ export function CoachDashboardSandbox() {
                   <input
                     id="sandbox-profile-brand"
                     type="text"
-                    defaultValue={SANDBOX_COACH.brand_name}
+                    defaultValue={coachPersona.brand_name}
                     className="mt-1.5 h-10 w-full rounded-lg border border-border-soft bg-surface-muted px-3 text-sm text-text-primary outline-none focus:border-amber-400/60"
                   />
                 </div>
@@ -1869,18 +1894,31 @@ export function CoachDashboardSandbox() {
           </div>
           <div className="flex items-center gap-2">
             <Link
-              href="/coaching/applications"
+              href={
+                returnToApplication
+                  ? "/coaching/applications?sandbox=1&step=4"
+                  : "/coaching/applications"
+              }
               className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/10 sm:text-sm"
             >
               <ArrowLeft size={13} aria-hidden />
-              Back to application
+              {returnToApplication ? "Back to application" : "Back to application"}
             </Link>
-            <Link
-              href="/coaching/applications"
-              className="inline-flex items-center rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-black transition hover:bg-amber-300 sm:text-sm"
-            >
-              Apply to coach
-            </Link>
+            {!returnToApplication ? (
+              <Link
+                href="/coaching/applications?step=1"
+                className="inline-flex items-center rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-black transition hover:bg-amber-300 sm:text-sm"
+              >
+                Apply to coach
+              </Link>
+            ) : (
+              <Link
+                href="/coaching/applications?sandbox=1&step=4"
+                className="inline-flex items-center rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-black transition hover:bg-amber-300 sm:text-sm"
+              >
+                Continue application →
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -1889,7 +1927,7 @@ export function CoachDashboardSandbox() {
           it hardcodes h-[100dvh], so clamp it to this slot's height. */}
       <div className="relative min-h-0 flex-1 [&>div:first-child]:!h-full">
         <CoachDashboardShell
-          coachName={SANDBOX_COACH.name}
+          coachName={coachPersona.name}
           view={view}
           sections={sections}
           onNavigate={navigate}
@@ -1970,20 +2008,23 @@ function AddExerciseRow({ onAdd }: { onAdd: (name: string) => void }) {
   );
 }
 
-function RevenueSimulatorCard() {
-  const [clients, setClients] = useState<number>(REVENUE_SIMULATOR_DEFAULTS.clients);
-  const [tier1Price, setTier1Price] = useState<number>(REVENUE_SIMULATOR_DEFAULTS.tier1PriceDollars);
-  const [tier2Price, setTier2Price] = useState<number>(REVENUE_SIMULATOR_DEFAULTS.tier2PriceDollars);
+function RevenueSimulatorCard({
+  seed,
+}: {
+  seed: ReturnType<typeof deriveRevenueSimulatorFromDraft>;
+}) {
+  const [tier1Clients, setTier1Clients] = useState<number>(seed.tier1Clients);
+  const [tier2Clients, setTier2Clients] = useState<number>(seed.tier2Clients);
+  const [tier1Price, setTier1Price] = useState<number>(seed.tier1PriceDollars);
+  const [tier2Price, setTier2Price] = useState<number>(seed.tier2PriceDollars);
 
   const projection = useMemo(() => {
-    const tier1Clients = Math.floor(clients / 2);
-    const tier2Clients = clients - tier1Clients;
     const grossDollars = tier1Clients * tier1Price + tier2Clients * tier2Price;
     const grossCents = Math.round(grossDollars * 100);
     const platformCutCents = Math.round(grossCents * (ILLUSTRATIVE_PLATFORM_FEE_PCT / 100));
     const takeHomeCents = grossCents - platformCutCents;
-    return { tier1Clients, tier2Clients, grossCents, platformCutCents, takeHomeCents };
-  }, [clients, tier1Price, tier2Price]);
+    return { grossCents, platformCutCents, takeHomeCents };
+  }, [tier1Clients, tier1Price, tier2Clients, tier2Price]);
 
   const slider = (
     id: string,
@@ -2018,21 +2059,46 @@ function RevenueSimulatorCard() {
   return (
     <PanelCard
       title="Revenue simulator"
-      hint="Drag the sliders — what could your business look like on FitFo?"
+      hint={
+        seed.sourcedFromApplication
+          ? "Prefilled from your application — drag the sliders to explore."
+          : "Drag the sliders — what could your business look like on FitFo?"
+      }
     >
       <div className="grid gap-5 p-4 sm:p-5 lg:grid-cols-2">
         <div className="space-y-6 rounded-xl border border-border-soft bg-surface-muted/40 p-4">
           {slider(
-            "sandbox-sim-clients",
-            "Number of clients",
-            String(clients),
-            clients,
-            REVENUE_SIMULATOR_LIMITS.clients.min,
-            REVENUE_SIMULATOR_LIMITS.clients.max,
-            REVENUE_SIMULATOR_LIMITS.clients.step,
+            "sandbox-sim-tier1-clients",
+            "Tier 1 clients",
+            String(tier1Clients),
+            tier1Clients,
+            REVENUE_SIMULATOR_LIMITS.tierClients.min,
+            REVENUE_SIMULATOR_LIMITS.tierClients.max,
+            REVENUE_SIMULATOR_LIMITS.tierClients.step,
             (raw) =>
-              setClients(
-                clampNumber(Number(raw), REVENUE_SIMULATOR_LIMITS.clients.min, REVENUE_SIMULATOR_LIMITS.clients.max),
+              setTier1Clients(
+                clampNumber(
+                  Number(raw),
+                  REVENUE_SIMULATOR_LIMITS.tierClients.min,
+                  REVENUE_SIMULATOR_LIMITS.tierClients.max,
+                ),
+              ),
+          )}
+          {slider(
+            "sandbox-sim-tier2-clients",
+            "Tier 2 clients",
+            String(tier2Clients),
+            tier2Clients,
+            REVENUE_SIMULATOR_LIMITS.tierClients.min,
+            REVENUE_SIMULATOR_LIMITS.tierClients.max,
+            REVENUE_SIMULATOR_LIMITS.tierClients.step,
+            (raw) =>
+              setTier2Clients(
+                clampNumber(
+                  Number(raw),
+                  REVENUE_SIMULATOR_LIMITS.tierClients.min,
+                  REVENUE_SIMULATOR_LIMITS.tierClients.max,
+                ),
               ),
           )}
           {slider(
@@ -2045,7 +2111,11 @@ function RevenueSimulatorCard() {
             REVENUE_SIMULATOR_LIMITS.tierPrice.step,
             (raw) =>
               setTier1Price(
-                clampNumber(Number(raw), REVENUE_SIMULATOR_LIMITS.tierPrice.min, REVENUE_SIMULATOR_LIMITS.tierPrice.max),
+                clampNumber(
+                  Number(raw),
+                  REVENUE_SIMULATOR_LIMITS.tierPrice.min,
+                  REVENUE_SIMULATOR_LIMITS.tierPrice.max,
+                ),
               ),
           )}
           {slider(
@@ -2058,18 +2128,24 @@ function RevenueSimulatorCard() {
             REVENUE_SIMULATOR_LIMITS.tierPrice.step,
             (raw) =>
               setTier2Price(
-                clampNumber(Number(raw), REVENUE_SIMULATOR_LIMITS.tierPrice.min, REVENUE_SIMULATOR_LIMITS.tierPrice.max),
+                clampNumber(
+                  Number(raw),
+                  REVENUE_SIMULATOR_LIMITS.tierPrice.min,
+                  REVENUE_SIMULATOR_LIMITS.tierPrice.max,
+                ),
               ),
           )}
           <p className="text-[11px] text-text-muted">
-            Clients split evenly across the two tiers for this demo.
+            {seed.singleTierOffer
+              ? "Most coaches start with one offer — leave Tier 2 at 0 if that is you."
+              : "Tier counts and prices are seeded from what you wrote in your application."}
           </p>
         </div>
 
         <div className="space-y-3 rounded-xl border border-border-soft bg-surface-muted/40 p-4">
           <h4 className="text-sm font-semibold text-text-primary">Projected monthly numbers</h4>
-          <Row label="Tier 1 clients" value={String(projection.tier1Clients)} muted />
-          <Row label="Tier 2 clients" value={String(projection.tier2Clients)} muted />
+          <Row label="Tier 1 clients" value={String(tier1Clients)} muted />
+          <Row label="Tier 2 clients" value={String(tier2Clients)} muted />
           <div className="my-1 h-px bg-border-soft" />
           <Row label="Gross monthly revenue" value={formatMoney(projection.grossCents)} big />
           <Row

@@ -631,6 +631,29 @@ class CoachApplicationRequest(BaseModel):
     unique_value: str = Field(..., min_length=20, max_length=4000)
     anything_else: Optional[str] = Field(None, max_length=4000)
     agree_terms: bool = Field(...)
+    coach_id: Optional[str] = Field(None, max_length=80)
+    account_mode: Optional[str] = Field(None, max_length=40)
+    sandbox_visited: Optional[bool] = None
+    intro_call_email: Optional[str] = Field(None, max_length=320)
+    wants_intro_call: Optional[bool] = None
+
+
+def _compose_application_metadata(body: CoachApplicationRequest) -> Optional[str]:
+    lines: list[str] = []
+    if body.account_mode:
+        lines.append(f"Application account mode: {body.account_mode}")
+    if body.coach_id:
+        lines.append(f"Coaching account id: {body.coach_id}")
+    if body.sandbox_visited is not None:
+        lines.append(f"Sandbox toured: {'yes' if body.sandbox_visited else 'no'}")
+    if body.wants_intro_call:
+        email = (body.intro_call_email or body.email or "").strip()
+        lines.append(f"Intro call requested: yes ({email or 'no email'})")
+    elif body.wants_intro_call is False:
+        lines.append("Intro call requested: no")
+    if not lines:
+        return None
+    return "\n".join(lines)
 
 
 def _is_unknown_column_error(exc: Exception) -> bool:
@@ -730,6 +753,9 @@ async def submit_coach_application(
     plans_offered = body.plans_offered.strip()
     unique_value = body.unique_value.strip()
     anything_else = (body.anything_else or "").strip() or None
+    metadata = _compose_application_metadata(body)
+    if metadata:
+        anything_else = f"{anything_else}\n\n{metadata}".strip() if anything_else else metadata
     user_agent = (request.headers.get("user-agent") or "")[:500] or None
 
     payload = {

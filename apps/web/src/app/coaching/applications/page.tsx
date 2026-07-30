@@ -1,20 +1,19 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 
 import { CoachingShell } from "@/components/coaching/CoachingShell";
 
-import { CoachApplicationForm } from "./CoachApplicationForm";
+import { CoachApplicationWizardClient } from "./CoachApplicationWizardClient";
 
 export const metadata: Metadata = {
   title: "Apply to coach on FitFo",
   description:
-    "Apply to coach on FitFo. Tell us about your audience, your offer, and how you'd bring clients to the platform — we review every application.",
+    "Apply to coach on FitFo. Create your coaching account, tell us about your audience, explore the live sandbox, and submit — we review every application by hand.",
   alternates: { canonical: "/coaching/applications" },
   robots: { index: true, follow: true },
   openGraph: {
     title: "Apply to coach on FitFo",
     description:
-      "Apply to coach on FitFo — tell us about your audience, your offer, and how you'd bring clients to the platform.",
+      "Four steps: account, application, live sandbox demo, submit — tell us about your audience and offer.",
     url: "/coaching/applications",
   },
 };
@@ -38,41 +37,13 @@ export default function CoachApplicationsPage() {
             Apply to <span className="text-primary">coach on FitFo</span>
           </h1>
           <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-text-secondary text-pretty sm:text-base">
-            Tell us about your audience, what you&apos;d offer, and how many
-            clients you could bring. We read every application and reply by
-            email — approved coaches get the app, programs, payments, and
-            operations handled for them.
+            Four steps — create your coaching account (or continue as guest), tell us about your
+            offer, tour the live sandbox, then submit. We read every application and, if you&apos;re
+            accepted, email you to schedule an introductory call.
           </p>
 
-          <ul className="mt-6 grid gap-3 sm:grid-cols-3">
-            {[
-              "Coach under your own brand",
-              "Get paid without building an app",
-              "We review every application by hand",
-            ].map((item) => (
-              <li
-                key={item}
-                className="rounded-2xl border border-border-soft bg-surface/60 px-4 py-3 text-sm text-text-secondary"
-              >
-                {item}
-              </li>
-            ))}
-          </ul>
-
-          <Link
-            href="/coaching/applications/sandbox"
-            className="mt-6 flex flex-col gap-1 rounded-2xl border border-border-soft bg-surface/60 px-5 py-4 transition hover:border-primary hover:bg-surface"
-          >
-            <span className="text-[15px] font-semibold text-text-primary">
-              Take a look inside the coach dashboard →
-            </span>
-            <span className="text-sm text-text-secondary">
-              Explore a sandbox demo before you apply — no account needed.
-            </span>
-          </Link>
-
           <div className="mt-10">
-            <CoachApplicationForm />
+            <CoachApplicationWizardClient />
           </div>
         </section>
       </main>

@@ -281,12 +281,12 @@ export default function WorkoutRestOverlay({
               <RestCoachTipCard tip={restCoachTip} onJoin={onRestTipJoin} />
             </View>
           ) : null}
-        </ScrollView>
 
-        {/* Sibling of ScrollView so vertical paging doesn't fight the timer scroll. */}
-        <View style={styles.feedWrap}>
-          <RestCreatorScrollFeed />
-        </View>
+          {/* Compact teaser under "Up next" — tapping it opens the full-screen
+              in-app TikTok feed (its own Modal, so paging never fights this
+              scroll and the timer keeps running behind it). */}
+          <RestCreatorScrollFeed remainingSec={remaining} />
+        </ScrollView>
       </View>
 
       {/* Continue button */}
@@ -321,21 +321,12 @@ const styles = StyleSheet.create({
     minHeight: 0,
   },
   scroll: {
-    flexGrow: 0,
-    flexShrink: 1,
+    flex: 1,
     minHeight: 0,
   },
   scrollContent: {
     gap: 16,
-    paddingBottom: 4,
-  },
-  feedWrap: {
-    // The browse feed takes every point the timer content doesn't need —
-    // full-bleed TikTok-style window instead of a fixed 340pt block that
-    // squeezed the ring on small devices.
-    flexGrow: 1,
-    flexShrink: 1,
-    minHeight: 240,
+    paddingBottom: 12,
   },
   headerRow: {
     flexDirection: "row",

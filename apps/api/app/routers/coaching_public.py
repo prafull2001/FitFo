@@ -162,6 +162,27 @@ def list_coaches() -> JSONResponse:
     return cached_json_response({"coaches": coaches}, cache_control=CACHE_COACHES)
 
 
+@router.get("/rest-clips")
+def rest_browse_clips(
+    handles: str = Query(
+        "",
+        max_length=200,
+        description="Comma-separated creator handles, e.g. 'nunoliftz,jesse_wilson7'.",
+    ),
+    limit: int = Query(30, ge=1, le=60),
+) -> Dict[str, Any]:
+    """Real creator TikTok posts for the in-workout rest browse feed."""
+    from app.services import rest_browse_clips as clips_service
+
+    parsed = [part for part in (handles or "").split(",") if part.strip()]
+    try:
+        clips = clips_service.list_rest_browse_clips(parsed, limit=limit)
+    except Exception:  # noqa: BLE001 — never break the rest overlay
+        _LOG.exception("rest-clips failed")
+        clips = []
+    return {"clips": clips}
+
+
 @router.get("/rest-tip")
 def rest_coach_tip(
     rest_seed: Optional[str] = Query(default=None, max_length=80),

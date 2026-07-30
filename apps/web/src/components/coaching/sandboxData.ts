@@ -815,16 +815,17 @@ export const OVERVIEW_STATS = {
   nextPayoutDateLabel: "Friday",
 } as const;
 
-export const ILLUSTRATIVE_PLATFORM_FEE_PCT = 10;
+export const ILLUSTRATIVE_PLATFORM_FEE_PCT = 30;
 
 export const REVENUE_SIMULATOR_DEFAULTS = {
-  clients: 20,
+  tier1Clients: 70,
+  tier2Clients: 0,
   tier1PriceDollars: 99,
   tier2PriceDollars: 199,
 } as const;
 
 export const REVENUE_SIMULATOR_LIMITS = {
-  clients: { min: 1, max: 200, step: 1 },
+  tierClients: { min: 0, max: 200, step: 1 },
   tierPrice: { min: 19, max: 999, step: 5 },
 } as const;
 
