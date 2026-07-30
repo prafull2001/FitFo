@@ -61,7 +61,9 @@ export async function POST(request: NextRequest) {
   if (struggle) audience_quiz.struggle = struggle;
   if (commitment) audience_quiz.commitment = commitment;
 
-  const upstream = await fetch(`${coachingApiBaseUrl()}/coaching/presale`, {
+  const apiBase = coachingApiBaseUrl();
+
+  const upstream = await fetch(`${apiBase}/coaching/presale`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
@@ -109,12 +111,49 @@ export async function POST(request: NextRequest) {
     phone,
   });
   if (discount) params.set("discount", discount);
+  const checkout_path = `/jesse/checkout?${params.toString()}`;
+
+  // Start embedded Stripe Checkout so the static /jesse modal can mount pay
+  // in-place (same pattern as Jacob & Nuno), without a full-page redirect.
+  let client_secret: string | null = null;
+  let publishable_key: string | null = null;
+  let session_id: string | null = null;
+  try {
+    const checkoutRes = await fetch(`${apiBase}/coaching/checkout/coaching`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        handle: JESSE_HANDLE,
+        email,
+        phone,
+        name,
+        discount_code: discount || undefined,
+        audience_quiz,
+      }),
+      cache: "no-store",
+    });
+    if (checkoutRes.ok) {
+      const session = (await checkoutRes.json()) as {
+        client_secret?: string;
+        publishable_key?: string;
+        session_id?: string;
+      };
+      client_secret = session.client_secret ?? null;
+      publishable_key = session.publishable_key ?? null;
+      session_id = session.session_id ?? null;
+    }
+  } catch {
+    /* fall through — client can still use checkout_path */
+  }
 
   return NextResponse.json({
     ok: true,
     pay: true,
     coach_id: lead.coach_id ?? null,
     lead_id: lead.lead_id ?? null,
-    checkout_path: `/jesse/checkout?${params.toString()}`,
+    checkout_path,
+    client_secret,
+    publishable_key,
+    session_id,
   });
 }

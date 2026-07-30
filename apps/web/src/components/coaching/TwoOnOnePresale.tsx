@@ -1274,7 +1274,7 @@ function PresaleModal({
                 </div>
 
                 <div className="border border-white/12 p-5 text-left">
-                  <span className="label text-white/45">Community · cheaper option</span>
+                  <span className="label text-white/45">Community</span>
                   <div className="mt-3 flex items-baseline gap-2">
                     <span className="text-[20px] font-semibold text-white">$29.99</span>
                     <span className="text-[13px] text-white/50">/mo</span>
