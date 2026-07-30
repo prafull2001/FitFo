@@ -320,6 +320,50 @@ class ProgramAgentV2CandidatesTests(unittest.TestCase):
             bundle.review_reasons,
         )
 
+    def test_pain_triggers_are_scoped_to_the_reported_region(self):
+        shoulder_context = _ctx(
+            intake={
+                "extra": {
+                    "pain_flags": ["shoulder", "lower_back"],
+                    "pain_triggers": {
+                        "shoulder": ["curls_or_extensions"],
+                        "lower_back": ["hip_hinging"],
+                    },
+                },
+            },
+            profile={"pain_flags": ["shoulder", "lower_back"]},
+        )
+        # Shoulder curls/extensions must not eliminate elbow-tagged arm curls,
+        # and lower-back hinging must not eliminate knee-tagged leg curls.
+        self.assertGreater(
+            rank_exercises_for_role(
+                shoulder_context, "biceps_supinated_isolation"
+            ).coverage.returned_count,
+            0,
+        )
+        self.assertGreater(
+            rank_exercises_for_role(
+                shoulder_context, "hamstring_isolation"
+            ).coverage.returned_count,
+            0,
+        )
+
+        elbow_context = _ctx(
+            intake={
+                "extra": {
+                    "pain_flags": ["elbow"],
+                    "pain_triggers": {"elbow": ["curls_or_extensions"]},
+                },
+            },
+            profile={"pain_flags": ["elbow"]},
+        )
+        self.assertEqual(
+            rank_exercises_for_role(
+                elbow_context, "biceps_supinated_isolation"
+            ).coverage.returned_count,
+            0,
+        )
+
     def test_pain_region_only_retains_with_penalty(self):
         ranked = rank_exercises_for_role(
             _ctx(

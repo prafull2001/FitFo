@@ -24,9 +24,12 @@ INITIAL_WEEK_PLANNER_SYSTEM_PROMPT = """You are selecting exercises for Week 1 o
 Follow the supplied split, schedule, workouts, and slot order exactly.
 
 For every slot:
-- include it (every slot is required — never omit a slot)
-- use an allowed role
-- choose one exercise from the supplied candidate list for that exact role
+- include every required slot
+- include an optional slot only when its selected role has a supplied candidate
+- omit an optional slot when all of its candidate lists are empty, and explain
+  that a pain-safe coach substitution is required
+- for included slots, use an allowed role and choose one exercise from the
+  supplied candidate list for that exact role
 
 Use client goals, weak points, body-focus priorities, exercise preferences,
 recent training continuity, pain warnings, and candidate ranks or signals.
@@ -50,7 +53,7 @@ Return only the structured planning decision.
 
 You must not:
 - invent exercises, roles, slots, or workouts
-- omit any slot
+- omit a required slot
 - change the split or reorder workouts
 - add weeks
 - choose exercises from another role's candidate list
