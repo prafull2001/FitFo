@@ -4604,27 +4604,28 @@ function BuildStep(props: {
           </div>
 
           <aside className="order-1 space-y-3 xl:order-2 xl:sticky xl:top-20 xl:self-start">
-              <div className="space-y-2 rounded-2xl border border-border-soft bg-surface p-3">
-                <p className="px-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+              <div className="space-y-1.5 rounded-2xl border border-border-soft bg-surface p-2.5">
+                <p className="px-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-text-muted">
                   Jump to
                 </p>
-                {[
-                  { key: "workout" as const, label: "Workouts" },
-                  { key: "cardio" as const, label: "Cardio" },
-                  ...(showNutritionTab
-                    ? [{ key: "nutrition" as const, label: "Nutrition" }]
-                    : []),
-                ].map((section) => (
-                  <button
-                    key={section.key}
-                    type="button"
-                    onClick={() => scrollToSection(section.key)}
-                    className="flex w-full items-center justify-between rounded-lg bg-primary px-3 py-2 text-[12px] font-bold text-black transition hover:bg-primary-bright"
-                  >
-                    {section.label}
-                    <ArrowRight size={14} strokeWidth={2.5} />
-                  </button>
-                ))}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { key: "workout" as const, label: "Workouts" },
+                    { key: "cardio" as const, label: "Cardio" },
+                    ...(showNutritionTab
+                      ? [{ key: "nutrition" as const, label: "Nutrition" }]
+                      : []),
+                  ].map((section) => (
+                    <button
+                      key={section.key}
+                      type="button"
+                      onClick={() => scrollToSection(section.key)}
+                      className="flex min-w-0 items-center justify-center rounded-lg bg-primary px-1.5 py-2 text-[10.5px] font-bold text-black transition hover:bg-primary-bright"
+                    >
+                      {section.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               {hasClientContext ? (
                 <ClientContextPanel

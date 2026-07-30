@@ -533,13 +533,9 @@ function SidebarFact({
   wide?: boolean;
 }) {
   return (
-    <div
-      className={`min-w-0 rounded-lg border border-border-soft/70 bg-bg/40 px-2.5 py-2 ${
-        wide ? "col-span-2" : ""
-      }`}
-    >
-      <p className="text-[9px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
-      <p className="mt-0.5 truncate text-[11.5px] font-medium leading-snug text-text-primary" title={value}>
+    <div className={`min-w-0 ${wide ? "col-span-2" : ""}`}>
+      <p className="text-[8.5px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
+      <p className="truncate text-[11.5px] font-medium leading-snug text-text-primary" title={value}>
         {value}
       </p>
     </div>
@@ -557,8 +553,8 @@ function SidebarChipGroup({
 }) {
   if (!items.length) return null;
   return (
-    <div className="space-y-1">
-      <p className="text-[9px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
+    <div className="space-y-0.5">
+      <p className="text-[8.5px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
       <div className="flex flex-wrap gap-1">
         {items.map((item, i) => (
           <Chip key={`${label}-${i}`} tone={tone}>
@@ -584,9 +580,9 @@ function ClientContextSidebar({
   const nutrition = [ctx.nutritionPhase, ctx.diet].filter(Boolean).join(" · ");
 
   return (
-    <div className={`${className ?? panelCard} space-y-3 p-3.5`}>
+    <div className={`${className ?? panelCard} space-y-2.5 p-3`}>
       <div className="flex items-center gap-2.5">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/15 text-[10px] font-bold text-primary-bright">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/15 text-[9px] font-bold text-primary-bright">
           {ctx.photoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -598,16 +594,16 @@ function ClientContextSidebar({
           ) : initials ? (
             initials
           ) : (
-            <User size={15} />
+              <User size={14} />
           )}
         </span>
         <div className="min-w-0">
-          <h3 className="truncate text-[14px] font-semibold text-text-primary">{ctx.name}</h3>
-          <p className="text-[10.5px] text-text-muted">Intake &amp; onboarding</p>
+          <h3 className="truncate text-[13px] font-semibold text-text-primary">{ctx.name}</h3>
+          <p className="text-[10px] text-text-muted">Intake &amp; onboarding</p>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-y border-border-soft py-2">
         {ctx.goal ? <SidebarFact label="Goal" value={ctx.goal} /> : null}
         {ctx.experience ? <SidebarFact label="Experience" value={ctx.experience} /> : null}
         {schedule ? <SidebarFact label="Schedule" value={schedule} /> : null}
@@ -617,42 +613,45 @@ function ClientContextSidebar({
         {ctx.preferredSplit ? <SidebarFact label="Split" value={ctx.preferredSplit} wide /> : null}
       </div>
 
-      <div className="space-y-2 border-t border-border-soft pt-2.5">
+      <div className="space-y-1.5">
         <SidebarChipGroup label="Equipment" items={ctx.equipment} />
 
         {ctx.injuries ? (
-          <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-2.5 py-2">
-            <p className="flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide text-red-300">
-              <AlertTriangle size={11} /> Injuries / limits
+          <div className="rounded-md border border-red-500/35 bg-red-500/10 px-2 py-1.5">
+            <p className="flex items-center gap-1 text-[8.5px] font-semibold uppercase tracking-wide text-red-300">
+              <AlertTriangle size={10} /> Injuries / limits
             </p>
-            <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-red-100/90" title={ctx.injuries}>
+            <p className="line-clamp-1 text-[11px] leading-snug text-red-100/90" title={ctx.injuries}>
               {ctx.injuries}
             </p>
           </div>
         ) : null}
 
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-1.5 sm:grid-cols-2">
           <SidebarChipGroup label="Avoid" items={ctx.avoidExercises} tone="avoid" />
           <SidebarChipGroup label="Weak points" items={ctx.weakPoints} />
         </div>
         <SidebarChipGroup label="Training days" items={ctx.trainingDays} />
       </div>
 
-      {ctx.goalDetail ? (
-        <div className="border-t border-border-soft pt-2.5">
-          <p className="text-[9px] font-semibold uppercase tracking-wide text-text-muted">Goal detail</p>
-          <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-text-secondary" title={ctx.goalDetail}>
-            {ctx.goalDetail}
-          </p>
-        </div>
-      ) : null}
-
-      {ctx.notes.length ? (
-        <div className="border-t border-border-soft pt-2.5">
-          <p className="text-[9px] font-semibold uppercase tracking-wide text-text-muted">Notes</p>
-          <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-text-secondary" title={ctx.notes.join(" · ")}>
-            {ctx.notes.join(" · ")}
-          </p>
+      {ctx.goalDetail || ctx.notes.length ? (
+        <div className="grid grid-cols-2 gap-2 border-t border-border-soft pt-2">
+          {ctx.goalDetail ? (
+            <div className="min-w-0">
+              <p className="text-[8.5px] font-semibold uppercase tracking-wide text-text-muted">Goal detail</p>
+              <p className="line-clamp-1 text-[11px] leading-snug text-text-secondary" title={ctx.goalDetail}>
+                {ctx.goalDetail}
+              </p>
+            </div>
+          ) : null}
+          {ctx.notes.length ? (
+            <div className="min-w-0">
+              <p className="text-[8.5px] font-semibold uppercase tracking-wide text-text-muted">Notes</p>
+              <p className="line-clamp-1 text-[11px] leading-snug text-text-secondary" title={ctx.notes.join(" · ")}>
+                {ctx.notes.join(" · ")}
+              </p>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
