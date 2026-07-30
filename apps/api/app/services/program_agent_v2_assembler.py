@@ -60,6 +60,9 @@ from app.services.program_agent_v2_splits import (
     SplitSkeleton,
     get_split_skeleton,
 )
+from app.services.program_agent_v2_skeleton_builder import (
+    augmented_skeleton_for_context,
+)
 from app.services.program_agent_v2_taxonomy import (
     PAIN_TRIGGER_TAGS,
     role_rep_range,
@@ -956,7 +959,9 @@ def preview_assembled_initial_week(
     decision = planning
     try:
         split_selection = select_initial_split(context)
-        split = get_split_skeleton(split_selection.split_id)
+        split, _augmentation_reasons = augmented_skeleton_for_context(
+            context, get_split_skeleton(split_selection.split_id)
+        )
         schedule = schedule_initial_week(context, split)
         candidate_bundle = build_split_candidate_bundle(
             context,

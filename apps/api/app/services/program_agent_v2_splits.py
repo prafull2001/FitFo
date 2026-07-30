@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.services.program_agent_v2_roles import (
     CORE_ROLES,
     FULL_BODY_OPTIONAL_ROLES,
+    HIP_ISOLATION_ROLES,
     get_role_definition,
     list_role_definitions,
 )
@@ -27,6 +28,12 @@ from app.services.program_agent_v2_taxonomy import (
 
 _SNAKE = re.compile(r"^[a-z][a-z0-9_]*$")
 _TAG = re.compile(r"^[a-z][a-z0-9_]*$")
+
+# Upper bound on slots in a single workout. Static skeletons stay well under
+# this; the headroom exists so the volume-ledger augmentation pass can append
+# deficit-filling optional slots. Session length, not this cap, is what
+# actually trims a workout — see ``max_slots_for_minutes`` in schedule.py.
+MAX_SLOTS_PER_WORKOUT = 10
 
 
 def _norm_tag(raw: object) -> str:
@@ -180,8 +187,10 @@ class WorkoutRoleSkeleton(BaseModel):
 
     @model_validator(mode="after")
     def _validate_slots(self) -> WorkoutRoleSkeleton:
-        if len(self.slots) > 7:
-            raise ValueError("no workout can have more than seven slots")
+        if len(self.slots) > MAX_SLOTS_PER_WORKOUT:
+            raise ValueError(
+                f"no workout can have more than {MAX_SLOTS_PER_WORKOUT} slots"
+            )
         slot_ids = [s.slot_id for s in self.slots]
         orders = [s.order for s in self.slots]
         if len(slot_ids) != len(set(slot_ids)):
@@ -345,19 +354,45 @@ _LEGS_A_SLOTS = (
         "Hamstring isolation.",
     ),
     _req("legs_a_calf_isolation", 5, ProgramRoleId.CALF_ISOLATION, "Calf isolation."),
+    _reqm(
+        "legs_a_core",
+        6,
+        ProgramRoleId.CORE_FLEXION,
+        (*CORE_ROLES, ProgramRoleId.CALF_ISOLATION),
+        "Core or calf finisher.",
+    ),
 )
 
 _LEGS_B_SLOTS = (
     _req("legs_b_primary_hinge", 1, ProgramRoleId.PRIMARY_HINGE, "Primary hinge compound."),
     _req("legs_b_secondary_squat", 2, ProgramRoleId.SECONDARY_SQUAT, "Supporting squat."),
-    _req(
+    _reqm(
         "legs_b_hip_extension",
         3,
         ProgramRoleId.HIP_EXTENSION,
-        "Hip-extension compound.",
+        (
+            ProgramRoleId.HIP_EXTENSION,
+            ProgramRoleId.GLUTE_ISOLATION,
+            *HIP_ISOLATION_ROLES,
+        ),
+        "Hip-extension compound or glute/hip isolation.",
     ),
     _req("legs_b_quad_isolation", 4, ProgramRoleId.QUAD_ISOLATION, "Quad isolation."),
     _req("legs_b_calf_isolation", 5, ProgramRoleId.CALF_ISOLATION, "Calf isolation."),
+    _reqm(
+        "legs_b_core",
+        6,
+        ProgramRoleId.CORE_FLEXION,
+        (*CORE_ROLES, ProgramRoleId.CALF_ISOLATION),
+        "Core or calf finisher.",
+    ),
+    # Legs B is hinge-led but had zero knee-flexion work before this slot.
+    _req(
+        "legs_b_hamstring_isolation",
+        7,
+        ProgramRoleId.HAMSTRING_ISOLATION,
+        "Hamstring isolation.",
+    ),
 )
 
 
@@ -566,8 +601,9 @@ _UPPER_LOWER_FULL_3 = SplitSkeleton(
                     (
                         ProgramRoleId.LATERAL_DELT_ISOLATION,
                         ProgramRoleId.REAR_DELT_ISOLATION,
+                        ProgramRoleId.TRAP_ISOLATION,
                     ),
-                    "Delt isolation.",
+                    "Delt or trap isolation.",
                 ),
                 _reqm(
                     "u_arm_optional",
@@ -625,6 +661,7 @@ _UPPER_LOWER_FULL_3 = SplitSkeleton(
                         ProgramRoleId.QUAD_ISOLATION,
                         ProgramRoleId.HIP_EXTENSION,
                         ProgramRoleId.GLUTE_ISOLATION,
+                        *HIP_ISOLATION_ROLES,
                     ),
                     "Lower-body accessory.",
                 ),
@@ -729,11 +766,16 @@ _UPPER_LOWER_4 = SplitSkeleton(
                     ProgramRoleId.SECONDARY_VERTICAL_PULL,
                     "Supporting vertical pull.",
                 ),
-                _req(
-                    "ua_lateral_delt",
+                _reqm(
+                    "ua_delt_or_chest",
                     5,
                     ProgramRoleId.LATERAL_DELT_ISOLATION,
-                    "Lateral delt isolation.",
+                    (
+                        ProgramRoleId.LATERAL_DELT_ISOLATION,
+                        ProgramRoleId.REAR_DELT_ISOLATION,
+                        ProgramRoleId.CHEST_ISOLATION,
+                    ),
+                    "Delt or chest isolation.",
                 ),
                 _reqm(
                     "ua_arms",
@@ -833,11 +875,17 @@ _UPPER_LOWER_4 = SplitSkeleton(
                     ProgramRoleId.SECONDARY_HORIZONTAL_PULL,
                     "Supporting horizontal pull.",
                 ),
-                _req(
-                    "ub_rear_delt",
+                _reqm(
+                    "ub_delt_or_lat",
                     5,
                     ProgramRoleId.REAR_DELT_ISOLATION,
-                    "Rear delt isolation.",
+                    (
+                        ProgramRoleId.REAR_DELT_ISOLATION,
+                        ProgramRoleId.LATERAL_DELT_ISOLATION,
+                        ProgramRoleId.LAT_ISOLATION,
+                        ProgramRoleId.TRAP_ISOLATION,
+                    ),
+                    "Delt, lat, or trap isolation.",
                 ),
                 _reqm(
                     "ub_arms",
@@ -902,8 +950,12 @@ _UPPER_LOWER_4 = SplitSkeleton(
                     "lb_glute_or_core",
                     7,
                     ProgramRoleId.GLUTE_ISOLATION,
-                    (ProgramRoleId.GLUTE_ISOLATION, *CORE_ROLES),
-                    "Glute isolation or core.",
+                    (
+                        ProgramRoleId.GLUTE_ISOLATION,
+                        *HIP_ISOLATION_ROLES,
+                        *CORE_ROLES,
+                    ),
+                    "Glute, hip, or core isolation.",
                 ),
             ),
         ),
@@ -935,11 +987,15 @@ _PPL_UPPER_LOWER_5 = SplitSkeleton(
                     ProgramRoleId.SECONDARY_VERTICAL_PRESS,
                     "Supporting vertical press.",
                 ),
-                _req(
-                    "push_lateral_delt",
+                _reqm(
+                    "push_side_or_rear_delt",
                     3,
                     ProgramRoleId.LATERAL_DELT_ISOLATION,
-                    "Lateral delt isolation.",
+                    (
+                        ProgramRoleId.LATERAL_DELT_ISOLATION,
+                        ProgramRoleId.REAR_DELT_ISOLATION,
+                    ),
+                    "Side or rear delt isolation.",
                 ),
                 _req(
                     "push_triceps_pressdown",
@@ -1025,6 +1081,13 @@ _PPL_UPPER_LOWER_5 = SplitSkeleton(
                     ProgramRoleId.CALF_ISOLATION,
                     "Calf isolation.",
                 ),
+                _reqm(
+                    "legs_core",
+                    6,
+                    ProgramRoleId.CORE_FLEXION,
+                    CORE_ROLES,
+                    "Core finisher.",
+                ),
             ),
         ),
         _workout(
@@ -1075,8 +1138,9 @@ _PPL_UPPER_LOWER_5 = SplitSkeleton(
                         ProgramRoleId.CHEST_ISOLATION,
                         ProgramRoleId.LAT_ISOLATION,
                         ProgramRoleId.REAR_DELT_ISOLATION,
+                        ProgramRoleId.LATERAL_DELT_ISOLATION,
                     ),
-                    "Chest, lat, or rear-delt isolation.",
+                    "Chest, lat, or delt isolation.",
                 ),
                 _reqm(
                     "upper_triceps",
@@ -1131,8 +1195,12 @@ _PPL_UPPER_LOWER_5 = SplitSkeleton(
                     "lower_glute_or_core",
                     7,
                     ProgramRoleId.GLUTE_ISOLATION,
-                    (ProgramRoleId.GLUTE_ISOLATION, *CORE_ROLES),
-                    "Glute isolation or core.",
+                    (
+                        ProgramRoleId.GLUTE_ISOLATION,
+                        *HIP_ISOLATION_ROLES,
+                        *CORE_ROLES,
+                    ),
+                    "Glute, hip, or core isolation.",
                 ),
             ),
         ),
@@ -1158,11 +1226,15 @@ _PPL_6 = SplitSkeleton(
                     ProgramRoleId.PRIMARY_HORIZONTAL_PRESS,
                     "Primary horizontal press.",
                 ),
-                _req(
-                    "push_a_secondary_vertical_press",
+                _reqm(
+                    "push_a_secondary_press",
                     2,
                     ProgramRoleId.SECONDARY_VERTICAL_PRESS,
-                    "Supporting vertical press.",
+                    (
+                        ProgramRoleId.SECONDARY_VERTICAL_PRESS,
+                        ProgramRoleId.SECONDARY_HORIZONTAL_PRESS,
+                    ),
+                    "Supporting press.",
                 ),
                 _req(
                     "push_a_lateral_delt",
@@ -1181,6 +1253,16 @@ _PPL_6 = SplitSkeleton(
                     5,
                     ProgramRoleId.CHEST_ISOLATION,
                     "Chest isolation.",
+                ),
+                _reqm(
+                    "push_a_rear_or_side_delt",
+                    6,
+                    ProgramRoleId.REAR_DELT_ISOLATION,
+                    (
+                        ProgramRoleId.REAR_DELT_ISOLATION,
+                        ProgramRoleId.LATERAL_DELT_ISOLATION,
+                    ),
+                    "Rear or side delt isolation.",
                 ),
             ),
         ),
@@ -1214,11 +1296,12 @@ _PPL_6 = SplitSkeleton(
                     ProgramRoleId.BICEPS_SUPINATED_ISOLATION,
                     "Supinated biceps isolation.",
                 ),
-                _req(
-                    "pull_a_lat_isolation",
+                _reqm(
+                    "pull_a_lat_or_trap",
                     5,
                     ProgramRoleId.LAT_ISOLATION,
-                    "Lat isolation.",
+                    (ProgramRoleId.LAT_ISOLATION, ProgramRoleId.TRAP_ISOLATION),
+                    "Lat or trap isolation.",
                 ),
             ),
         ),
@@ -1265,6 +1348,16 @@ _PPL_6 = SplitSkeleton(
                     ProgramRoleId.CHEST_ISOLATION,
                     "Chest isolation.",
                 ),
+                _reqm(
+                    "push_b_rear_or_side_delt",
+                    6,
+                    ProgramRoleId.REAR_DELT_ISOLATION,
+                    (
+                        ProgramRoleId.REAR_DELT_ISOLATION,
+                        ProgramRoleId.LATERAL_DELT_ISOLATION,
+                    ),
+                    "Rear or side delt isolation.",
+                ),
             ),
         ),
         _workout(
@@ -1297,11 +1390,12 @@ _PPL_6 = SplitSkeleton(
                     ProgramRoleId.BICEPS_NEUTRAL_ISOLATION,
                     "Neutral-grip biceps isolation.",
                 ),
-                _req(
-                    "pull_b_lat_isolation",
+                _reqm(
+                    "pull_b_lat_or_trap",
                     5,
                     ProgramRoleId.LAT_ISOLATION,
-                    "Lat isolation.",
+                    (ProgramRoleId.LAT_ISOLATION, ProgramRoleId.TRAP_ISOLATION),
+                    "Lat or trap isolation.",
                 ),
             ),
         ),
@@ -1352,11 +1446,22 @@ _ARNOLD_6 = SplitSkeleton(
                     ProgramRoleId.CHEST_ISOLATION,
                     "Chest isolation.",
                 ),
-                _req(
-                    "cba_lat_isolation",
+                _reqm(
+                    "cba_lat_or_trap",
                     5,
                     ProgramRoleId.LAT_ISOLATION,
-                    "Lat isolation.",
+                    (ProgramRoleId.LAT_ISOLATION, ProgramRoleId.TRAP_ISOLATION),
+                    "Lat or trap isolation.",
+                ),
+                _reqm(
+                    "cba_secondary_press",
+                    6,
+                    ProgramRoleId.SECONDARY_HORIZONTAL_PRESS,
+                    (
+                        ProgramRoleId.SECONDARY_HORIZONTAL_PRESS,
+                        ProgramRoleId.CHEST_ISOLATION,
+                    ),
+                    "Second chest press or isolation.",
                 ),
             ),
         ),
@@ -1390,11 +1495,21 @@ _ARNOLD_6 = SplitSkeleton(
                     ProgramRoleId.TRICEPS_PRESSDOWN_ISOLATION,
                     "Triceps pressdown isolation.",
                 ),
-                _req(
-                    "saa_rear_delt",
+                _reqm(
+                    "saa_rear_or_side_delt",
                     5,
                     ProgramRoleId.REAR_DELT_ISOLATION,
-                    "Rear delt isolation.",
+                    (
+                        ProgramRoleId.REAR_DELT_ISOLATION,
+                        ProgramRoleId.LATERAL_DELT_ISOLATION,
+                    ),
+                    "Rear or side delt isolation.",
+                ),
+                _req(
+                    "saa_biceps_neutral",
+                    6,
+                    ProgramRoleId.BICEPS_NEUTRAL_ISOLATION,
+                    "Neutral-grip biceps isolation.",
                 ),
             ),
         ),
@@ -1435,11 +1550,12 @@ _ARNOLD_6 = SplitSkeleton(
                     ProgramRoleId.CHEST_ISOLATION,
                     "Chest isolation.",
                 ),
-                _req(
-                    "cbb_lat_isolation",
+                _reqm(
+                    "cbb_lat_or_trap",
                     5,
                     ProgramRoleId.LAT_ISOLATION,
-                    "Lat isolation.",
+                    (ProgramRoleId.LAT_ISOLATION, ProgramRoleId.TRAP_ISOLATION),
+                    "Lat or trap isolation.",
                 ),
             ),
         ),
@@ -1473,11 +1589,21 @@ _ARNOLD_6 = SplitSkeleton(
                     ProgramRoleId.TRICEPS_OVERHEAD_ISOLATION,
                     "Overhead triceps isolation.",
                 ),
-                _req(
-                    "sab_rear_delt",
+                _reqm(
+                    "sab_rear_or_side_delt",
                     5,
                     ProgramRoleId.REAR_DELT_ISOLATION,
-                    "Rear delt isolation.",
+                    (
+                        ProgramRoleId.REAR_DELT_ISOLATION,
+                        ProgramRoleId.LATERAL_DELT_ISOLATION,
+                    ),
+                    "Rear or side delt isolation.",
+                ),
+                _req(
+                    "sab_biceps_supinated",
+                    6,
+                    ProgramRoleId.BICEPS_SUPINATED_ISOLATION,
+                    "Supinated biceps isolation.",
                 ),
             ),
         ),

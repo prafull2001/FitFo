@@ -51,6 +51,9 @@ from app.services.program_agent_v2_splits import (
     SplitSkeleton,
     get_split_skeleton,
 )
+from app.services.program_agent_v2_skeleton_builder import (
+    augmented_skeleton_for_context,
+)
 
 
 class InitialWeekPlannerModelClient(Protocol):
@@ -452,7 +455,9 @@ def generate_initial_week_planning_decision(
 
     try:
         split_selection = select_initial_split(context)
-        split = get_split_skeleton(split_selection.split_id)
+        split, _augmentation_reasons = augmented_skeleton_for_context(
+            context, get_split_skeleton(split_selection.split_id)
+        )
         schedule = schedule_initial_week(context, split)
     except ValueError as exc:
         return _blocked_output(block_reasons=(str(exc),))
@@ -510,7 +515,9 @@ def preview_initial_week_planning(
     if not blockers:
         try:
             split_selection = select_initial_split(context)
-            split = get_split_skeleton(split_selection.split_id)
+            split, _augmentation_reasons = augmented_skeleton_for_context(
+                context, get_split_skeleton(split_selection.split_id)
+            )
             schedule = schedule_initial_week(context, split)
             candidate_bundle = build_split_candidate_bundle(
                 context,

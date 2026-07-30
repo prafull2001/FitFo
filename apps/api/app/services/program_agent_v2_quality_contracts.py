@@ -85,6 +85,9 @@ class QualityFindingCode(str, Enum):
     SPLIT_STRUCTURE_MISMATCH = "split_structure_mismatch"
     TIME_INELIGIBLE_SLOT_SELECTED = "time_ineligible_slot_selected"
     REQUIRED_COACH_REVIEW_MISSING = "required_coach_review_missing"
+    # Volume ledger — severity depends on the enforcement flag.
+    WEEKLY_VOLUME_FLOOR_UNMET = "weekly_volume_floor_unmet"
+    SKELETON_CANNOT_MEET_VOLUME_FLOOR = "skeleton_cannot_meet_volume_floor"
     # Review
     PAIN_REGION_OVERLAP = "pain_region_overlap"
     ACTIVE_PAIN_REQUIRES_REVIEW = "active_pain_requires_review"

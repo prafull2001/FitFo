@@ -165,6 +165,9 @@ class ProgramAgentV2SplitsTests(unittest.TestCase):
                 ProgramRoleId.LATERAL_DELT_ISOLATION,
                 ProgramRoleId.TRICEPS_PRESSDOWN_ISOLATION,
                 ProgramRoleId.CHEST_ISOLATION,
+                # Sixth slot added so ppl_6 can reach its rear- and side-delt
+                # weekly volume floors, which it could not before.
+                ProgramRoleId.REAR_DELT_ISOLATION,
             ],
         )
         self.assertEqual(
@@ -175,6 +178,7 @@ class ProgramAgentV2SplitsTests(unittest.TestCase):
                 ProgramRoleId.TRICEPS_PRESSDOWN_ISOLATION,
                 ProgramRoleId.TRICEPS_OVERHEAD_ISOLATION,
                 ProgramRoleId.CHEST_ISOLATION,
+                ProgramRoleId.REAR_DELT_ISOLATION,
             ],
         )
 

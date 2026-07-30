@@ -43,6 +43,9 @@ from app.services.program_agent_v2_quality_contracts import ReviewedInitialWeek
 from app.services.program_agent_v2_schedule import schedule_initial_week
 from app.services.program_agent_v2_split_selection import select_initial_split
 from app.services.program_agent_v2_splits import get_split_skeleton
+from app.services.program_agent_v2_skeleton_builder import (
+    augmented_skeleton_for_context,
+)
 from app.services.program_agent_v2_weekly_results import compile_weekly_results
 from app.services.program_agent_v2_weekly_results_contracts import (
     WeeklyClientCheckIn,
@@ -283,7 +286,9 @@ def generate_and_stage_next_week(
 
     # Phase C — no transaction: candidates, model, validate
     split_selection = select_initial_split(context)
-    split = get_split_skeleton(split_selection.split_id)
+    split, _augmentation_reasons = augmented_skeleton_for_context(
+        context, get_split_skeleton(split_selection.split_id)
+    )
     schedule = schedule_initial_week(context, split)
     candidate_bundle = build_split_candidate_bundle(
         context=context,
