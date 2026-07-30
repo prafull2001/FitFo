@@ -2978,6 +2978,13 @@ export default function App() {
       if (!restored) {
         // Empty disk must not wipe a live in-memory session (race with auth
         // re-apply mid-workout). Only hydrate when storage has data.
+        //
+        // ActivityKit activities outlive the process: with no session on disk
+        // AND none in memory, any surviving Live Activity is an orphan from a
+        // force-quit workout — end it or it haunts the Lock Screen for hours.
+        if (activeSessionRef.current == null) {
+          void LiveWorkoutActivity.end();
+        }
         return;
       }
       setActiveSession({
