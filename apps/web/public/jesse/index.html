@@ -201,10 +201,12 @@
     .modal{
       width:100%; max-width:560px; position:relative; color:var(--white);
       margin:auto; /* centers when it fits, scrolls cleanly when taller than the screen */
+      max-height:min(94vh, 860px); overflow-y:auto;
       background:var(--black); border:1px solid rgba(255,255,255,.18); padding:40px 42px 36px;
       box-shadow:0 30px 90px rgba(0,0,0,.6);
       animation:rise .22s ease;
     }
+    .modal.checkout-mode{ max-width:640px; }
     @keyframes rise{ from{ opacity:0; transform:translateY(14px); } to{ opacity:1; transform:none; } }
     .modal .close{
       position:absolute; top:16px; right:16px; width:36px; height:36px;
@@ -275,6 +277,17 @@
       font-size:34px; margin:0 0 14px;
     }
     .form-done p{ color:rgba(255,255,255,.65); margin:0; font-size:16px; }
+
+    .form-checkout{ display:none; padding:0; text-align:left; }
+    .form-checkout .checkout-sub{
+      font-size:14px; line-height:1.55; color:rgba(255,255,255,.55); margin:0 0 22px;
+    }
+    .form-checkout .checkout-sub strong{ color:var(--white); font-weight:600; }
+    #stripeCheckout{
+      min-height:420px; border-radius:0; overflow:hidden;
+      background:#fff;
+    }
+    .form-checkout .m-back{ margin-top:18px; }
 
     /* ================= FOOTER ================= */
     footer{ background:var(--black); color:var(--white); border-top:1px solid var(--hairline-inv); padding:30px 0 38px; }
@@ -503,6 +516,19 @@
         <h3>Application received.</h3>
         <p>You're on Jesse's list. He'll review your application and reach out, usually within a day.</p>
       </div>
+
+      <div class="form-checkout" id="formCheckout">
+        <div class="m-head" style="margin-top:0;">
+          <span class="label">The application</span>
+          <span class="m-progress">Checkout</span>
+        </div>
+        <h3 class="m-q">Complete your signup</h3>
+        <p class="checkout-sub">
+          <strong>Pay securely below.</strong> Coaching unlocks in the FitFo app after checkout.
+        </p>
+        <div id="stripeCheckout"></div>
+        <button class="m-back" type="button" id="checkoutBackBtn">Back</button>
+      </div>
     </div>
   </div>
 
@@ -514,6 +540,7 @@
     </div>
   </footer>
 
+  <script src="https://js.stripe.com/v3/"></script>
   <script>
     // Autoplay is best-effort in every browser (Low Power Mode, battery saver,
     // data saver, "never auto-play" settings). Belt and braces: set the muted
@@ -620,24 +647,60 @@
       if (radios.length && !steps[i].querySelector("input[type=radio]:checked")) return false;
       return true;
     }
+    var stripeCheckoutInstance = null;
+    var modalEl = document.querySelector(".modal");
+    var applyHead = document.querySelector("#overlay > .modal > .m-head");
+
+    function destroyStripeCheckout(){
+      if (stripeCheckoutInstance && typeof stripeCheckoutInstance.destroy === "function") {
+        try { stripeCheckoutInstance.destroy(); } catch (ex) {}
+      }
+      stripeCheckoutInstance = null;
+      var mount = document.getElementById("stripeCheckout");
+      if (mount) mount.innerHTML = "";
+    }
+    function showApplyForm(){
+      destroyStripeCheckout();
+      document.getElementById("applyForm").style.display = "flex";
+      document.getElementById("formDone").style.display = "none";
+      document.getElementById("formCheckout").style.display = "none";
+      if (applyHead) applyHead.style.display = "";
+      if (modalEl) modalEl.classList.remove("checkout-mode");
+    }
+    function showCheckoutPanel(){
+      document.getElementById("applyForm").style.display = "none";
+      document.getElementById("formDone").style.display = "none";
+      document.getElementById("formCheckout").style.display = "block";
+      // Checkout panel has its own header.
+      if (applyHead) applyHead.style.display = "none";
+      if (modalEl) modalEl.classList.add("checkout-mode");
+      document.getElementById("formCheckout").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
     function openApply(e){
       if (e) e.preventDefault();
       // Always open to a fresh application, even after a previous submission
       var form = document.getElementById("applyForm");
       form.reset();
-      form.style.display = "flex";
-      document.getElementById("formDone").style.display = "none";
       document.getElementById("formError").style.display = "none";
       sendBtnEl.disabled = false;
       syncSendButtonLabel();
+      showApplyForm();
       overlay.classList.add("open");
       document.body.style.overflow = "hidden";
       showStep(0);
     }
     function closeApply(){
+      destroyStripeCheckout();
       overlay.classList.remove("open");
       document.body.style.overflow = "";
+      if (modalEl) modalEl.classList.remove("checkout-mode");
     }
+    document.getElementById("checkoutBackBtn").addEventListener("click", function(){
+      showApplyForm();
+      showStep(steps.length - 1);
+      sendBtnEl.disabled = false;
+      syncSendButtonLabel();
+    });
     Array.prototype.forEach.call(document.querySelectorAll(".open-apply"), function(el){
       el.addEventListener("click", openApply);
     });
@@ -722,10 +785,48 @@
           );
         } catch (ex) {}
       }
-      function goToCheckout(path) {
+      function loadStripeJs(){
+        if (window.Stripe) return Promise.resolve(window.Stripe);
+        return new Promise(function (resolve, reject) {
+          var existing = document.querySelector('script[src*="js.stripe.com/v3"]');
+          if (existing && window.Stripe) {
+            resolve(window.Stripe);
+            return;
+          }
+          var s = document.createElement("script");
+          s.src = "https://js.stripe.com/v3/";
+          s.onload = function () {
+            if (window.Stripe) resolve(window.Stripe);
+            else reject(new Error("stripe_unavailable"));
+          };
+          s.onerror = function () { reject(new Error("stripe_unavailable")); };
+          document.head.appendChild(s);
+        });
+      }
+
+      function openEmbeddedCheckout(data) {
         stashQuiz();
-        btn.textContent = "Opening payment…";
-        window.location.href = path || checkoutUrlForAnswers(answers);
+        var secret = data && data.client_secret;
+        var pk = data && data.publishable_key;
+        var fallbackPath = (data && data.checkout_path) || checkoutUrlForAnswers(answers);
+        if (!secret || !pk || !window.Stripe) {
+          window.location.href = fallbackPath;
+          return Promise.resolve();
+        }
+        showCheckoutPanel();
+        destroyStripeCheckout();
+        var stripe = window.Stripe(pk);
+        return stripe
+          .initEmbeddedCheckout({ clientSecret: secret })
+          .then(function (checkout) {
+            stripeCheckoutInstance = checkout;
+            checkout.mount("#stripeCheckout");
+            btn.disabled = false;
+            syncSendButtonLabel();
+          })
+          .catch(function () {
+            window.location.href = fallbackPath;
+          });
       }
 
       fetch("/api/apply", {
@@ -740,18 +841,27 @@
         });
       })
       .then(function (data) {
-        // Yes always continues to Stripe — don't strand applicants on "received".
-        if (goPay || (data && data.pay)) {
-          goToCheckout(data && data.checkout_path);
-          return;
+        if (!(goPay || (data && data.pay))) {
+          stashQuiz();
+          succeedApplied();
+          return null;
         }
-        stashQuiz();
-        succeedApplied();
+        return loadStripeJs().then(function () {
+          return openEmbeddedCheckout(data);
+        });
       })
       .catch(function (errObj) {
-        // Lead capture failed, but Yes applicants should still be able to pay.
         if (goPay) {
-          goToCheckout(null);
+          // Still try to land them on payment if lead/checkout partially failed.
+          loadStripeJs()
+            .then(function () {
+              return openEmbeddedCheckout({
+                checkout_path: checkoutUrlForAnswers(answers),
+              });
+            })
+            .catch(function () {
+              window.location.href = checkoutUrlForAnswers(answers);
+            });
           return;
         }
         fail(errObj && errObj.message ? errObj.message : "Couldn't submit. Try again.");
