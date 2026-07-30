@@ -19,6 +19,7 @@ from app.routers import (
     admin_codes,
     admin_costs,
     admin_corpus,
+    admin_discord,
     admin_library,
     admin_notifications,
     admin_pipeline,
@@ -240,6 +241,7 @@ app.include_router(body_progress.router)
 app.include_router(user_custom_exercises.router)
 app.include_router(scheduled_workouts.router)
 app.include_router(admin_corpus.router)
+app.include_router(admin_discord.router)
 app.include_router(admin_pipeline.router)
 app.include_router(admin_library.router)
 app.include_router(admin_user_recovery.router)

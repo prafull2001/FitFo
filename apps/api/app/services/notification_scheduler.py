@@ -316,6 +316,22 @@ def _admin_board_warm_tick() -> None:
         _LOG.exception("admin board warm tick failed")
 
 
+def _discord_announcements_tick() -> None:
+    """Discord stats bot (FITFO-679): morning/midday/evening posts.
+
+    The service itself decides which slot (if any) is due for the current
+    UTC day and dedupes via discord_announcement_log, so this tick is just
+    a frequent, cheap poke. No-ops instantly unless DISCORD_WEBHOOK_URL is
+    set; DISABLE_DISCORD_ANNOUNCEMENTS=1 turns it off.
+    """
+    try:
+        from app.services import discord_announcements
+
+        discord_announcements.run_announcements_tick()
+    except Exception:
+        _LOG.exception("discord announcements tick failed")
+
+
 def start_scheduler() -> None:
     """Start the APScheduler background scheduler. Idempotent."""
     global _scheduler
@@ -468,6 +484,15 @@ def start_scheduler() -> None:
         coalesce=True,
         misfire_grace_time=600,
     )
+    sched.add_job(
+        _discord_announcements_tick,
+        trigger="interval",
+        minutes=10,
+        id="discord_announcements",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=600,
+    )
     sched.start()
     _scheduler = sched
     _LOG.info(
@@ -476,7 +501,7 @@ def start_scheduler() -> None:
         "coaching_stream_followup=30m, sms_nudge=30m, launch_calendar=15m, "
         "coaching_next_task=30m, vc_outreach_autopilot=30m, "
         "creator_brain_sync=6h, creator_brain_data=30m, escrow_release=1h, "
-        "streak_risk_pushes=15m)"
+        "streak_risk_pushes=15m, discord_announcements=10m)"
     )
 
 

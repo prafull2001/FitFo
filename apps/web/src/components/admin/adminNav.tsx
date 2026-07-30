@@ -6,6 +6,7 @@ import {
   Gauge,
   KeyRound,
   Mail,
+  MessageSquareText,
   Network,
   Radar,
   Trophy,
@@ -102,6 +103,14 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/notifications",
     icon: Bell,
     description: "Send and schedule push broadcasts.",
+    category: "Operations",
+  },
+  {
+    label: "SMS",
+    href: "/admin/sms",
+    icon: MessageSquareText,
+    description:
+      "Telnyx 10DLC campaigns: audiences, dry runs, blasts, delivery, opt-outs, and replies.",
     category: "Operations",
   },
   {

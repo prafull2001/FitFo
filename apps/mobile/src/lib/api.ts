@@ -3363,6 +3363,20 @@ export async function fetchPublicChallenges(
       throw err;
     }
   }
+  if (
+    lastError instanceof ApiError &&
+    (lastError.status === 404 || lastError.status === 503)
+  ) {
+    // Router not deployed yet (404) or migration pending behind the guard
+    // (503): the shelf simply does not exist on this API build. Degrade to an
+    // empty list so the panel shows its pull-to-refresh empty card instead of
+    // an error banner; the next refresh after the deploy will populate it.
+    console.warn(
+      "[Challenges] public shelf unavailable, degrading to empty",
+      { status: lastError.status },
+    );
+    return { challenges: [] };
+  }
   throw lastError instanceof Error
     ? lastError
     : new Error("Failed to load challenges.");
