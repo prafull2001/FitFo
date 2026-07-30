@@ -215,10 +215,26 @@ def get_blast_status(
 def test_send(
     request: TestSendRequest, _: None = Depends(require_admin_users_access)
 ) -> Dict[str, Any]:
-    """One-off send to a single number (your own phone) to verify the pipe."""
+    """One-off send to a single number (your own phone) to verify the pipe.
+
+    Any human-typed format works — send_sms normalizes to E.164 before the
+    call, since Telnyx rejects anything else with a 40310.
+    """
     _require_configured()
+    phone = request.phone.strip()
     try:
-        message = telnyx_sms.send_sms(to=request.phone.strip(), body=request.body)
+        normalized = normalize_phone_number(phone)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{phone!r} is not a valid phone number.",
+        ) from exc
+    try:
+        message = telnyx_sms.send_sms(to=normalized, body=request.body)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Telnyx send failed: {exc}") from exc
-    return {"sent": True, "telnyx_message_id": message.get("id")}
+    return {
+        "sent": True,
+        "telnyx_message_id": message.get("id"),
+        "phone": normalized,
+    }

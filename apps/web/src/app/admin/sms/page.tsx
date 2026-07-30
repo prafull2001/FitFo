@@ -490,14 +490,17 @@ export default function AdminSmsPage() {
     setTestError(null);
     setTestResult(null);
     try {
-      const json = await api<{ sent: boolean; telnyx_message_id: string | null }>(
-        "/test-send",
-        {
-          method: "POST",
-          body: JSON.stringify({ phone: testPhone.trim(), body: testBody.trim() }),
-        },
+      const json = await api<{
+        sent: boolean;
+        telnyx_message_id: string | null;
+        phone: string;
+      }>("/test-send", {
+        method: "POST",
+        body: JSON.stringify({ phone: testPhone.trim(), body: testBody.trim() }),
+      });
+      setTestResult(
+        `Sent to ${json.phone}${json.telnyx_message_id ? ` — ${json.telnyx_message_id}` : ""}`,
       );
-      setTestResult(json.telnyx_message_id ?? "sent");
       setConfirmTest(false);
     } catch (err) {
       setTestError(err instanceof Error ? err.message : "Test send failed.");
@@ -979,7 +982,8 @@ export default function AdminSmsPage() {
           <section className={cardClass}>
             <h2 className={cardTitleClass}>Test send</h2>
             <p className="mt-1 text-xs text-text-muted">
-              One real SMS to a single number (use your own). Costs ~1¢.
+              One real SMS to a single number (use your own). Costs ~1¢. Any
+              number format works — spaces, dashes, and parens are fine.
             </p>
             <div className="mt-3 flex flex-col gap-3">
               <input
@@ -1011,10 +1015,7 @@ export default function AdminSmsPage() {
               </div>
               {testError ? <p className="text-sm text-red-400">{testError}</p> : null}
               {testResult ? (
-                <p className="text-sm text-emerald-300">
-                  Sent — Telnyx id{" "}
-                  <span className="font-mono text-xs">{testResult}</span>
-                </p>
+                <p className="break-words text-sm text-emerald-300">{testResult}</p>
               ) : null}
             </div>
           </section>

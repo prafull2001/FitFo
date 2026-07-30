@@ -13,6 +13,9 @@ granularity:
      / `.net_subs` + `cancellation_reasons`
   6) Community joins          -> `daily_rows[].community_joins` +
      `community_join_rows`
+  7) Trial funnel             -> `daily_rows[].trials_started` + `trials`
+     (active_trials / trials_ending_48h). Read from `subscription_state`
+     over PostgREST, not the RPC — see `_trial_daily_series`.
 
 Almost all of this comes from one RPC, `board_daily_metrics`
 (sql/223_board_daily.sql) — read that migration's header for the full
@@ -84,6 +87,10 @@ _COMMUNITY_SUMMARY_INT_FIELDS = (
     "communities_by_joins_total",
     "cancellation_reasons_total",
 )
+
+# One bulk read of trial starts covers the whole window; if the window holds
+# more rows than this we refuse to guess (see `_trial_daily_series`).
+_TRIAL_FETCH_ROW_CAP = 5000
 
 _DAILY_ROW_INT_KEYS = (
     "stripe_gross_cents",
@@ -243,6 +250,112 @@ def _rc_fixed_kpis(rc_series: Dict[str, int]) -> Dict[str, Any]:
         "days_with_data": len(rc_series),
         "days_with_data_last30": len(last30),
     }
+
+
+# ---------------------------------------------------------------------------
+# Trial funnel — free-trial starts per day, plus current-state counts.
+#
+# Not part of the board_daily_metrics RPC (223): adding it there needs a
+# migration, and these are cheap PostgREST reads, so they're merged in Python
+# the same way the RevenueCat series is. `subscription_state.trial_start_at`
+# is set on TRIAL_STARTED / INITIAL_PURCHASE-with-trial by the RevenueCat
+# webhook (see sql/017), so this counts APP trials only — Stripe coaching
+# presales that use a trial_end are a different funnel and are not included.
+# ---------------------------------------------------------------------------
+def _parse_utc_date(raw: Any) -> Optional[date]:
+    """ISO timestamp (PostgREST, tz-aware or 'Z') -> UTC calendar date."""
+    if not isinstance(raw, str) or not raw:
+        return None
+    text = raw.strip().replace("Z", "+00:00")
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        # Bare date, or a shape fromisoformat can't take.
+        try:
+            return date.fromisoformat(text[:10])
+        except ValueError:
+            return None
+    if dt.tzinfo is None:
+        return dt.date()
+    return dt.astimezone(timezone.utc).date()
+
+
+def _trial_daily_series(window_days: int) -> Tuple[Optional[Dict[str, int]], Optional[str]]:
+    """day_iso -> trial starts, for the window. Never raises.
+
+    Returns (None, note) rather than a partial map when the read is truncated
+    or fails — an undercount here would silently read as "trials dried up",
+    which is worse than the honest "—" the UI renders for None.
+    """
+    today = datetime.now(timezone.utc).date()
+    start = today - timedelta(days=max(int(window_days or 30), 1) - 1)
+    try:
+        resp = (
+            supabase_db.get_supabase()
+            .table("subscription_state")
+            .select("trial_start_at", count="exact")
+            .gte("trial_start_at", start.isoformat())
+            .limit(_TRIAL_FETCH_ROW_CAP)
+            .execute()
+        )
+    except Exception as exc:
+        logger.warning("trial daily series query failed: %s", exc)
+        return None, f"Trial starts could not be read from subscription_state: {exc}"
+
+    rows = resp.data if isinstance(resp.data, list) else []
+    total = resp.count
+    if isinstance(total, int) and total > len(rows):
+        return None, (
+            f"Trial starts skipped: {total} rows in this window exceeds the "
+            f"{_TRIAL_FETCH_ROW_CAP}-row read cap, and a truncated read would "
+            "undercount rather than fail loudly."
+        )
+
+    series: Dict[str, int] = {}
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        day = _parse_utc_date(r.get("trial_start_at"))
+        if day is None:
+            continue
+        series[day.isoformat()] = series.get(day.isoformat(), 0) + 1
+    return series, None
+
+
+def _trial_snapshot() -> Dict[str, Optional[int]]:
+    """Current-state trial counts. Each key is None if its read failed."""
+    supa = supabase_db.get_supabase()
+    out: Dict[str, Optional[int]] = {"active_trials": None, "trials_ending_48h": None}
+
+    try:
+        resp = (
+            supa.table("subscription_state")
+            .select("id", count="exact")
+            .eq("status", "trialing")
+            .limit(1)
+            .execute()
+        )
+        out["active_trials"] = int(resp.count or 0)
+    except Exception:
+        logger.debug("active trials count failed", exc_info=True)
+
+    now = datetime.now(timezone.utc)
+    try:
+        resp = (
+            supa.table("subscription_state")
+            .select("id", count="exact")
+            .eq("period_type", "trial")
+            .in_("status", ["trialing", "active"])
+            .gte("trial_end_at", now.isoformat())
+            .lt("trial_end_at", (now + timedelta(hours=48)).isoformat())
+            .limit(1)
+            .execute()
+        )
+        out["trials_ending_48h"] = int(resp.count or 0)
+    except Exception:
+        logger.debug("trials ending 48h count failed", exc_info=True)
+
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -439,6 +552,13 @@ def _degraded_fallback(window: int, reason: Optional[str]) -> Dict[str, Any]:
         "cancellation_reasons": [],
         "cancellation_reasons_total": 0,
         "alerts": [],
+        "trials": {
+            "available": False,
+            "note": "Trial funnel unavailable while the daily board is degraded.",
+            "source": "subscription_state.trial_start_at (app/RevenueCat trials only)",
+            "active_trials": None,
+            "trials_ending_48h": None,
+        },
     }
 
 
@@ -493,6 +613,20 @@ def get_daily_board(*, days: int = 30) -> Dict[str, Any]:
 
     rc_kpis = _rc_fixed_kpis(rc_series)
 
+    # ---- Trial funnel (PostgREST, not the RPC) -----------------------------
+    trial_series: Optional[Dict[str, int]] = None
+    trial_note: Optional[str] = None
+    try:
+        trial_series, trial_note = _trial_daily_series(window)
+    except Exception as exc:  # pragma: no cover - helper already guards
+        logger.warning("trial daily series raised unexpectedly: %s", exc)
+        trial_note = f"Trial starts error: {exc}"
+    try:
+        trial_snapshot = _trial_snapshot()
+    except Exception as exc:  # pragma: no cover - helper already guards
+        logger.warning("trial snapshot raised unexpectedly: %s", exc)
+        trial_snapshot = {"active_trials": None, "trials_ending_48h": None}
+
     # ---- Merge SQL daily_rows with the RC series ---------------------------
     merged_rows: List[Dict[str, Any]] = []
     for r in _to_list(row.get("daily_rows")):
@@ -501,6 +635,10 @@ def get_daily_board(*, days: int = 30) -> Dict[str, Any]:
         merged: Dict[str, Any] = {"date": r.get("date")}
         for key in _DAILY_ROW_INT_KEYS:
             merged[key] = _to_int(r.get(key))
+        # None (not 0) when the series is unavailable — same rule as RC.
+        merged["trials_started"] = (
+            trial_series.get(str(r.get("date")), 0) if trial_series is not None else None
+        )
         rc_cents = rc_series.get(str(r.get("date")))
         merged["revenuecat_gross_cents"] = rc_cents
         # RevenueCat exposes no per-day transaction count via the Charts API
@@ -546,6 +684,13 @@ def get_daily_board(*, days: int = 30) -> Dict[str, Any]:
             "active_subscriptions": rc_snapshot.get("active_subscriptions"),
             "revenue_7d_cents": rc_snapshot.get("revenue_7d_cents"),
             "source": rc_snapshot.get("source"),
+        },
+        "trials": {
+            "available": trial_series is not None,
+            "note": trial_note,
+            "source": "subscription_state.trial_start_at (app/RevenueCat trials only)",
+            "active_trials": trial_snapshot.get("active_trials"),
+            "trials_ending_48h": trial_snapshot.get("trials_ending_48h"),
         },
     }
 
