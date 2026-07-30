@@ -16,11 +16,12 @@ const nextConfig: NextConfig = {
         source: "/nirv",
         destination: "/nirv/index.html",
       },
-      // Jesse Wilson's coaching application page, same pattern as /nirv. The
-      // live /jesse storefront ([handle] route) is untouched.
+      // Jesse Wilson's coaching application page, same pattern as /nirv.
+      // Shadows the [handle] storefront route for this handle on purpose —
+      // his IG bio links fitfo.app/jesse.
       {
-        source: "/jessewilson",
-        destination: "/jessewilson/index.html",
+        source: "/jesse",
+        destination: "/jesse/index.html",
       },
     ];
   },
@@ -55,6 +56,13 @@ const nextConfig: NextConfig = {
         source: "/nuno",
         destination: "/nunoliftz",
         permanent: true,
+      },
+      // Jesse's application page briefly lived at /jessewilson before moving
+      // to /jesse. Keep the old link alive.
+      {
+        source: "/jessewilson",
+        destination: "/jesse",
+        permanent: false,
       },
     ];
   },

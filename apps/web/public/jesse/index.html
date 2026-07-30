@@ -72,7 +72,13 @@
 
     /* ================= HERO ================= */
     .hero{ position:relative; min-height:100svh; display:flex; align-items:flex-end; overflow:hidden; background:var(--black); }
-    .hero video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; }
+    .hero video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none;
+      /* Slow cinematic drift. Runs on the poster frame too, so the hero has
+         motion even where autoplay is blocked (in-app browsers, Low Power
+         Mode, background-opened tabs). */
+      animation:heroDrift 18s ease-in-out infinite alternate; }
+    @keyframes heroDrift{ from{ transform:scale(1.02); } to{ transform:scale(1.12); } }
+    @media (prefers-reduced-motion: reduce){ .hero video{ animation:none; } }
     /* Never show a native play button over the background video (iOS shows one
        when autoplay is deferred); the poster covers until playback starts. */
     .hero video::-webkit-media-controls,
@@ -306,7 +312,7 @@
 
   <section class="hero" id="top" style="padding:0;">
     <!-- Drop Jesse's training footage here, same pattern as jn-bg.mp4 on the JN site -->
-    <video src="/jessewilson/jesse-bg.mp4" poster="/jessewilson/jesse-bg-poster.jpg" autoplay muted loop playsinline webkit-playsinline disableremoteplayback disablepictureinpicture preload="auto"></video>
+    <video src="/jesse/jesse-bg.mp4" poster="/jesse/jesse-bg-poster.jpg" autoplay muted loop playsinline webkit-playsinline disableremoteplayback disablepictureinpicture preload="auto"></video>
     <div class="shade"></div>
     <div class="wrap hero-in">
       <span class="label hero-kicker">Coaching by Jesse Wilson</span>
@@ -355,7 +361,7 @@
         <!-- Pull three shots from Jesse's grid: golden-hour physique, stage / posing, gym candid -->
         <div class="coach">
           <figure>
-            <div class="ph"><img src="/jessewilson/ig/jesse-physique.jpg" alt="Jesse Wilson physique shot" /></div>
+            <div class="ph"><img src="/jesse/ig/jesse-physique.jpg" alt="Jesse Wilson physique shot" /></div>
             <figcaption>
               <div class="cname">Jesse Wilson</div>
               <div class="chandle"><a href="https://www.instagram.com/jesse_wilson7/" target="_blank" rel="noopener">@jesse_wilson7</a></div>
@@ -364,7 +370,7 @@
         </div>
         <div class="coach">
           <figure>
-            <div class="ph"><img src="/jessewilson/ig/jesse-posing.jpg" alt="Jesse Wilson posing" /></div>
+            <div class="ph"><img src="/jesse/ig/jesse-posing.jpg" alt="Jesse Wilson posing" /></div>
             <figcaption>
               <div class="cname">See what's possible naturally</div>
               <div class="chandle">Coaching built to max out your natural potential.</div>
@@ -373,7 +379,7 @@
         </div>
         <div class="coach">
           <figure>
-            <div class="ph"><img src="/jessewilson/ig/jesse-gym.jpg" alt="Jesse Wilson training" /></div>
+            <div class="ph"><img src="/jesse/ig/jesse-gym.jpg" alt="Jesse Wilson training" /></div>
             <figcaption>
               <div class="cname">In your corner</div>
               <div class="chandle">Weekly live calls, programming, and nutrition, watched by Jesse.</div>
@@ -396,12 +402,12 @@
       <h2>Client wins <em>and transformations.</em></h2>
       <p class="sub">Real clients. Real consistency. Real results, built through hard training, dialed-in nutrition, and weekly accountability.</p>
       <div class="tf-grid">
-        <figure class="tf"><img src="/jessewilson/ig/tf1.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
-        <figure class="tf"><img src="/jessewilson/ig/tf2.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
-        <figure class="tf"><img src="/jessewilson/ig/tf3.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
-        <figure class="tf"><img src="/jessewilson/ig/tf4.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
-        <figure class="tf"><img src="/jessewilson/ig/tf5.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
-        <figure class="tf"><img src="/jessewilson/ig/tf6.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
+        <figure class="tf"><img src="/jesse/ig/tf1.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
+        <figure class="tf"><img src="/jesse/ig/tf2.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
+        <figure class="tf"><img src="/jesse/ig/tf3.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
+        <figure class="tf"><img src="/jesse/ig/tf4.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
+        <figure class="tf"><img src="/jesse/ig/tf5.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
+        <figure class="tf"><img src="/jesse/ig/tf6.jpg" alt="Client transformation, before and after" loading="lazy" /></figure>
       </div>
     </div>
   </section>
@@ -501,17 +507,48 @@
   </footer>
 
   <script>
-    // Autoplay can be blocked or paused by the browser (battery saver, background
-    // tab, some file:// contexts), so keep kicking the video until it plays.
+    // Autoplay is best-effort in every browser (Low Power Mode, battery saver,
+    // data saver, "never auto-play" settings). Belt and braces: set the muted
+    // flags as PROPERTIES (the HTML attribute alone is not honored by every
+    // engine), retry on every media-readiness event, poll until playback truly
+    // starts, and treat any user gesture as a fresh license to play.
     var heroVid = document.querySelector(".hero video");
     heroVid.muted = true;
-    function playHero(){ var p = heroVid.play(); if (p) p.catch(function(){}); }
+    heroVid.defaultMuted = true;
+    heroVid.playsInline = true;
+    function playHero(){
+      if (!heroVid.paused && !heroVid.ended) return;
+      var p = heroVid.play();
+      if (p) p.catch(function(){});
+    }
+    // Chrome defers media loading entirely in background-opened tabs; a
+    // pending play() then hangs at readyState 0 forever. When the tab becomes
+    // visible (or the user gestures) and we still have zero data, re-arm the
+    // load — debounced so slow networks aren't restarted mid-download.
+    var lastRearm = 0;
+    function rearmIfStuck(){
+      if (heroVid.readyState === 0 && heroVid.currentTime === 0 && Date.now() - lastRearm > 4000){
+        lastRearm = Date.now();
+        try { heroVid.load(); } catch(e){}
+      }
+      playHero();
+    }
     playHero();
-    window.addEventListener("load", playHero);
-    document.addEventListener("visibilitychange", function(){ if (!document.hidden) playHero(); });
-    ["pointerdown","touchstart","scroll","keydown"].forEach(function(ev){
-      window.addEventListener(ev, playHero, { once:true, passive:true });
+    ["loadedmetadata","loadeddata","canplay","canplaythrough"].forEach(function(ev){
+      heroVid.addEventListener(ev, playHero);
     });
+    window.addEventListener("load", playHero);
+    window.addEventListener("pageshow", rearmIfStuck);
+    document.addEventListener("visibilitychange", function(){ if (!document.hidden) rearmIfStuck(); });
+    ["pointerdown","touchstart","touchend","scroll","keydown","click"].forEach(function(ev){
+      window.addEventListener(ev, rearmIfStuck, { passive:true });
+    });
+    var heroKicks = 0;
+    var heroKick = setInterval(function(){
+      if ((!heroVid.paused && !heroVid.ended) || ++heroKicks > 50){ clearInterval(heroKick); return; }
+      playHero();
+    }, 600);
+    heroVid.addEventListener("playing", function(){ clearInterval(heroKick); });
 
     // Applications go through FormSubmit (formsubmit.co), same as the JN site:
     //  1. Every submission is emailed to APPLICATION_INBOX (that's the notification).
