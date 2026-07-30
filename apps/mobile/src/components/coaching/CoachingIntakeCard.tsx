@@ -128,6 +128,7 @@ import {
   ProgressPhotoSlots,
   allProgressPhotosFilled,
   angledPhotosList,
+  hasFrontProgressPhoto,
   type AngledPickedPhoto,
   type ProgressPhotoAngle,
 } from "./ProgressPhotoSlots";
@@ -723,8 +724,8 @@ function buildScreens(coachFirst: string): Screen[] {
       kind: "section",
       secNum: "03",
       secEyebrow: "HOME STRETCH",
-      secTitle: "Almost done. Notes, then optional photos.",
-      secSub: `Anything the questions missed, then starting-point photos if you want ${coachFirst} to see where you are.`,
+      secTitle: "Almost done. Notes, then starting-point photos.",
+      secSub: `Anything the questions missed, then a front photo so ${coachFirst} can see where you're starting.`,
     },
     {
       id: "extraNotes",
@@ -738,9 +739,8 @@ function buildScreens(coachFirst: string): Screen[] {
     {
       id: "photos",
       kind: "photos",
-      optional: true,
       title: "Starting-point photos",
-      sub: "Optional. Front, side, and back help your coach assess where you're starting. You can cover your face.",
+      sub: "Front is required. Side and back help your coach too. If you don't feel comfortable, blur or cover your face.",
     },
     { id: "review", kind: "review", title: "Look right?", sub: "Tap any answer to change it." },
     { id: "done", kind: "done" },
@@ -1440,7 +1440,7 @@ export function CoachingIntakeCard({
       case "stats":
         return true;
       case "photos":
-        return allProgressPhotosFilled(photos);
+        return hasFrontProgressPhoto(photos);
       default:
         return true;
     }
@@ -1452,9 +1452,11 @@ export function CoachingIntakeCard({
       setError(
         screen.field === "preferredName"
           ? "Enter your real name so your coach knows who you are."
-          : screen.kind === "text"
-            ? "Add a short answer to continue."
-            : "Pick an option to continue.",
+          : screen.kind === "photos"
+            ? "Add a front photo to continue."
+            : screen.kind === "text"
+              ? "Add a short answer to continue."
+              : "Pick an option to continue.",
       );
       return;
     }
@@ -1467,6 +1469,11 @@ export function CoachingIntakeCard({
 
   const submitForm = async () => {
     if (isSubmitting) return;
+    if (!hasFrontProgressPhoto(photos)) {
+      setError("Add a front photo to continue.");
+      jumpTo("photos");
+      return;
+    }
     setIsSubmitting(true);
     setError(null);
     try {
@@ -2472,9 +2479,11 @@ export function CoachingIntakeCard({
             label: "Photos",
             value: allProgressPhotosFilled(photos)
               ? "Front, side, back"
-              : angledPhotosList(photos).length > 0
-                ? `${angledPhotosList(photos).length} of 3 added`
-                : "Skipped",
+              : hasFrontProgressPhoto(photos)
+                ? angledPhotosList(photos).length === 1
+                  ? "Front"
+                  : `Front + ${angledPhotosList(photos).length - 1} more`
+                : "Front required",
             id: "photos",
           },
         ],

@@ -29,6 +29,13 @@ export function allProgressPhotosFilled(
   return PROGRESS_PHOTO_ANGLES.every((angle) => Boolean(photos[angle]?.uri));
 }
 
+/** Intake requires front; side and back stay optional. */
+export function hasFrontProgressPhoto(
+  photos: Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null | undefined>>,
+): boolean {
+  return Boolean(photos.front?.uri);
+}
+
 export function angledPhotosList(
   photos: Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null | undefined>>,
 ): AngledPickedPhoto[] {

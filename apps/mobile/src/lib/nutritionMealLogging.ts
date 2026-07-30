@@ -161,9 +161,35 @@ export function patchItemAmount(item: ParsedFoodItem, newAmount: number): Partia
 }
 
 /**
- * Meal-level macro nudge for the elegant review screen — applies the delta to
- * the first item and rebaselines it, so the change sticks and totals stay the
- * live sum of items. Bypasses calorie imputation so the user's number wins.
+ * Keep review-screen macros and calories linked:
+ * - protein / carbs / fat edits recompute calories (4 / 4 / 9)
+ * - calorie edits adjust carbs, holding protein and fat fixed
+ */
+export function syncLinkedMacros(
+  macros: MacroEstimate,
+  changed: keyof MacroEstimate,
+): MacroEstimate {
+  const protein = Math.max(0, roundMacro(macros.protein));
+  const fat = Math.max(0, roundMacro(macros.fat));
+  let carbs = Math.max(0, roundMacro(macros.carbs));
+  let calories = Math.max(0, roundMacro(macros.calories));
+
+  if (changed === "calories") {
+    const locked = atwaterCalories(protein, 0, fat);
+    const target = Math.max(locked, calories);
+    carbs = Math.max(0, Math.round((target - locked) / 4));
+    calories = atwaterCalories(protein, carbs, fat);
+  } else {
+    calories = atwaterCalories(protein, carbs, fat);
+  }
+
+  return { calories, protein, carbs, fat };
+}
+
+/**
+ * Meal-level macro nudge for the elegant review screen. Applies the delta to
+ * the first item, syncs calories/macros, and rebaselines so totals stay the
+ * live sum of items.
  */
 export function nudgeMealMacro(
   meal: ParsedMeal,
@@ -174,7 +200,7 @@ export function nudgeMealMacro(
   const items = meal.items.map((item, index) => {
     if (index !== 0) return item;
     const next = Math.max(0, roundMacro(item.macros[key]) + delta);
-    const macros = { ...item.macros, [key]: next };
+    const macros = syncLinkedMacros({ ...item.macros, [key]: next }, key);
     return {
       ...item,
       macros,
@@ -195,7 +221,7 @@ export function setMealMacro(
   const items = meal.items.map((item, index) => {
     if (index !== 0) return item;
     const next = Math.max(0, roundMacro(value));
-    const macros = { ...item.macros, [key]: next };
+    const macros = syncLinkedMacros({ ...item.macros, [key]: next }, key);
     return {
       ...item,
       macros,
@@ -546,6 +572,34 @@ export function removeMealItem(meal: ParsedMeal, itemId: string): ParsedMeal {
   return withMealTotals({
     ...meal,
     items: meal.items.filter((item) => item.id !== itemId),
+  });
+}
+
+/** Empty draft for the create-saved-meal composer. */
+export function buildEmptyMealDraft(name = ""): ParsedMeal {
+  return withMealTotals({
+    id: makeId("meal"),
+    name: name.trim(),
+    items: [],
+    totalMacros: { calories: 0, protein: 0, carbs: 0, fat: 0 },
+    createdAt: new Date().toISOString(),
+  });
+}
+
+function itemHasMacros(item: ParsedFoodItem): boolean {
+  const m = item.macros;
+  return m.calories > 0 || m.protein > 0 || m.carbs > 0 || m.fat > 0;
+}
+
+/** Append foods from a composed logging meal into a saved-meal draft. */
+export function mergeMealDraft(draft: ParsedMeal, added: ParsedMeal): ParsedMeal {
+  const incoming = cloneMealForReuse(added).items;
+  const existing = draft.items.filter(itemHasMacros);
+  const nextItems = existing.length ? [...existing, ...incoming] : incoming;
+  return withMealTotals({
+    ...draft,
+    name: draft.name.trim() || added.name.trim() || draft.name,
+    items: nextItems,
   });
 }
 

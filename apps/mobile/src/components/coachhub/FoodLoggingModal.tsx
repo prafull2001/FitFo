@@ -70,7 +70,7 @@ import type {
   NutritionSavedMeal,
 } from "../../types";
 
-type LogMode = "menu" | "scan" | "describe" | "search" | "portion" | "saved" | "review";
+type LogMode = "scan" | "describe" | "search" | "portion" | "saved" | "review";
 
 export type FoodLoggingInitialMode =
   | "scan"
@@ -123,6 +123,12 @@ interface FoodLoggingModalProps {
   editingLogId?: string | null;
   /** ISO date to attach to the log (defaults to today on the server). */
   logDate?: string | null;
+  /**
+   * When set, review submits into the parent composer instead of logging to
+   * today (used by Create Saved Meal → Add food).
+   */
+  composeMode?: boolean;
+  onCompose?: (meal: ParsedMeal) => void;
   themeMode?: ThemeMode;
   visible: boolean;
   onClose: () => void;
@@ -146,6 +152,8 @@ export function FoodLoggingModal({
   initialMode = null,
   editingLogId = null,
   logDate = null,
+  composeMode = false,
+  onCompose,
   themeMode = "dark",
   visible,
   onClose,
@@ -158,7 +166,7 @@ export function FoodLoggingModal({
   const { height: windowHeight } = useWindowDimensions();
   const describeInputHeight = Math.max(96, Math.min(150, windowHeight * 0.15));
 
-  const [mode, setMode] = useState<LogMode>("menu");
+  const [mode, setMode] = useState<LogMode>("scan");
   const [mealText, setMealText] = useState("");
   const [meal, setMeal] = useState<ParsedMeal | null>(null);
   const [recentMeals, setRecentMeals] = useState<ParsedMeal[]>([]);
@@ -183,6 +191,7 @@ export function FoodLoggingModal({
   const [BarcodeScanModal, setBarcodeScanModal] =
     useState<FoodBarcodeScanModalComponent | null>(null);
   const [barcodeBusy, setBarcodeBusy] = useState(false);
+  const [quickLoggingId, setQuickLoggingId] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchReqId = useRef(0);
   const appliedInitialKey = useRef<string | null>(null);
@@ -247,7 +256,7 @@ export function FoodLoggingModal({
     setAnalyzing(false);
 
     if (key === "barcode") {
-      setMode("menu");
+      setMode("search");
       setBarcodeScanVisible(true);
       return;
     }
@@ -306,7 +315,7 @@ export function FoodLoggingModal({
   }, [accessToken, mode, searchQuery, searchNonce, visible]);
 
   const resetModal = () => {
-    setMode("menu");
+    setMode("scan");
     setMealText("");
     setMeal(null);
     setParseError(null);
@@ -322,23 +331,12 @@ export function FoodLoggingModal({
     setPhotoHint("");
     setBarcodeScanVisible(false);
     setBarcodeBusy(false);
+    setQuickLoggingId(null);
   };
 
   const close = () => {
     resetModal();
     onClose();
-  };
-
-  const goMenu = () => {
-    setMode("menu");
-    setMeal(null);
-    setMealText("");
-    setPhotoAsset(null);
-    setPhotoHint("");
-    setParseError(null);
-    setSavedNotice(null);
-    setAnalyzing(false);
-    setPortionFood(null);
   };
 
   // ── AI describe / voice ──────────────────────────────────────────────────
@@ -521,17 +519,7 @@ export function FoodLoggingModal({
     }
   };
 
-  const openBarcodeScanner = () => {
-    if (barcodeBusy) return;
-    setParseError(null);
-    setBarcodeScanVisible(true);
-  };
-
   // ── Quick add / reuse ────────────────────────────────────────────────────
-  const startQuickAdd = () => {
-    showMeal(buildQuickAddMeal({ name: "" }));
-  };
-
   const reuseMeal = (stored: ParsedMeal) => {
     setMeal(cloneMealForReuse(stored));
     setMealText(stored.rawInput || stored.name || "");
@@ -549,6 +537,60 @@ export function FoodLoggingModal({
     setSavedNotice(null);
     setMode("review");
     void touchSavedNutritionMeal(accessToken, saved.id).catch(() => undefined);
+  };
+
+  const logMealNow = async (
+    draft: ParsedMeal,
+    options?: { touchSavedId?: string },
+  ) => {
+    const finalMeal = withMealTotals(draft);
+    if (!finalMeal.items.length || !canLog(finalMeal.totalMacros)) {
+      setParseError(
+        composeMode ? "Add at least one food before continuing." : "Add at least one macro before logging.",
+      );
+      setMeal(finalMeal);
+      setMode("review");
+      return;
+    }
+    if (composeMode && onCompose) {
+      lightTap();
+      onCompose(finalMeal);
+      close();
+      return;
+    }
+    const payloads = toNutritionLogInputs(finalMeal, logDate ? { date: logDate } : undefined);
+    const { logs: logged } = await logClientNutritionBatch(accessToken, payloads);
+    setRecentMeals(await saveRecentParsedMeal(finalMeal, clientId));
+    if (options?.touchSavedId) {
+      void touchSavedNutritionMeal(accessToken, options.touchSavedId).catch(() => undefined);
+    }
+    lightTap();
+    await onLogged(logged.length === 1 ? logged[0] : logged);
+    close();
+  };
+
+  const quickLogRecent = async (stored: ParsedMeal) => {
+    if (quickLoggingId) return;
+    setQuickLoggingId(stored.id);
+    try {
+      await logMealNow(cloneMealForReuse(stored));
+    } catch {
+      Alert.alert("Couldn't log meal", "Try again in a moment.");
+    } finally {
+      setQuickLoggingId(null);
+    }
+  };
+
+  const quickLogSaved = async (saved: NutritionSavedMeal) => {
+    if (quickLoggingId) return;
+    setQuickLoggingId(saved.id);
+    try {
+      await logMealNow(buildMealFromSavedMeal(saved), { touchSavedId: saved.id });
+    } catch {
+      Alert.alert("Couldn't log meal", "Try again in a moment.");
+    } finally {
+      setQuickLoggingId(null);
+    }
   };
 
   // ── Review edits ─────────────────────────────────────────────────────────
@@ -569,10 +611,18 @@ export function FoodLoggingModal({
   // ── Submit ───────────────────────────────────────────────────────────────
   const submitMeal = async () => {
     if (!meal || !meal.items.length || !canLog(meal.totalMacros)) {
-      setParseError("Add at least one macro before logging.");
+      setParseError(
+        composeMode ? "Add at least one food before continuing." : "Add at least one macro before logging.",
+      );
       return;
     }
     const finalMeal = withMealTotals(meal);
+    if (composeMode && onCompose) {
+      lightTap();
+      onCompose(finalMeal);
+      close();
+      return;
+    }
     setSubmitting(true);
     setParseError(null);
     try {
@@ -622,27 +672,31 @@ export function FoodLoggingModal({
     const day = String(d.getDate()).padStart(2, "0");
     return `${y}-${m}-${day}`;
   })();
-  const addLogLabel = !logDate || logDate === todayLocal ? "Add to today" : "Add to this day";
+  const addLogLabel = composeMode
+    ? "Add to meal"
+    : !logDate || logDate === todayLocal
+      ? "Add to today"
+      : "Add to this day";
   const displayedSearchResults = searchQuery.trim()
     ? searchResults
     : [...quickFoods, ...commonFoods].slice(0, 8);
 
   const headerTitle =
-    mode === "menu"
-      ? editingLogId
-        ? "Edit food"
-        : "Add food"
-      : mode === "scan"
-        ? "Scan meal"
-        : mode === "describe"
-          ? "Describe it"
-          : mode === "search"
-            ? "Search foods"
-            : mode === "portion"
-              ? "Choose portion"
-              : mode === "saved"
-                ? "Saved meals"
-                : "Review";
+    mode === "scan"
+      ? "Scan meal"
+      : mode === "describe"
+        ? "Describe"
+        : mode === "search"
+          ? "Search foods"
+          : mode === "portion"
+            ? "Choose portion"
+            : mode === "saved"
+              ? "Saved meals"
+              : editingLogId
+                ? "Edit food"
+                : composeMode
+                  ? "Add to meal"
+                  : "Review";
 
   const onBack = () => {
     if (mode === "portion") {
@@ -650,7 +704,7 @@ export function FoodLoggingModal({
       setMode("search");
       return;
     }
-    goMenu();
+    close();
   };
 
   // Avoid mounting a hidden RN Modal under hub overlays — that can blank the
@@ -665,36 +719,16 @@ export function FoodLoggingModal({
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.modalRoot}>
           <SafeAreaView style={s.modalRoot}>
             <View style={s.topBar}>
-              {mode === "menu" ? (
-                <View style={s.topBarSpacer} />
-              ) : (
-                <Pressable accessibilityLabel="Back" accessibilityRole="button" hitSlop={10} onPress={onBack} style={s.topBarBtn}>
-                  <Ionicons color={c.textPrimary} name="chevron-back" size={20} />
-                </Pressable>
-              )}
+              <Pressable accessibilityLabel="Back" accessibilityRole="button" hitSlop={10} onPress={onBack} style={s.topBarBtn}>
+                <Ionicons color={c.textPrimary} name="chevron-back" size={20} />
+              </Pressable>
               <Text style={s.topBarTitle}>{headerTitle}</Text>
               <Pressable accessibilityLabel="Close" accessibilityRole="button" hitSlop={10} onPress={close} style={s.topBarBtn}>
                 <Ionicons color={c.textSecondary} name="close" size={20} />
               </Pressable>
             </View>
 
-            {mode === "menu" ? (
-              <MenuScreen
-                editing={Boolean(editingLogId)}
-                onScan={() => setMode("scan")}
-                onDescribe={() => setMode("describe")}
-                onBarcode={openBarcodeScanner}
-                onSearch={() => {
-                  setSearchQuery("");
-                  setSearchResults([]);
-                  setMode("search");
-                }}
-                onSaved={() => setMode("saved")}
-                onQuickAdd={startQuickAdd}
-                styles={s}
-                themeMode={themeMode}
-              />
-            ) : mode === "scan" ? (
+            {mode === "scan" ? (
               <ScanScreen
                 photoUri={photoAsset?.uri ?? null}
                 onPickPhoto={choosePhotoSource}
@@ -749,8 +783,11 @@ export function FoodLoggingModal({
               <SavedScreen
                 recentMeals={recentMeals}
                 savedMeals={savedMeals}
-                onPickRecent={reuseMeal}
-                onPickSaved={reuseSavedMeal}
+                quickLoggingId={quickLoggingId}
+                onEditRecent={reuseMeal}
+                onEditSaved={reuseSavedMeal}
+                onQuickLogRecent={(meal) => void quickLogRecent(meal)}
+                onQuickLogSaved={(meal) => void quickLogSaved(meal)}
                 styles={s}
                 themeMode={themeMode}
               />
@@ -763,6 +800,7 @@ export function FoodLoggingModal({
                 savedNotice={savedNotice}
                 submitting={submitting}
                 editing={Boolean(editingLogId)}
+                hideSaveAsMeal={composeMode}
                 addLabel={addLogLabel}
                 onName={(name) => {
                   setSavedNotice(null);
@@ -773,7 +811,7 @@ export function FoodLoggingModal({
                 onRemoveItem={removeReviewItem}
                 onSubmit={() => void submitMeal()}
                 onSave={() => void saveMealOnly()}
-                onStartOver={goMenu}
+                onStartOver={close}
                 styles={s}
                 themeMode={themeMode}
               />
@@ -781,7 +819,12 @@ export function FoodLoggingModal({
             {BarcodeScanModal && barcodeScanVisible ? (
               <BarcodeScanModal
                 embedded
-                onClose={() => setBarcodeScanVisible(false)}
+                onClose={() => {
+                  setBarcodeScanVisible(false);
+                  if (mode !== "portion" && mode !== "review") {
+                    close();
+                  }
+                }}
                 onScanned={(value) => {
                   setBarcodeScanVisible(false);
                   void lookupBarcode(value);
@@ -794,69 +837,6 @@ export function FoodLoggingModal({
         </KeyboardAvoidingView>
       </FitFoModal>
     </>
-  );
-}
-
-// ── Add food menu ────────────────────────────────────────────────────────────
-function MenuScreen({
-  editing,
-  onScan,
-  onDescribe,
-  onBarcode,
-  onSearch,
-  onSaved,
-  onQuickAdd,
-  styles,
-  themeMode,
-}: {
-  editing: boolean;
-  onScan: () => void;
-  onDescribe: () => void;
-  onBarcode: () => void;
-  onSearch: () => void;
-  onSaved: () => void;
-  onQuickAdd: () => void;
-  styles: ReturnType<typeof createStyles>;
-  themeMode: ThemeMode;
-}) {
-  const c = getTheme(themeMode).colors;
-  const tiles: { key: string; icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }[] = [
-    { key: "describe", icon: "create-outline", label: "Describe", onPress: onDescribe },
-    { key: "barcode", icon: "barcode-outline", label: "Barcode", onPress: onBarcode },
-    { key: "search", icon: "search", label: "Search", onPress: onSearch },
-    { key: "saved", icon: "bookmark-outline", label: "Saved", onPress: onSaved },
-  ];
-  return (
-    <ScrollView contentContainerStyle={styles.menuContent} showsVerticalScrollIndicator={false}>
-      <Pressable accessibilityRole="button" onPress={onScan} style={styles.scanCard}>
-        <View style={styles.scanIcon}>
-          <Ionicons color="#080808" name="camera" size={25} />
-        </View>
-        <View style={styles.scanCardText}>
-          <Text style={styles.scanCardTitle}>Scan meal</Text>
-          <Text style={styles.scanCardSub}>Snap a photo, we'll do the rest</Text>
-        </View>
-        <Ionicons color={c.primaryLight} name="chevron-forward" size={18} />
-      </Pressable>
-
-      <View style={styles.tileRow}>
-        {tiles.map((tile) => (
-          <Pressable accessibilityRole="button" key={tile.key} onPress={tile.onPress} style={styles.tile}>
-            <View style={styles.tileIcon}>
-              <Ionicons color={c.primaryLight} name={tile.icon} size={18} />
-            </View>
-            <Text style={styles.tileLabel}>{tile.label}</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      {!editing ? (
-        <Pressable accessibilityRole="button" onPress={onQuickAdd} style={styles.quickAddRow}>
-          <Ionicons color={c.textMuted} name="calculator-outline" size={16} />
-          <Text style={styles.quickAddText}>Enter macros manually</Text>
-        </Pressable>
-      ) : null}
-    </ScrollView>
   );
 }
 
@@ -1105,6 +1085,10 @@ function DescribeScreen({
         showsVerticalScrollIndicator={false}
         style={styles.screenScroll}
       >
+        <Text style={styles.describeHint}>
+          Already ate it? Describe the meal and we&apos;ll estimate macros to log.
+          For a recipe to cook, use Make me a meal instead.
+        </Text>
         <View style={styles.describeCard}>
           <TextInput
             multiline
@@ -1297,15 +1281,21 @@ function PortionScreen({
 function SavedScreen({
   recentMeals,
   savedMeals,
-  onPickRecent,
-  onPickSaved,
+  quickLoggingId,
+  onEditRecent,
+  onEditSaved,
+  onQuickLogRecent,
+  onQuickLogSaved,
   styles,
   themeMode,
 }: {
   recentMeals: ParsedMeal[];
   savedMeals: NutritionSavedMeal[];
-  onPickRecent: (meal: ParsedMeal) => void;
-  onPickSaved: (meal: NutritionSavedMeal) => void;
+  quickLoggingId: string | null;
+  onEditRecent: (meal: ParsedMeal) => void;
+  onEditSaved: (meal: NutritionSavedMeal) => void;
+  onQuickLogRecent: (meal: ParsedMeal) => void;
+  onQuickLogSaved: (meal: NutritionSavedMeal) => void;
   styles: ReturnType<typeof createStyles>;
   themeMode: ThemeMode;
 }) {
@@ -1319,33 +1309,89 @@ function SavedScreen({
           <Text style={styles.searchStatusTitle}>No saved meals yet</Text>
           <Text style={styles.searchStatusHint}>Meals you log or save show up here for one-tap reuse.</Text>
         </View>
-      ) : null}
+      ) : (
+        <Text style={styles.savedHint}>
+          Tap + to log. Edit to change before logging.
+        </Text>
+      )}
 
       {savedMeals.length ? <Text style={styles.searchRecLabel}>Saved</Text> : null}
-      {savedMeals.map((sm) => (
-        <Pressable key={`saved-${sm.id}`} onPress={() => onPickSaved(sm)} style={styles.savedRow}>
-          <View style={styles.foodResultText}>
-            <Text numberOfLines={1} style={styles.foodName}>{sm.name}</Text>
-            <Text numberOfLines={1} style={styles.foodMeta}>
-              {roundMacro(sm.total_calories)} cal · {roundMacro(sm.total_protein_g)}p · {roundMacro(sm.total_carbs_g)}c · {roundMacro(sm.total_fat_g)}f
-            </Text>
+      {savedMeals.map((sm) => {
+        const busy = quickLoggingId === sm.id;
+        const name = sm.name || "Saved meal";
+        return (
+          <View key={`saved-${sm.id}`} style={styles.savedRow}>
+            <View style={styles.foodResultText}>
+              <Text numberOfLines={1} style={styles.foodName}>{name}</Text>
+              <Text numberOfLines={1} style={styles.foodMeta}>
+                {roundMacro(sm.total_calories)} cal · {roundMacro(sm.total_protein_g)}p · {roundMacro(sm.total_carbs_g)}c · {roundMacro(sm.total_fat_g)}f
+              </Text>
+            </View>
+            <Pressable
+              accessibilityLabel={`Edit ${name}`}
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => onEditSaved(sm)}
+              style={styles.savedIconBtn}
+            >
+              <Ionicons color={c.textMuted} name="create-outline" size={18} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel={`Log ${name}`}
+              accessibilityRole="button"
+              disabled={busy}
+              hitSlop={6}
+              onPress={() => onQuickLogSaved(sm)}
+              style={[styles.savedAddBtn, busy ? styles.savedAddBtnDisabled : null]}
+            >
+              {busy ? (
+                <ActivityIndicator color={c.primary} size="small" />
+              ) : (
+                <Ionicons color={c.primary} name="add" size={22} />
+              )}
+            </Pressable>
           </View>
-          <Ionicons color={c.textMuted} name="chevron-forward" size={16} />
-        </Pressable>
-      ))}
+        );
+      })}
 
       {recentMeals.length ? <Text style={styles.searchRecLabel}>Recent</Text> : null}
-      {recentMeals.map((rm) => (
-        <Pressable key={`recent-${rm.id}`} onPress={() => onPickRecent(rm)} style={styles.savedRow}>
-          <View style={styles.foodResultText}>
-            <Text numberOfLines={1} style={styles.foodName}>{rm.name || "Meal"}</Text>
-            <Text numberOfLines={1} style={styles.foodMeta}>
-              {roundMacro(rm.totalMacros.calories)} cal · {roundMacro(rm.totalMacros.protein)}p · {roundMacro(rm.totalMacros.carbs)}c · {roundMacro(rm.totalMacros.fat)}f
-            </Text>
+      {recentMeals.map((rm) => {
+        const busy = quickLoggingId === rm.id;
+        const name = rm.name || "Meal";
+        return (
+          <View key={`recent-${rm.id}`} style={styles.savedRow}>
+            <View style={styles.foodResultText}>
+              <Text numberOfLines={1} style={styles.foodName}>{name}</Text>
+              <Text numberOfLines={1} style={styles.foodMeta}>
+                {roundMacro(rm.totalMacros.calories)} cal · {roundMacro(rm.totalMacros.protein)}p · {roundMacro(rm.totalMacros.carbs)}c · {roundMacro(rm.totalMacros.fat)}f
+              </Text>
+            </View>
+            <Pressable
+              accessibilityLabel={`Edit ${name}`}
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => onEditRecent(rm)}
+              style={styles.savedIconBtn}
+            >
+              <Ionicons color={c.textMuted} name="create-outline" size={18} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel={`Log ${name}`}
+              accessibilityRole="button"
+              disabled={busy}
+              hitSlop={6}
+              onPress={() => onQuickLogRecent(rm)}
+              style={[styles.savedAddBtn, busy ? styles.savedAddBtnDisabled : null]}
+            >
+              {busy ? (
+                <ActivityIndicator color={c.primary} size="small" />
+              ) : (
+                <Ionicons color={c.primary} name="add" size={22} />
+              )}
+            </Pressable>
           </View>
-          <Ionicons color={c.textMuted} name="chevron-forward" size={16} />
-        </Pressable>
-      ))}
+        );
+      })}
     </ScrollView>
   );
 }
@@ -1510,6 +1556,7 @@ function ReviewScreen({
   savedNotice,
   submitting,
   editing,
+  hideSaveAsMeal = false,
   addLabel,
   onName,
   onAdjust,
@@ -1528,6 +1575,7 @@ function ReviewScreen({
   savedNotice?: string | null;
   submitting: boolean;
   editing: boolean;
+  hideSaveAsMeal?: boolean;
   addLabel: string;
   onName: (name: string) => void;
   onAdjust: (key: keyof MacroEstimate, delta: number) => void;
@@ -1614,7 +1662,7 @@ function ReviewScreen({
           {submitting ? <ActivityIndicator color="#080808" size="small" /> : <Text style={styles.primaryBtnText}>{editing ? "Save changes" : addLabel}</Text>}
         </Pressable>
         <View style={styles.reviewFooterActions}>
-          {!editing ? (
+          {!editing && !hideSaveAsMeal ? (
             <Pressable
               accessibilityRole="button"
               disabled={Boolean(savedNotice)}
@@ -1634,7 +1682,7 @@ function ReviewScreen({
             <View />
           )}
           <Pressable accessibilityRole="button" onPress={onStartOver}>
-            <Text style={styles.footerLink}>Start over</Text>
+            <Text style={styles.footerLink}>{hideSaveAsMeal ? "Cancel" : "Start over"}</Text>
           </Pressable>
         </View>
       </View>
@@ -1768,61 +1816,7 @@ const createStyles = (mode: ThemeMode) => {
       justifyContent: "center",
       backgroundColor: c.surfaceMuted,
     },
-    topBarSpacer: { width: 34, height: 34 },
     topBarTitle: { flex: 1, textAlign: "center", fontFamily: F.black, fontSize: 18, color: c.textPrimary, letterSpacing: -0.4 },
-
-    // Menu
-    menuContent: { paddingHorizontal: 20, paddingTop: 6, paddingBottom: 30 },
-    scanCard: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 16,
-      borderRadius: 22,
-      padding: 20,
-      marginBottom: 16,
-      backgroundColor: isDark ? "rgba(255,111,34,0.10)" : "rgba(71,88,240,0.07)",
-      borderWidth: 1,
-      borderColor: isDark ? "rgba(255,111,34,0.30)" : "rgba(71,88,240,0.22)",
-    },
-    scanIcon: {
-      width: 56,
-      height: 56,
-      borderRadius: 28,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: c.primary,
-    },
-    scanCardText: { flex: 1, minWidth: 0 },
-    scanCardTitle: { fontFamily: F.bold, fontSize: 17, color: c.textPrimary },
-    scanCardSub: { fontFamily: F.medium, fontSize: 12.5, color: c.textSecondary, marginTop: 2 },
-    tileRow: { flexDirection: "row", gap: 10 },
-    tile: {
-      flex: 1,
-      alignItems: "center",
-      gap: 8,
-      borderRadius: 18,
-      paddingVertical: 15,
-      paddingHorizontal: 4,
-      backgroundColor: c.surfaceMuted,
-    },
-    tileIcon: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: c.surfaceStrong,
-    },
-    tileLabel: { fontFamily: F.medium, fontSize: 11.5, color: c.textSecondary },
-    quickAddRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 7,
-      marginTop: 22,
-      paddingVertical: 10,
-    },
-    quickAddText: { fontFamily: F.semiBold, fontSize: 13, color: c.textMuted },
 
     // Generic screen scaffold
     screenBody: { flex: 1, minHeight: 0 },
@@ -1885,7 +1879,13 @@ const createStyles = (mode: ThemeMode) => {
     scanHint: { fontFamily: F.medium, fontSize: 12.5, color: c.textMuted, textAlign: "center", paddingVertical: 14 },
 
     // Describe
-    describeContent: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 16 },
+    describeContent: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 16, gap: 12 },
+    describeHint: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textMuted,
+    },
     describeCard: {
       borderRadius: 22,
       padding: 16,
@@ -1975,16 +1975,40 @@ const createStyles = (mode: ThemeMode) => {
     foodName: { fontFamily: F.bold, fontSize: 14.5, color: c.textPrimary },
     foodMeta: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 2 },
     foodCals: { fontFamily: F.bold, fontSize: 12, color: c.textMuted },
+    savedHint: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textMuted,
+      marginBottom: 2,
+    },
     savedRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
+      gap: 8,
       borderRadius: 18,
       padding: 15,
       backgroundColor: c.surface,
       borderWidth: 1,
       borderColor: c.borderSoft,
     },
+    savedIconBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surfaceMuted,
+    },
+    savedAddBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
+    },
+    savedAddBtnDisabled: { opacity: 0.5 },
 
     // Portion
     portionFoodName: { fontFamily: F.bold, fontSize: 18, color: c.textPrimary },

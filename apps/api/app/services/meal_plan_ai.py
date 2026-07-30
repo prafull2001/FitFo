@@ -21,6 +21,7 @@ LLM call per unique day-menu variant (up to seven per week), not per meal.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -868,6 +869,62 @@ def build_week_plan(
     return {
         "days": days,
         "source": "fitfo_ai" if is_configured() else "recipe_library",
+    }
+
+
+def generate_recipe_from_prompt(
+    prompt: str,
+    *,
+    targets: Mapping[str, Any],
+    restrictions: Sequence[str],
+    slot: str = "dinner",
+) -> Dict[str, Any]:
+    """Generate one cookable recipe from a free-text description or ingredient list.
+
+    Does not touch a persisted meal plan. Returns a Hub-shaped meal payload
+    (meal_id, slot, recipe, nutrition) suitable for logging.
+    """
+    cleaned = " ".join(str(prompt or "").split()).strip()
+    if len(cleaned) < 2:
+        raise ValueError("prompt_required")
+    cleaned = cleaned[:500]
+    normalized_slot = str(slot or "dinner").strip().lower() or "dinner"
+    specs = split_across_slots(targets, [normalized_slot])
+    spec = specs[0] if specs else {
+        "slot": normalized_slot,
+        "calories": round(float(targets.get("calories") or 600) * 0.35),
+        "protein_g": round(float(targets.get("protein_g") or 40) * 0.35),
+        "carbs_g": round(float(targets.get("carbs_g") or 60) * 0.35),
+        "fat_g": round(float(targets.get("fat_g") or 20) * 0.35),
+    }
+    hint = (
+        "The user described a meal or listed ingredients they have. "
+        "Create one practical recipe that uses those ingredients / matches "
+        f"that description when possible. User request: {cleaned}"
+    )
+    prompt_digest = int(hashlib.sha1(cleaned.encode("utf-8")).hexdigest()[:8], 16)
+    recipe = generate_recipes(
+        [spec],
+        restrictions,
+        variety_hint=hint,
+        fallback_variant=prompt_digest % 7,
+    )[0]
+    macros = recipe.get("macros_estimate") or {}
+    return {
+        "meal_id": f"prompt-{prompt_digest % 10_000_000:07d}",
+        "slot": normalized_slot,
+        "recipe": {
+            "name": recipe["name"],
+            "ingredients": recipe["ingredients"],
+            "instructions": recipe["instructions"],
+            "servings": recipe["servings"],
+        },
+        "nutrition": {
+            "calories": macros.get("calories"),
+            "protein_g": macros.get("protein_g"),
+            "carbs_g": macros.get("carbs_g"),
+            "fat_g": macros.get("fat_g"),
+        },
     }
 
 

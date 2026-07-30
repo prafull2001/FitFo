@@ -19,7 +19,8 @@ export type NutritionFabAction =
   | "search"
   | "barcode"
   | "saved"
-  | "quick_add";
+  | "quick_add"
+  | "make_meal";
 
 const ACTIONS: ReadonlyArray<{
   key: NutritionFabAction;
@@ -28,6 +29,7 @@ const ACTIONS: ReadonlyArray<{
 }> = [
   { key: "scan", label: "Scan meal", icon: "camera" },
   { key: "describe", label: "Describe", icon: "create-outline" },
+  { key: "make_meal", label: "Make me a meal", icon: "sparkles-outline" },
   { key: "search", label: "Search", icon: "search" },
   { key: "barcode", label: "Barcode", icon: "barcode-outline" },
   { key: "saved", label: "Saved", icon: "bookmark-outline" },

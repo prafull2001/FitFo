@@ -8,6 +8,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { Swipeable } from "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
 import { hapticLightTap } from "../../lib/haptics";
 import Svg, { Circle } from "react-native-svg";
@@ -18,22 +19,28 @@ import { useScreenBottomInset, useScreenTopInset, FitFoModal } from "../../lib/a
 import { getTheme, type ThemeMode } from "../../theme";
 import { useAppleHealth } from "../../hooks/useAppleHealth";
 import {
+  createSavedNutritionMeal,
   deleteClientNutritionLog,
+  deleteSavedNutritionMeal,
   getClientNutrition,
+  listSavedNutritionMeals,
   logClientNutrition,
   logClientNutritionBatch,
   rerollClientNutritionMeal,
   syncNutritionSteps,
+  touchSavedNutritionMeal,
   updateClientNutritionTargets,
   type NutritionTargetsInput,
 } from "../../lib/api";
 import {
   buildMealFromLogEntry,
   buildMealFromPlanSlot,
+  buildMealFromSavedMeal,
   cloneMealForReuse,
   formatMacroSummary,
   loadRecentParsedMeals,
   saveRecentParsedMeal,
+  savedMealPayloadFromParsed,
   toNutritionLogInputs,
   type ParsedMeal,
   macroProgressRatio,
@@ -43,12 +50,18 @@ import type {
   NutritionLogEntry,
   NutritionMealPlanDay,
   NutritionMealPlanMeal,
+  NutritionSavedMeal,
   NutritionTargets,
 } from "../../types";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
+import { CoachPlanWaitingGate } from "../coaching/CoachPlanWaitingGate";
 import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { NutritionGoalsSheet } from "./NutritionGoalsSheet";
 import { NutritionMealDetailsSheet } from "./NutritionMealDetailsSheet";
+import { SavedMealsScreen } from "./SavedMealsScreen";
+import { SuggestedMealsScreen } from "./SuggestedMealsScreen";
+import { MakeMeAMealScreen } from "./MakeMeAMealScreen";
+import { CreateSavedMealScreen } from "./CreateSavedMealScreen";
 import type { CoachingPlanDelivery } from "../../types";
 import {
   FoodLoggingModal,
@@ -74,16 +87,17 @@ interface HubNutritionScreenProps {
   presalePreview?: boolean;
   presaleLaunchAt?: string | null;
   coachName?: string | null;
+  coachPhotoUrl?: string | null;
+  coachHandle?: string | null;
+  coachId?: string | null;
+  communityName?: string | null;
+  duoAvatarUrls?: string[] | null;
+  directCoachCount?: number | null;
   /** FitFo Pro self-serve Fuel vs coached athlete Fuel (same UI, quieter copy). */
   experience?: "coaching" | "pro";
   /** When set, show a top back control (hub quick-access page). */
   onBack?: () => void;
 }
-
-const SLOT_LABELS: Record<string, string> = {
-  breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack",
-  pre_workout: "Pre-workout", post_workout: "Post-workout",
-};
 
 const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 
@@ -104,10 +118,6 @@ function weekdayKeyFromIso(iso: string): string {
 function num(value: unknown): number {
   const n = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n) ? n : 0;
-}
-
-function titleCase(value: string): string {
-  return value.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function todayIso(): string {
@@ -243,6 +253,12 @@ export function HubNutritionScreen({
   presalePreview = false,
   presaleLaunchAt = null,
   coachName = null,
+  coachPhotoUrl = null,
+  coachHandle = null,
+  coachId = null,
+  communityName = null,
+  duoAvatarUrls = null,
+  directCoachCount = null,
   experience = "coaching",
   onBack,
 }: HubNutritionScreenProps) {
@@ -277,10 +293,21 @@ export function HubNutritionScreen({
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [selectedSuggestedMeal, setSelectedSuggestedMeal] = useState<SuggestedMealRef | null>(null);
   const [rerollingSuggestedMeal, setRerollingSuggestedMeal] = useState(false);
+  const [rerollingDayMeals, setRerollingDayMeals] = useState(false);
+  const [suggestedMealsScreenOpen, setSuggestedMealsScreenOpen] = useState(false);
+  const [makeMealScreenOpen, setMakeMealScreenOpen] = useState(false);
+  const [makeMealLogging, setMakeMealLogging] = useState(false);
+  const [savedMealsScreenOpen, setSavedMealsScreenOpen] = useState(false);
+  const [quickAddingSuggestedId, setQuickAddingSuggestedId] = useState<string | null>(null);
+  const [createSavedMealOpen, setCreateSavedMealOpen] = useState(false);
+  const [editingSavedMeal, setEditingSavedMeal] = useState<NutritionSavedMeal | null>(null);
+  const [savedMeals, setSavedMeals] = useState<NutritionSavedMeal[]>([]);
+  const [quickAddingSavedId, setQuickAddingSavedId] = useState<string | null>(null);
   const [initialModalMeal, setInitialModalMeal] = useState<ParsedMeal | null>(null);
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [copyBusy, setCopyBusy] = useState(false);
   const [undoLog, setUndoLog] = useState<NutritionLogEntry | null>(null);
+  const [loggingAgainId, setLoggingAgainId] = useState<string | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSyncedStepsRef = useRef<{ date: string; steps: number } | null>(null);
 
@@ -311,6 +338,19 @@ export function HubNutritionScreen({
     setRecentMeals(await loadRecentParsedMeals(clientId));
   }, [clientId]);
 
+  const refreshSavedMeals = useCallback(async () => {
+    if (!accessToken) {
+      setSavedMeals([]);
+      return;
+    }
+    try {
+      const { meals } = await listSavedNutritionMeals(accessToken);
+      setSavedMeals(meals ?? []);
+    } catch {
+      setSavedMeals([]);
+    }
+  }, [accessToken]);
+
   useEffect(() => {
     void load(viewDate);
   }, [load, viewDate]);
@@ -319,8 +359,9 @@ export function HubNutritionScreen({
     if (active) {
       void load(viewDate);
       void refreshRecent();
+      void refreshSavedMeals();
     }
-  }, [active, load, refreshRecent, viewDate]);
+  }, [active, load, refreshRecent, refreshSavedMeals, viewDate]);
 
   useEffect(() => {
     const healthSteps = appleHealth.todaySummary?.steps;
@@ -375,11 +416,110 @@ export function HubNutritionScreen({
   const planDays = Array.isArray(data?.meal_plan?.days) ? data.meal_plan.days : [];
   const hasNutritionPlan = hasCoachNutritionPlan(planDelivery, data);
   const showNutritionTracking = !loading && !error;
+  const waitingForMealPlan =
+    showNutritionTracking &&
+    !isProExperience &&
+    hasNutritionPlan &&
+    Boolean(data?.wants_meal_plan) &&
+    planDays.length === 0;
 
   const onRefresh = async () => {
     setRefreshing(true);
     await load(viewDate);
     await refreshRecent();
+    await refreshSavedMeals();
+  };
+
+  const quickAddSavedMeal = async (saved: NutritionSavedMeal) => {
+    if (quickAddingSavedId) return;
+    setQuickAddingSavedId(saved.id);
+    try {
+      const meal = buildMealFromSavedMeal(saved);
+      const payloads = toNutritionLogInputs(meal, { date: viewDate });
+      const { log } = await logClientNutrition(accessToken, payloads[0]);
+      void touchSavedNutritionMeal(accessToken, saved.id).catch(() => undefined);
+      applyLoggedMeals(log);
+      lightTap();
+      setCreateSavedMealOpen(false);
+      setEditingSavedMeal(null);
+      setSavedMealsScreenOpen(false);
+    } catch (e) {
+      Alert.alert(
+        "Couldn't log meal",
+        e instanceof Error ? e.message : "Try again in a moment.",
+      );
+    } finally {
+      setQuickAddingSavedId(null);
+    }
+  };
+
+  const quickAddSuggestedMeal = async (meal: NutritionMealPlanMeal) => {
+    if (quickAddingSuggestedId) return;
+    setQuickAddingSuggestedId(meal.meal_id);
+    try {
+      const parsed = cloneMealForReuse(buildMealFromPlanSlot(meal));
+      const payloads = toNutritionLogInputs(parsed, { date: viewDate });
+      const { logs: logged } = await logClientNutritionBatch(accessToken, payloads);
+      await saveRecentParsedMeal(parsed, clientId);
+      lightTap();
+      applyLoggedMeals(logged);
+      setSuggestedMealsScreenOpen(false);
+    } catch (e) {
+      Alert.alert(
+        "Couldn't log meal",
+        e instanceof Error ? e.message : "Try again in a moment.",
+      );
+    } finally {
+      setQuickAddingSuggestedId(null);
+    }
+  };
+
+  const openEditSavedMeal = (saved: NutritionSavedMeal) => {
+    lightTap();
+    setEditingSavedMeal(saved);
+    setCreateSavedMealOpen(true);
+  };
+
+  const saveLogAsMeal = async (log: NutritionLogEntry) => {
+    try {
+      const meal = buildMealFromLogEntry(log);
+      await createSavedNutritionMeal(accessToken, savedMealPayloadFromParsed(meal));
+      await refreshSavedMeals();
+      setSavedMealsScreenOpen(true);
+      lightTap();
+    } catch (e) {
+      Alert.alert(
+        "Couldn't save meal",
+        e instanceof Error ? e.message : "Try again in a moment.",
+      );
+    }
+  };
+
+  const removeSavedMeal = (saved: NutritionSavedMeal) => {
+    Alert.alert(
+      "Remove saved meal?",
+      `"${saved.name}" will be removed from Saved meals.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              try {
+                await deleteSavedNutritionMeal(accessToken, saved.id);
+                setSavedMeals((prev) => prev.filter((row) => row.id !== saved.id));
+              } catch (e) {
+                Alert.alert(
+                  "Couldn't remove meal",
+                  e instanceof Error ? e.message : "Try again in a moment.",
+                );
+              }
+            })();
+          },
+        },
+      ],
+    );
   };
 
   const applyLoggedMeals = (incoming?: NutritionLogEntry | NutritionLogEntry[]) => {
@@ -457,6 +597,13 @@ export function HubNutritionScreen({
     setAddFoodSheetOpen(true);
   };
 
+  const openSaveNewMeal = () => {
+    lightTap();
+    setEditingSavedMeal(null);
+    setSavedMealsScreenOpen(true);
+    setCreateSavedMealOpen(true);
+  };
+
   useEffect(() => {
     if (!active && fabMenuOpen) {
       setFabMenuOpen(false);
@@ -466,10 +613,51 @@ export function HubNutritionScreen({
     }
   }, [active, addFoodSheetOpen, fabMenuOpen]);
 
+  useEffect(() => {
+    if (logs.length === 0 && fabMenuOpen) {
+      setFabMenuOpen(false);
+    }
+  }, [fabMenuOpen, logs.length]);
+
+  const openMakeMealScreen = () => {
+    lightTap();
+    setMakeMealScreenOpen(true);
+  };
+
   const handleFabAction = (action: NutritionFabAction) => {
     setFabMenuOpen(false);
     setAddFoodSheetOpen(false);
+    if (action === "make_meal") {
+      openMakeMealScreen();
+      return;
+    }
     openLogModal(action);
+  };
+
+  const logGeneratedRecipe = async (meal: NutritionMealPlanMeal) => {
+    if (makeMealLogging) return;
+    setMakeMealLogging(true);
+    try {
+      const parsed = cloneMealForReuse(buildMealFromPlanSlot(meal));
+      const payloads = toNutritionLogInputs(parsed, { date: viewDate });
+      const { logs: logged } = await logClientNutritionBatch(accessToken, payloads);
+      await saveRecentParsedMeal(parsed, clientId);
+      lightTap();
+      applyLoggedMeals(logged);
+      setMakeMealScreenOpen(false);
+      setSuggestedMealsScreenOpen(false);
+    } catch (e) {
+      Alert.alert(
+        "Couldn't log meal",
+        e instanceof Error ? e.message : "Try again in a moment.",
+      );
+    } finally {
+      setMakeMealLogging(false);
+    }
+  };
+
+  const closeAddFoodSheet = () => {
+    setAddFoodSheetOpen(false);
   };
 
   const copyYesterdayMeals = async () => {
@@ -526,6 +714,26 @@ export function HubNutritionScreen({
     }
   };
 
+  const logAgain = async (log: NutritionLogEntry) => {
+    if (loggingAgainId) return;
+    setLoggingAgainId(log.id);
+    try {
+      const { log: logged } = await logClientNutrition(accessToken, {
+        ...logToInput(log),
+        date: viewDate,
+      });
+      lightTap();
+      applyLoggedMeals(logged);
+    } catch (e) {
+      Alert.alert(
+        "Couldn't log meal",
+        e instanceof Error ? e.message : "Try again in a moment.",
+      );
+    } finally {
+      setLoggingAgainId(null);
+    }
+  };
+
   const undoDelete = async () => {
     if (!undoLog) return;
     const snapshot = undoLog;
@@ -562,7 +770,7 @@ export function HubNutritionScreen({
   };
 
   const rerollSuggestedMeal = async () => {
-    if (!selectedSuggestedMeal || rerollingSuggestedMeal) return;
+    if (!selectedSuggestedMeal || rerollingSuggestedMeal || rerollingDayMeals) return;
     setRerollingSuggestedMeal(true);
     try {
       const result = await rerollClientNutritionMeal(accessToken, {
@@ -587,8 +795,58 @@ export function HubNutritionScreen({
       setRerollingSuggestedMeal(false);
     }
   };
-  // Leave room for the bottom FAB so meal rows aren't covered.
-  const scrollBottomPad = fabBottom + FAB_SIZE + 24;
+
+  const confirmRerollDayMeals = () => {
+    if (rerollingDayMeals || rerollingSuggestedMeal || !todayPlanMeals.length) return;
+    Alert.alert(
+      "Reroll today's meals?",
+      "FitFo will generate new meal ideas for this day. Your logged food stays the same.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Reroll", onPress: () => void rerollAllSuggestedMeals() },
+      ],
+    );
+  };
+
+  const rerollAllSuggestedMeals = async () => {
+    if (rerollingDayMeals || rerollingSuggestedMeal) return;
+    const day = todayPlanDay?.day ?? weekdayKeyFromIso(viewDate);
+    const targets = todayPlanMeals.map((meal) => ({
+      meal_id: meal.meal_id,
+      slot: meal.slot,
+    }));
+    if (!targets.length) return;
+    setSelectedSuggestedMeal(null);
+    setRerollingDayMeals(true);
+    try {
+      for (const target of targets) {
+        const result = await rerollClientNutritionMeal(accessToken, {
+          day,
+          meal_id: target.meal_id,
+          slot: target.slot,
+        });
+        if (result.meal_plan) {
+          setData((current) =>
+            current ? { ...current, meal_plan: result.meal_plan ?? current.meal_plan } : current,
+          );
+        }
+      }
+      lightTap();
+    } catch (e) {
+      Alert.alert(
+        "Could not reroll meals",
+        e instanceof Error ? e.message : "Try again in a moment.",
+      );
+      await load(viewDate);
+    } finally {
+      setRerollingDayMeals(false);
+    }
+  };
+  // FAB only when something is already logged; empty state has its own Add food CTA.
+  const showFab = showNutritionTracking && logs.length > 0;
+  const emptyDay = showNutritionTracking && logs.length === 0;
+  // Don't reserve FAB clearance on empty days - that left a dead strip above the nav.
+  const scrollBottomPad = showFab ? fabBottom + FAB_SIZE + 24 : emptyDay ? 12 : fabBottom + 16;
 
   const recentFoods = Array.isArray(data?.recent_foods) ? data.recent_foods : [];
   const commonFoods = Array.isArray(data?.common_foods) ? data.common_foods : [];
@@ -620,6 +878,67 @@ export function HubNutritionScreen({
     );
   }
 
+  if (waitingForMealPlan) {
+    return (
+      <View style={s.screen}>
+        {onBack ? (
+          <View style={[s.backBar, { paddingTop: standaloneTopInset }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              hitSlop={12}
+              onPress={onBack}
+              style={({ pressed }) => [s.backBtn, pressed ? { opacity: 0.7 } : null]}
+            >
+              <Ionicons name="chevron-back" size={22} color={c.textPrimary} />
+              <Text style={s.backLabel}>Fuel</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        <ScrollView
+          contentContainerStyle={[
+            s.content,
+            embedded ? s.contentEmbedded : null,
+            isStandalone ? s.contentStandalone : null,
+            s.contentWaiting,
+            { paddingBottom: scrollBottomPad },
+          ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void onRefresh()}
+              tintColor={c.primary}
+            />
+          }
+          showsVerticalScrollIndicator={false}
+          style={s.scroll}
+        >
+          <View style={[s.pageHeader, isStandalone ? s.pageHeaderStandalone : null]}>
+            <View style={s.pageHeaderText}>
+              <Text style={s.pageTitle}>Fuel</Text>
+              <Text style={s.pageDate}>Meal plan</Text>
+            </View>
+          </View>
+          <CoachPlanWaitingGate
+            clientId={clientId}
+            coachName={coachName || "Your coach"}
+            coachPhotoUrl={coachPhotoUrl}
+            coachHandle={coachHandle}
+            coachId={coachId}
+            communityName={communityName}
+            duoAvatarUrls={duoAvatarUrls}
+            directCoachCount={directCoachCount}
+            planDelivery={planDelivery}
+            surfaceActive={active}
+            themeMode={themeMode}
+            variant="nutrition"
+            waiting
+          />
+        </ScrollView>
+      </View>
+    );
+  }
+
   return (
     <View style={s.screen}>
       {onBack ? (
@@ -648,6 +967,7 @@ export function HubNutritionScreen({
           s.content,
           embedded ? s.contentEmbedded : null,
           isStandalone ? s.contentStandalone : null,
+          emptyDay ? s.contentEmptyDay : null,
           { paddingBottom: scrollBottomPad },
         ]}
         refreshControl={
@@ -712,19 +1032,6 @@ export function HubNutritionScreen({
           </View>
         </View>
 
-        {showNutritionTracking &&
-        !isProExperience &&
-        hasNutritionPlan &&
-        data?.wants_meal_plan &&
-        planDays.length === 0 ? (
-          <View style={s.mealPlanPending}>
-            <Ionicons name="restaurant-outline" size={16} color={c.primary} />
-            <Text style={s.mealPlanPendingText}>
-              Your coach is building your meal plan. You&apos;ll be notified when it&apos;s ready.
-            </Text>
-          </View>
-        ) : null}
-
         {error ? (
           <View style={s.card}>
             <Text style={s.errorText}>
@@ -769,6 +1076,7 @@ export function HubNutritionScreen({
             caloriesTarget={num(displayTargets.calories)}
             carbsLogged={num(totals.carbs_g)}
             carbsTarget={num(displayTargets.carbs_g)}
+            compact={logs.length === 0}
             fatLogged={num(totals.fat_g)}
             fatTarget={num(displayTargets.fat_g)}
             proteinLogged={num(totals.protein_g)}
@@ -780,14 +1088,15 @@ export function HubNutritionScreen({
 
         {showNutritionTracking && logs.length > 0 ? (
           <View style={s.logSection}>
-            <Text style={s.sectionTitle}>{isViewingToday ? "Meals" : "Logged"}</Text>
+            <Text style={s.sectionTitle}>{isViewingToday ? "Today's meals" : "Logged"}</Text>
             {logs.map((log) => (
               <LogRow
                 key={log.id}
                 log={log}
-                onAddMore={openFabMenu}
                 onDelete={() => void removeLog(log)}
+                onLogAgain={() => void logAgain(log)}
                 onPress={() => openEditLog(log)}
+                onSave={() => void saveLogAsMeal(log)}
                 styles={s}
                 theme={theme}
               />
@@ -798,7 +1107,10 @@ export function HubNutritionScreen({
         {showNutritionTracking && isViewingToday && logs.length === 0 ? (
           <View style={s.todayLogCard}>
             <View style={s.emptyHeader}>
-              <Text style={s.emptyTitle}>Today&apos;s log</Text>
+              <View style={s.emptyHeaderText}>
+                <Text style={s.emptyTitle}>Today&apos;s log</Text>
+                <Text style={s.emptyHint}>Nothing logged yet</Text>
+              </View>
               <Pressable
                 accessibilityLabel="Copy yesterday meals"
                 accessibilityRole="button"
@@ -810,16 +1122,11 @@ export function HubNutritionScreen({
                   copyBusy ? s.btnDisabled : null,
                 ]}
               >
-                <Ionicons color={c.primary} name="copy-outline" size={15} />
+                <Ionicons color={c.primary} name="copy-outline" size={16} />
                 <Text style={s.copyBtnText}>{copyBusy ? "Copying…" : "Copy yesterday"}</Text>
               </Pressable>
             </View>
             <View style={s.emptyBody}>
-              <View style={s.emptyIcon}>
-                <Ionicons color={c.primary} name="restaurant-outline" size={18} />
-              </View>
-              <Text style={s.emptyText}>Nothing logged yet</Text>
-              <Text style={s.emptyHint}>Log your first meal for today</Text>
               <Pressable
                 accessibilityLabel="Add food"
                 accessibilityRole="button"
@@ -829,50 +1136,73 @@ export function HubNutritionScreen({
                   pressed ? s.addFoodBtnPressed : null,
                 ]}
               >
-                <Ionicons color="#FFFFFF" name="add" size={18} />
+                <Ionicons color="#FFFFFF" name="add" size={22} />
                 <Text style={s.addFoodBtnText}>Add food</Text>
               </Pressable>
             </View>
           </View>
         ) : null}
 
-        {showNutritionTracking && todayPlanMeals.length > 0 ? (
-          <View style={s.card}>
-            <View style={s.suggestedHeader}>
-              <Text style={s.sectionTitle}>Suggested</Text>
-            </View>
-            <Text style={s.suggestedHint}>
-              Tap a meal to see the recipe, or swap it for a different option.
-            </Text>
-            {todayPlanMeals.map((meal, index) => (
+        {showNutritionTracking ? (
+          <View style={emptyDay ? s.folderStack : null}>
+            <Pressable
+              accessibilityLabel="Open saved meals"
+              accessibilityRole="button"
+              onPress={() => {
+                lightTap();
+                void refreshSavedMeals();
+                setSavedMealsScreenOpen(true);
+              }}
+              style={({ pressed }) => [s.card, s.folderCard, pressed ? { opacity: 0.82 } : null]}
+            >
+              <View style={s.folderIcon}>
+                <Ionicons color={c.primary} name="folder-outline" size={18} />
+              </View>
+              <View style={s.suggestedHeaderText}>
+                <Text style={s.sectionTitle}>Saved meals</Text>
+                <Text style={s.suggestedCollapsedMeta}>
+                  {savedMeals.length
+                    ? `${savedMeals.length} meal${savedMeals.length === 1 ? "" : "s"}`
+                    : "Save meals for one-tap logging"}
+                </Text>
+              </View>
+              <Ionicons color={c.textMuted} name="chevron-forward" size={20} />
+            </Pressable>
+
+            {todayPlanMeals.length > 0 ? (
               <Pressable
-                accessibilityLabel={`View ${meal.recipe?.name ?? meal.slot} recipe`}
+                accessibilityLabel="Open Meals by FitFo"
                 accessibilityRole="button"
-                key={meal.meal_id}
-                onPress={() => openSuggestedMeal(meal, index)}
-                style={({ pressed }) => [s.mealCard, pressed ? s.mealCardPressed : null]}
+                onPress={() => {
+                  lightTap();
+                  setSuggestedMealsScreenOpen(true);
+                }}
+                style={({ pressed }) => [s.card, s.folderCard, pressed ? { opacity: 0.82 } : null]}
               >
-                <View style={s.mealHead}>
-                  <Text style={s.mealSlot}>{SLOT_LABELS[meal.slot] ?? titleCase(meal.slot)}</Text>
-                  {meal.nutrition?.calories ? (
-                    <Text style={s.mealCals}>{Math.round(num(meal.nutrition.calories))} cal</Text>
-                  ) : null}
+                <View style={s.folderIcon}>
+                  <Ionicons color={c.primary} name="restaurant-outline" size={18} />
                 </View>
-                <Text style={s.mealName}>{meal.recipe?.name ?? "—"}</Text>
-                <View style={s.mealViewRow}>
-                  <Ionicons color={c.primary} name="swap-horizontal" size={13} />
-                  <Text style={s.mealLogHint}>View recipe & macros · swap meal</Text>
-                  <Ionicons color={c.primary} name="chevron-forward" size={14} />
+                <View style={s.suggestedHeaderText}>
+                  <Text style={s.sectionTitle}>Meals by FitFo</Text>
+                  <Text style={s.suggestedCollapsedMeta}>
+                    {todayPlanMeals.length} meal{todayPlanMeals.length === 1 ? "" : "s"}
+                  </Text>
                 </View>
+                <Ionicons color={c.textMuted} name="chevron-forward" size={20} />
               </Pressable>
-            ))}
+            ) : null}
           </View>
         ) : null}
       </ScrollView>
       )}
 
       {undoLog ? (
-        <View style={[s.undoBar, { bottom: fabBottom + FAB_SIZE + 12 }]}>
+        <View
+          style={[
+            s.undoBar,
+            { bottom: (showFab ? fabBottom + FAB_SIZE : fabBottom) + 12 },
+          ]}
+        >
           <Text style={s.undoText}>Meal removed</Text>
           <Pressable accessibilityRole="button" onPress={() => void undoDelete()}>
             <Text style={s.undoAction}>Undo</Text>
@@ -880,7 +1210,7 @@ export function HubNutritionScreen({
         </View>
       ) : null}
 
-      {fabMenuOpen ? (
+      {showFab && fabMenuOpen ? (
         <NutritionFabMenu
           bottom={menuActionsBottom}
           onClose={() => setFabMenuOpen(false)}
@@ -890,14 +1220,113 @@ export function HubNutritionScreen({
         />
       ) : null}
 
+      <FitFoModal
+        animationType="slide"
+        onRequestClose={() => {
+          if (createSavedMealOpen) {
+            setCreateSavedMealOpen(false);
+            setEditingSavedMeal(null);
+            return;
+          }
+          setSavedMealsScreenOpen(false);
+        }}
+        presentationStyle="fullScreen"
+        visible={savedMealsScreenOpen}
+      >
+        {createSavedMealOpen ? (
+          <CreateSavedMealScreen
+            key={editingSavedMeal?.id ?? "new-saved-meal"}
+            accessToken={accessToken}
+            clientId={clientId}
+            commonFoods={commonFoods}
+            editingSavedId={editingSavedMeal?.id ?? null}
+            initialMeal={
+              editingSavedMeal ? buildMealFromSavedMeal(editingSavedMeal) : null
+            }
+            onBack={() => {
+              setCreateSavedMealOpen(false);
+              setEditingSavedMeal(null);
+            }}
+            onSaved={() => {
+              setCreateSavedMealOpen(false);
+              setEditingSavedMeal(null);
+              void refreshSavedMeals();
+            }}
+            quickFoods={quickFoods}
+            themeMode={themeMode}
+          />
+        ) : (
+          <SavedMealsScreen
+            meals={savedMeals}
+            onBack={() => setSavedMealsScreenOpen(false)}
+            onEdit={openEditSavedMeal}
+            onQuickAdd={(meal) => void quickAddSavedMeal(meal)}
+            onRemoveMeal={removeSavedMeal}
+            onSaveNew={openSaveNewMeal}
+            quickAddingId={quickAddingSavedId}
+            themeMode={themeMode}
+          />
+        )}
+      </FitFoModal>
+
+      <FitFoModal
+        animationType="slide"
+        onRequestClose={() => {
+          if (makeMealScreenOpen) {
+            setMakeMealScreenOpen(false);
+            return;
+          }
+          setSuggestedMealsScreenOpen(false);
+        }}
+        presentationStyle="fullScreen"
+        visible={suggestedMealsScreenOpen}
+      >
+        {makeMealScreenOpen ? (
+          <MakeMeAMealScreen
+            accessToken={accessToken}
+            logging={makeMealLogging}
+            onBack={() => setMakeMealScreenOpen(false)}
+            onLog={(meal) => void logGeneratedRecipe(meal)}
+            themeMode={themeMode}
+          />
+        ) : (
+          <SuggestedMealsScreen
+            meals={todayPlanMeals}
+            onBack={() => setSuggestedMealsScreenOpen(false)}
+            onMakeMeal={openMakeMealScreen}
+            onQuickAdd={(meal) => void quickAddSuggestedMeal(meal)}
+            onRerollAll={confirmRerollDayMeals}
+            onViewMeal={openSuggestedMeal}
+            quickAddingId={quickAddingSuggestedId}
+            rerolling={rerollingDayMeals}
+            themeMode={themeMode}
+          />
+        )}
+      </FitFoModal>
+
+      <FitFoModal
+        animationType="slide"
+        onRequestClose={() => setMakeMealScreenOpen(false)}
+        presentationStyle="fullScreen"
+        visible={makeMealScreenOpen && !suggestedMealsScreenOpen}
+      >
+        <MakeMeAMealScreen
+          accessToken={accessToken}
+          logging={makeMealLogging}
+          onBack={() => setMakeMealScreenOpen(false)}
+          onLog={(meal) => void logGeneratedRecipe(meal)}
+          themeMode={themeMode}
+        />
+      </FitFoModal>
+
       <AddFoodSheet
-        onClose={() => setAddFoodSheetOpen(false)}
+        onClose={closeAddFoodSheet}
         onSelect={handleFabAction}
         themeMode={themeMode}
         visible={addFoodSheetOpen}
       />
 
-      {showNutritionTracking ? (
+      {showFab ? (
         <Pressable
           accessibilityLabel={
             fabMenuOpen
@@ -963,8 +1392,10 @@ export function HubNutritionScreen({
             setInitialModalMeal(null);
             setEditingLogId(null);
             setLoggingInitialMode(null);
+            void refreshSavedMeals();
           }}
           onLogged={(log) => {
+            void refreshSavedMeals();
             if (editingLogId) {
               void refreshRecent();
               void load(viewDate);
@@ -1070,19 +1501,21 @@ function MacroChip({
   logged,
   target,
   color,
+  compact = false,
   styles,
 }: {
   label: string;
   logged: number;
   target: number;
   color: string;
+  compact?: boolean;
   styles: ReturnType<typeof createStyles>;
 }) {
   const progress = macroProgressRatio(logged, target);
   return (
     <View
       accessibilityLabel={`${label} ${Math.round(logged)} of ${Math.round(target)} grams`}
-      style={styles.macroChip}
+      style={[styles.macroChip, compact ? styles.macroChipCompact : null]}
     >
       <Text style={styles.macroChipLabel}>{label}</Text>
       <View style={styles.macroChipTrack}>
@@ -1110,6 +1543,7 @@ function NutritionSummaryCard({
   carbsTarget,
   fatLogged,
   fatTarget,
+  compact = false,
   styles,
   themeMode,
 }: {
@@ -1121,26 +1555,27 @@ function NutritionSummaryCard({
   carbsTarget: number;
   fatLogged: number;
   fatTarget: number;
+  compact?: boolean;
   styles: ReturnType<typeof createStyles>;
   themeMode: ThemeMode;
 }) {
   const theme = getTheme(themeMode);
   const progress = macroProgressRatio(caloriesLogged, caloriesTarget);
   const remaining = Math.max(0, caloriesTarget - caloriesLogged);
-  const size = 96;
-  const stroke = 10;
+  const size = compact ? 72 : 96;
+  const stroke = compact ? 8 : 10;
   const track =
     theme.mode === "dark" ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.08)";
 
   return (
-    <View style={styles.summaryStack}>
+    <View style={[styles.summaryStack, compact ? styles.summaryStackCompact : null]}>
       <View
         accessibilityLabel={`${Math.round(caloriesLogged)} of ${Math.round(caloriesTarget)} calories. ${remaining} left.`}
-        style={styles.summaryHero}
+        style={[styles.summaryHero, compact ? styles.summaryHeroCompact : null]}
       >
         <View style={styles.summaryHeroCopy}>
           <Text style={styles.summaryHeroEyebrow}>Total calories</Text>
-          <Text style={styles.summaryHeroValue}>
+          <Text style={[styles.summaryHeroValue, compact ? styles.summaryHeroValueCompact : null]}>
             {Math.round(caloriesLogged).toLocaleString()}
             <Text style={styles.summaryHeroUnit}> kcal</Text>
           </Text>
@@ -1148,7 +1583,7 @@ function NutritionSummaryCard({
             {remaining.toLocaleString()} left · {Math.round(caloriesTarget).toLocaleString()} goal
           </Text>
         </View>
-        <View style={styles.summaryHeroRing}>
+        <View style={[styles.summaryHeroRing, compact ? styles.summaryHeroRingCompact : null]}>
           <ProgressRing
             fillColor={theme.colors.primary}
             progress={progress}
@@ -1157,7 +1592,7 @@ function NutritionSummaryCard({
             trackColor={track}
           />
           <View style={styles.summaryHeroFlame}>
-            <Ionicons color={theme.colors.primary} name="flame" size={22} />
+            <Ionicons color={theme.colors.primary} name="flame" size={compact ? 18 : 22} />
           </View>
         </View>
       </View>
@@ -1165,6 +1600,7 @@ function NutritionSummaryCard({
       <View style={styles.macroChipRow}>
         <MacroChip
           color={MACRO_RING_COLORS.protein}
+          compact={compact}
           label="Protein"
           logged={proteinLogged}
           styles={styles}
@@ -1172,6 +1608,7 @@ function NutritionSummaryCard({
         />
         <MacroChip
           color={MACRO_RING_COLORS.carbs}
+          compact={compact}
           label="Carbs"
           logged={carbsLogged}
           styles={styles}
@@ -1179,6 +1616,7 @@ function NutritionSummaryCard({
         />
         <MacroChip
           color={MACRO_RING_COLORS.fat}
+          compact={compact}
           label="Fat"
           logged={fatLogged}
           styles={styles}
@@ -1191,19 +1629,22 @@ function NutritionSummaryCard({
 
 function LogRow({
   log,
-  onAddMore,
   onDelete,
+  onLogAgain,
   onPress,
+  onSave,
   styles,
   theme,
 }: {
   log: NutritionLogEntry;
-  onAddMore: () => void;
   onDelete: () => void;
+  onLogAgain: () => void;
   onPress: () => void;
+  onSave: () => void;
   styles: ReturnType<typeof createStyles>;
   theme: ReturnType<typeof getTheme>;
 }) {
+  const swipeRef = useRef<Swipeable>(null);
   const name = log.meal_name || log.food_name || "Meal";
   const foodDetail =
     log.meal_name &&
@@ -1213,42 +1654,90 @@ function LogRow({
       : null;
   const time = formatLogTime(log.logged_at);
   const cals = Math.round(num(log.calories));
+
   return (
-    <Pressable
-      accessibilityLabel={`Edit ${name}`}
-      accessibilityRole="button"
-      onLongPress={onDelete}
-      onPress={onPress}
-      style={styles.logRow}
-    >
-      <View style={styles.logBody}>
-        <Text numberOfLines={1} style={styles.logName}>
-          {name}
-        </Text>
-        <View style={styles.logCalRow}>
-          <Ionicons color={theme.colors.primary} name="flame" size={13} />
-          <Text style={styles.logMacros}>{cals} kcal</Text>
-          {time ? <Text style={styles.logTime}>· {time}</Text> : null}
+    <Swipeable
+      ref={swipeRef}
+      containerStyle={styles.logSwipeContainer}
+      friction={2}
+      leftThreshold={48}
+      overshootFriction={8}
+      overshootLeft={false}
+      overshootRight={false}
+      renderLeftActions={() => (
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={styles.logSwipeLogAgain}
+        >
+          <Ionicons color="#FFFFFF" name="refresh" size={20} />
+          <Text style={styles.logSwipeActionText}>Log again</Text>
         </View>
-        {foodDetail ? (
-          <Text numberOfLines={1} style={styles.logFoodDetail}>
-            {foodDetail}
-          </Text>
-        ) : null}
-      </View>
+      )}
+      renderRightActions={() => (
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={styles.logSwipeDelete}
+        >
+          <Ionicons color="#FFFFFF" name="trash-outline" size={20} />
+          <Text style={styles.logSwipeActionText}>Delete</Text>
+        </View>
+      )}
+      rightThreshold={48}
+      onSwipeableOpen={(direction) => {
+        // Left panel = swipe right → log again. Right panel = swipe left → delete.
+        if (direction === "left") {
+          swipeRef.current?.close();
+          onLogAgain();
+        } else {
+          onDelete();
+        }
+      }}
+    >
       <Pressable
-        accessibilityLabel="Log more food"
+        accessibilityLabel={`Edit ${name}`}
         accessibilityRole="button"
-        hitSlop={8}
-        onPress={(e) => {
-          e.stopPropagation?.();
-          onAddMore();
+        onLongPress={() => {
+          Alert.alert(name, undefined, [
+            { text: "Log again", onPress: onLogAgain },
+            { text: "Save to Saved meals", onPress: onSave },
+            { text: "Delete", style: "destructive", onPress: onDelete },
+            { text: "Cancel", style: "cancel" },
+          ]);
         }}
-        style={styles.logAddBtn}
+        onPress={onPress}
+        style={styles.logRow}
       >
-        <Ionicons color={theme.colors.textMuted} name="add" size={20} />
+        <View style={styles.logBody}>
+          <Text numberOfLines={1} style={styles.logName}>
+            {name}
+          </Text>
+          <View style={styles.logCalRow}>
+            <Ionicons color={theme.colors.primary} name="flame" size={13} />
+            <Text style={styles.logMacros}>{cals} kcal</Text>
+            {time ? <Text style={styles.logTime}>· {time}</Text> : null}
+          </View>
+          {foodDetail ? (
+            <Text numberOfLines={1} style={styles.logFoodDetail}>
+              {foodDetail}
+            </Text>
+          ) : null}
+        </View>
+        <Pressable
+          accessibilityLabel={`Edit ${name}`}
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={(e) => {
+            e.stopPropagation?.();
+            onPress();
+          }}
+          style={styles.logAddBtn}
+        >
+          <Ionicons color={theme.colors.textMuted} name="create-outline" size={18} />
+        </Pressable>
       </Pressable>
-    </Pressable>
+    </Swipeable>
   );
 }
 
@@ -1281,6 +1770,12 @@ const createStyles = (mode: ThemeMode) => {
       gap: COACHING_PAGE.gap,
     },
     contentEmbedded: { paddingTop: 4 },
+    contentWaiting: { flexGrow: 1 },
+    contentEmptyDay: {
+      flexGrow: 1,
+      gap: 12,
+    },
+    folderStack: { gap: 10, marginTop: "auto" as const },
     contentStandalone: {
       paddingHorizontal: 12,
       paddingTop: 14,
@@ -1371,6 +1866,7 @@ const createStyles = (mode: ThemeMode) => {
       ...theme.shadows.card,
     },
     summaryStack: { gap: 14 },
+    summaryStackCompact: { gap: 10 },
     summaryHero: {
       flexDirection: "row",
       alignItems: "center",
@@ -1381,6 +1877,12 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: isDark ? "rgba(255,111,34,0.28)" : "rgba(71,88,240,0.18)",
+    },
+    summaryHeroCompact: {
+      borderRadius: 22,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      gap: 12,
     },
     summaryHeroCopy: { flex: 1, minWidth: 0, gap: 4 },
     summaryHeroEyebrow: {
@@ -1394,6 +1896,10 @@ const createStyles = (mode: ThemeMode) => {
       lineHeight: 38,
       letterSpacing: -1,
       color: c.textPrimary,
+    },
+    summaryHeroValueCompact: {
+      fontSize: 28,
+      lineHeight: 32,
     },
     summaryHeroUnit: {
       fontFamily: F.semiBold,
@@ -1412,6 +1918,10 @@ const createStyles = (mode: ThemeMode) => {
       alignItems: "center",
       justifyContent: "center",
     },
+    summaryHeroRingCompact: {
+      width: 72,
+      height: 72,
+    },
     summaryHeroFlame: {
       ...StyleSheet.absoluteFillObject,
       alignItems: "center",
@@ -1427,6 +1937,12 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: c.surface,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
+    },
+    macroChipCompact: {
+      borderRadius: 14,
+      paddingHorizontal: 10,
+      paddingVertical: 9,
+      gap: 6,
     },
     macroChipLabel: {
       fontFamily: F.semiBold,
@@ -1451,12 +1967,13 @@ const createStyles = (mode: ThemeMode) => {
       color: c.textMuted,
     },
     todayLogCard: {
-      borderRadius: 22,
-      paddingHorizontal: 22,
-      paddingTop: 20,
-      paddingBottom: 26,
-      minHeight: 200,
-      gap: 16,
+      flexGrow: 1,
+      minHeight: 168,
+      borderRadius: 20,
+      paddingHorizontal: 16,
+      paddingTop: 14,
+      paddingBottom: 16,
+      gap: 12,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
@@ -1467,56 +1984,40 @@ const createStyles = (mode: ThemeMode) => {
       justifyContent: "space-between",
       gap: 12,
     },
+    emptyHeaderText: { flex: 1, minWidth: 0, gap: 3 },
     emptyTitle: {
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 17,
       color: c.textPrimary,
-    },
-    emptyBody: {
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 4,
-      paddingVertical: 6,
-      paddingHorizontal: 8,
-    },
-    emptyIcon: {
-      width: 34,
-      height: 34,
-      borderRadius: 17,
-      alignItems: "center",
-      justifyContent: "center",
-      marginBottom: 2,
-      backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
-    },
-    emptyText: {
-      fontFamily: F.semiBold,
-      fontSize: 13,
-      color: c.textPrimary,
-      textAlign: "center",
     },
     emptyHint: {
       fontFamily: F.medium,
-      fontSize: 11,
-      lineHeight: 15,
+      fontSize: 13,
+      lineHeight: 18,
       color: c.textMuted,
-      textAlign: "center",
+    },
+    emptyBody: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 8,
     },
     addFoodBtn: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 6,
-      marginTop: 12,
-      paddingHorizontal: 18,
-      paddingVertical: 12,
+      gap: 8,
+      minHeight: 52,
+      paddingHorizontal: 22,
+      paddingVertical: 14,
       borderRadius: 999,
       backgroundColor: c.primary,
-      minWidth: 148,
+      alignSelf: "stretch",
     },
     addFoodBtnPressed: { opacity: 0.85 },
     addFoodBtnText: {
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 16,
       color: "#FFFFFF",
     },
     copyBtn: {
@@ -1575,7 +2076,6 @@ const createStyles = (mode: ThemeMode) => {
     },
     secondaryBtnText: { fontFamily: F.bold, fontSize: 13, color: c.primary },
     cancelText: { fontFamily: F.semiBold, fontSize: 13, color: c.textMuted, textAlign: "center", paddingVertical: 6 },
-    mealLogHint: { fontFamily: F.medium, fontSize: 11, color: c.primary, marginTop: 2 },
     editGoalsBtn: {
       width: 34,
       height: 34,
@@ -1604,43 +2104,34 @@ const createStyles = (mode: ThemeMode) => {
       lineHeight: 17,
       color: c.textSecondary,
     },
-    mealPlanPending: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      gap: 10,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: isDark ? "rgba(255,111,34,0.35)" : "rgba(71,88,240,0.25)",
-      backgroundColor: isDark ? "rgba(255,111,34,0.10)" : "rgba(71,88,240,0.07)",
-      paddingHorizontal: 14,
-      paddingVertical: 11,
-    },
-    mealPlanPendingText: {
-      flex: 1,
-      fontFamily: F.medium,
-      fontSize: 13,
-      lineHeight: 17,
-      color: c.textSecondary,
-    },
     errorText: { fontFamily: F.medium, fontSize: 14, lineHeight: 20, color: c.error },
     logSection: { gap: 12, paddingHorizontal: 0 },
-    mealGroup: { gap: 0 },
-    mealGroupTitle: { fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: "uppercase", color: c.textMuted, marginBottom: 2 },
     sectionTitle: { fontFamily: F.bold, fontSize: 18, color: c.textPrimary, letterSpacing: -0.35 },
-    suggestedHeader: {
+    suggestedHeaderText: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    suggestedCollapsedMeta: {
+      fontFamily: F.medium,
+      fontSize: 12,
+      lineHeight: 16,
+      color: c.textMuted,
+    },
+    folderCard: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
-      gap: 8,
-      paddingVertical: 2,
+      gap: 12,
+      paddingVertical: 12,
+      paddingHorizontal: 14,
     },
-    suggestedHint: {
-      fontFamily: F.medium,
-      fontSize: 11,
-      lineHeight: 15,
-      color: c.textMuted,
-      marginTop: 2,
-      marginBottom: 8,
+    folderIcon: {
+      width: 32,
+      height: 32,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
     },
     primaryBtn: {
       flexDirection: "row",
@@ -1688,6 +2179,30 @@ const createStyles = (mode: ThemeMode) => {
     },
     undoText: { fontFamily: F.medium, fontSize: 13, color: "#F8FAFC" },
     undoAction: { fontFamily: F.bold, fontSize: 13, color: c.primary },
+    logSwipeContainer: {
+      borderRadius: 22,
+      overflow: "hidden",
+      backgroundColor: c.surface,
+    },
+    logSwipeLogAgain: {
+      width: 104,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 4,
+      backgroundColor: c.primary,
+    },
+    logSwipeDelete: {
+      width: 96,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 4,
+      backgroundColor: isDark ? "#B42318" : "#C51F2D",
+    },
+    logSwipeActionText: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      color: "#FFFFFF",
+    },
     logRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -1735,12 +2250,5 @@ const createStyles = (mode: ThemeMode) => {
       justifyContent: "center",
       backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)",
     },
-    mealCard: { borderRadius: 12, padding: 11, gap: 3, backgroundColor: c.surfaceMuted },
-    mealCardPressed: { opacity: 0.78, transform: [{ scale: 0.995 }] },
-    mealHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    mealSlot: { fontFamily: F.bold, fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase", color: c.primary },
-    mealCals: { fontFamily: F.bold, fontSize: 12, color: c.textMuted },
-    mealName: { fontFamily: F.bold, fontSize: 15, color: c.textPrimary },
-    mealViewRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 },
   });
 };
