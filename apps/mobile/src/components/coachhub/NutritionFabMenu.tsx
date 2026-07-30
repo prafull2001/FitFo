@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef } from "react";
-import { FitFoModal } from "../../lib/appInsets";
 import {
   Animated,
   Easing,
@@ -35,20 +34,23 @@ const ACTIONS: ReadonlyArray<{
   { key: "quick_add", label: "Macros", icon: "calculator-outline" },
 ];
 
-const FAB_SIZE = 60;
 const ACTION_SIZE = 48;
 const ACTION_GAP = 14;
 const STAGGER_MS = 35;
 
 interface NutritionFabMenuProps {
   visible: boolean;
+  /** Bottom offset for the action stack — sits above the fixed on-screen FAB. */
   bottom: number;
   onClose: () => void;
   onSelect: (action: NutritionFabAction) => void;
   themeMode?: ThemeMode;
 }
 
-/** Transparent speed-dial over the nutrition FAB — actions fan up from the +. */
+/**
+ * In-screen speed-dial overlay (not a Modal) so the + FAB underneath never
+ * remounts or jumps when the menu opens.
+ */
 export function NutritionFabMenu({
   visible,
   bottom,
@@ -82,11 +84,11 @@ export function NutritionFabMenu({
     }
 
     progress.setValue(0);
-    Animated.spring(progress, {
+    Animated.timing(progress, {
       toValue: 1,
+      duration: 160,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
-      tension: 92,
-      friction: 11,
     }).start();
 
     const staggered = ACTIONS.map((_, index) => {
@@ -122,10 +124,6 @@ export function NutritionFabMenu({
     Animated.parallel(staggered).start();
   }, [actionAnims, progress, visible]);
 
-  const fabRotate = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0deg", "45deg"],
-  });
   const backdropOpacity = progress.interpolate({
     inputRange: [0, 1],
     outputRange: [0, 1],
@@ -141,94 +139,66 @@ export function NutritionFabMenu({
   }
 
   return (
-    <FitFoModal
-      animationType="none"
-      onRequestClose={onClose}
-      transparent
-      visible
-    >
-      <View style={styles.root} pointerEvents="box-none">
-        <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
-          <Pressable
-            accessibilityLabel="Dismiss"
-            accessibilityRole="button"
-            onPress={onClose}
-            style={StyleSheet.absoluteFill}
-          />
-        </Animated.View>
+    <View style={styles.root} pointerEvents="box-none">
+      <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
+        <Pressable
+          accessibilityLabel="Dismiss"
+          accessibilityRole="button"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
 
-        <View
-          pointerEvents="box-none"
-          style={[styles.dock, { bottom: bottom }]}
-        >
-          <View style={styles.actionsColumn} pointerEvents="box-none">
-            {ACTIONS.map((action, index) => {
-              const anim = actionAnims[index];
-              return (
-                <Animated.View
-                  key={action.key}
-                  style={[
-                    styles.actionRow,
-                    {
-                      opacity: anim.opacity,
-                      transform: [
-                        { translateY: anim.translateY },
-                        { scale: anim.scale },
-                      ],
-                    },
+      <View pointerEvents="box-none" style={[styles.dock, { bottom }]}>
+        <View style={styles.actionsColumn} pointerEvents="box-none">
+          {ACTIONS.map((action, index) => {
+            const anim = actionAnims[index];
+            return (
+              <Animated.View
+                key={action.key}
+                style={[
+                  styles.actionRow,
+                  {
+                    opacity: anim.opacity,
+                    transform: [
+                      { translateY: anim.translateY },
+                      { scale: anim.scale },
+                    ],
+                  },
+                ]}
+              >
+                <Pressable
+                  accessibilityLabel={action.label}
+                  accessibilityRole="button"
+                  onPress={() => handleSelect(action.key)}
+                  style={({ pressed }) => [
+                    styles.actionLabelChip,
+                    pressed ? styles.actionPressed : null,
                   ]}
                 >
-                  <Pressable
-                    accessibilityLabel={action.label}
-                    accessibilityRole="button"
-                    onPress={() => handleSelect(action.key)}
-                    style={({ pressed }) => [
-                      styles.actionLabelChip,
-                      pressed ? styles.actionPressed : null,
-                    ]}
-                  >
-                    <Text style={styles.actionLabel}>{action.label}</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityLabel={action.label}
-                    accessibilityRole="button"
-                    onPress={() => handleSelect(action.key)}
-                    style={({ pressed }) => [
-                      styles.actionBtn,
-                      pressed ? styles.actionPressed : null,
-                    ]}
-                  >
-                    <Ionicons
-                      color={isDark ? c.primaryLight : c.primary}
-                      name={action.icon}
-                      size={20}
-                    />
-                  </Pressable>
-                </Animated.View>
-              );
-            })}
-          </View>
-
-          <Animated.View style={{ transform: [{ rotate: fabRotate }] }}>
-            <Pressable
-              accessibilityLabel="Close"
-              accessibilityRole="button"
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.fab,
-                pressed ? styles.fabPressed : null,
-              ]}
-            >
-              <Ionicons
-                color={isDark ? "#080808" : c.surface}
-                name="add"
-                size={26}
-              />
-            </Pressable>
-          </Animated.View>
+                  <Text style={styles.actionLabel}>{action.label}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={action.label}
+                  accessibilityRole="button"
+                  onPress={() => handleSelect(action.key)}
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    pressed ? styles.actionPressed : null,
+                  ]}
+                >
+                  <Ionicons
+                    color={isDark ? c.primaryLight : c.primary}
+                    name={action.icon}
+                    size={20}
+                  />
+                </Pressable>
+              </Animated.View>
+            );
+          })}
         </View>
       </View>
-    </FitFoModal>
+    </View>
   );
 }
 
@@ -239,7 +209,9 @@ function createStyles(themeMode: ThemeMode) {
 
   return StyleSheet.create({
     root: {
-      flex: 1,
+      ...StyleSheet.absoluteFillObject,
+      zIndex: 10,
+      elevation: 10,
     },
     backdrop: {
       ...StyleSheet.absoluteFillObject,
@@ -249,12 +221,10 @@ function createStyles(themeMode: ThemeMode) {
       position: "absolute",
       right: 20,
       alignItems: "flex-end",
-      gap: ACTION_GAP,
     },
     actionsColumn: {
       alignItems: "flex-end",
       gap: ACTION_GAP,
-      marginBottom: 2,
     },
     actionRow: {
       flexDirection: "row",
@@ -289,20 +259,6 @@ function createStyles(themeMode: ThemeMode) {
     },
     actionPressed: {
       opacity: 0.88,
-      transform: [{ scale: 0.97 }],
-    },
-    fab: {
-      width: FAB_SIZE,
-      height: FAB_SIZE,
-      borderRadius: FAB_SIZE / 2,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: c.primary,
-      ...theme.shadows.primary,
-    },
-    fabPressed: {
-      opacity: 0.9,
-      transform: [{ scale: 0.97 }],
     },
   });
 }

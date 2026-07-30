@@ -104,17 +104,17 @@ export function buildWeeklyProgressInsights(args: {
   if (allWorkouts.length <= 1) {
     insights.push({
       kind: "workout_count",
-      message: "First workout complete — your progress starts here.",
+      message: "First workout complete. Your progress starts here.",
     });
   } else if (workoutDelta > 0) {
     insights.push({
       kind: "workout_count",
-      message: `${thisWeek.workoutCount} workouts this week — ${workoutDelta} more than last week. Keep it going.`,
+      message: `${thisWeek.workoutCount} workouts this week, ${workoutDelta} more than last week. Keep it going.`,
     });
   } else if (workoutDelta === 0 && thisWeek.workoutCount > 1) {
     insights.push({
       kind: "workout_count",
-      message: `${thisWeek.workoutCount} workouts this week — you're matching last week's pace.`,
+      message: `${thisWeek.workoutCount} workouts this week. You're matching last week's pace.`,
     });
   } else if (thisWeek.workoutCount === 1 && lastWeek.workoutCount === 0) {
     insights.push({
@@ -137,7 +137,7 @@ export function buildWeeklyProgressInsights(args: {
       if (deltaPct >= 3) {
         insights.push({
           kind: "volume_vs_last_week",
-          message: `Training volume is up ${deltaPct}% vs last week — real progress.`,
+          message: `Training volume is up ${deltaPct}% vs last week. Real progress.`,
         });
       } else if (deltaPct >= 0) {
         insights.push({
@@ -156,12 +156,12 @@ export function buildWeeklyProgressInsights(args: {
   if (streakDays >= 3) {
     insights.push({
       kind: "streak",
-      message: `${streakDays}-day streak — consistency compounds.`,
+      message: `${streakDays}-day streak. Consistency compounds.`,
     });
   } else if (streakDays === 2) {
     insights.push({
       kind: "streak",
-      message: "2-day streak — you're building a habit.",
+      message: "2-day streak. You're building a habit.",
     });
   }
 
@@ -548,16 +548,16 @@ export function formatRepPrMessage(detail: SessionRepPrDetail): string {
 
   if (detail.priorMaxReps <= 0) {
     if (weightLabel) {
-      return `You logged ${detail.reps} reps on ${detail.exerciseName} at ${weightLabel} — your first rep PR on this lift.`;
+      return `You logged ${detail.reps} reps on ${detail.exerciseName} at ${weightLabel}, your first rep PR on this lift.`;
     }
-    return `You logged ${detail.reps} reps on ${detail.exerciseName} — your first rep PR on this lift.`;
+    return `You logged ${detail.reps} reps on ${detail.exerciseName}, your first rep PR on this lift.`;
   }
 
   const delta = detail.reps - detail.priorMaxReps;
   if (weightLabel) {
-    return `New rep PR on ${detail.exerciseName}: ${weightLabel} × ${detail.reps} reps — ${delta} more than your previous best of ${detail.priorMaxReps}.`;
+    return `New rep PR on ${detail.exerciseName}: ${weightLabel} × ${detail.reps} reps, ${delta} more than your previous best of ${detail.priorMaxReps}.`;
   }
-  return `New rep PR on ${detail.exerciseName}: ${detail.reps} reps — ${delta} more than your previous best of ${detail.priorMaxReps}.`;
+  return `New rep PR on ${detail.exerciseName}: ${detail.reps} reps, ${delta} more than your previous best of ${detail.priorMaxReps}.`;
 }
 
 export function formatWeightPrMessage(detail: SessionWeightPrDetail): string {
@@ -571,10 +571,10 @@ export function formatWeightPrMessage(detail: SessionWeightPrDetail): string {
     detail.reps > 0 ? ` × ${detail.reps} ${detail.reps === 1 ? "rep" : "reps"}` : "";
 
   if (detail.priorMaxWeightLbs <= 0) {
-    return `New weight PR on ${detail.exerciseName}: ${weightLabel}${repSuffix} — your heaviest logged set on this lift.`;
+    return `New weight PR on ${detail.exerciseName}: ${weightLabel}${repSuffix}, your heaviest logged set on this lift.`;
   }
 
-  return `New weight PR on ${detail.exerciseName}: ${weightLabel}${repSuffix} — up from ${priorLabel}.`;
+  return `New weight PR on ${detail.exerciseName}: ${weightLabel}${repSuffix}, up from ${priorLabel}.`;
 }
 
 export function countLoggedSets(exercises: ActiveExercisePreview[] | null | undefined): number {

@@ -17,6 +17,7 @@ import {
 
 import { resolveTextFontStyle } from "../lib/fonts";
 import { useLocalization } from "../lib/localization";
+import { replaceEmDashes } from "../lib/replaceEmDashes";
 
 type NativeTextInputRef = ElementRef<typeof NativeTextInput>;
 
@@ -44,7 +45,32 @@ function localizeString(source: string, translateString: (value: string) => stri
   if (!core) {
     return source;
   }
-  return preserveOuterWhitespace(source, translateString(core));
+  return preserveOuterWhitespace(
+    source,
+    replaceEmDashes(translateString(core)),
+  );
+}
+
+/** Scrub em/en dashes from any string node shown in the UI. */
+function scrubNode(node: ReactNode): ReactNode {
+  if (typeof node === "string") {
+    return replaceEmDashes(node);
+  }
+  if (typeof node === "number" || node == null || typeof node === "boolean") {
+    return node;
+  }
+  if (Array.isArray(node)) {
+    if (node.every(isPrimitiveTextNode)) {
+      return replaceEmDashes(node.map((part) => String(part)).join(""));
+    }
+    return node.map((child, index) => {
+      if (isValidElement(child)) {
+        return child;
+      }
+      return <Fragment key={index}>{scrubNode(child)}</Fragment>;
+    });
+  }
+  return node;
 }
 
 function isPrimitiveTextNode(node: ReactNode): node is string | number {
@@ -137,7 +163,9 @@ export function Text({
 
   return (
     <NativeText {...props} style={mergeSatoshiFontStyle(style)}>
-      {translate ? localizeNode(children, translateString) : children}
+      {translate
+        ? localizeNode(children, translateString)
+        : scrubNode(children)}
     </NativeText>
   );
 }
@@ -151,8 +179,10 @@ export const TextInput = forwardRef<NativeTextInputRef, LocalizedTextInputProps>
   ) {
     const { translateString, queueTranslation } = useLocalization();
     const localizedPlaceholder =
-      translatePlaceholder && typeof placeholder === "string"
-        ? localizeString(placeholder, translateString)
+      typeof placeholder === "string"
+        ? translatePlaceholder
+          ? localizeString(placeholder, translateString)
+          : replaceEmDashes(placeholder)
         : placeholder;
 
     useEffect(() => {

@@ -1531,18 +1531,11 @@ function ActivePhase({
   );
 }
 
-function DataPhase({
-  onDebugOne,
-  canDebug,
-  debugging,
-}: {
-  onDebugOne?: () => void;
-  canDebug?: boolean;
-  debugging?: boolean;
-}) {
+function DataPhase() {
   const [data, setData] = useState<CreatorBrainDataStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [debugging, setDebugging] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
@@ -1552,8 +1545,10 @@ function DataPhase({
       const next = await getCreatorBrainData();
       setData(next);
       setError(null);
+      return next;
     } catch (e) {
       setError(e instanceof CoachingApiError ? e.message : "Couldn't load data status.");
+      return null;
     } finally {
       setLoading(false);
     }
@@ -1564,10 +1559,10 @@ function DataPhase({
   }, [refresh]);
 
   useEffect(() => {
-    if (!data?.running && !data?.enabled) return;
+    if (!data?.running && !data?.enabled && !debugging) return;
     const id = window.setInterval(() => void refresh(), 4000);
     return () => window.clearInterval(id);
-  }, [data?.enabled, data?.running, refresh]);
+  }, [data?.enabled, data?.running, debugging, refresh]);
 
   const toggleCron = async (enabled: boolean) => {
     setBusy(true);
@@ -1582,23 +1577,32 @@ function DataPhase({
     }
   };
 
-  const runPass = async (dryRun: boolean) => {
+  const runPass = async (options?: { dryRun?: boolean; limit?: number; debug?: boolean }) => {
+    const dryRun = Boolean(options?.dryRun);
+    const debug = Boolean(options?.debug);
     setBusy(true);
     if (dryRun) setPreviewing(true);
+    if (debug) setDebugging(true);
     setError(null);
     try {
       const res = await runCreatorBrainDataPass({
-        limit: dryRun ? 5 : undefined,
+        limit: options?.limit ?? (dryRun ? 5 : undefined),
         dryRun,
       });
       if (dryRun && res.result) setPreview(res.result);
       else setPreview(null);
-      await refresh();
+      // Poll until the queued pass finishes so URL history refreshes in place.
+      let next = await refresh();
+      for (let i = 0; i < 45 && next?.running; i += 1) {
+        await new Promise((r) => window.setTimeout(r, 2000));
+        next = await refresh();
+      }
     } catch (e) {
       setError(e instanceof CoachingApiError ? e.message : "Couldn't run data pass.");
     } finally {
       setBusy(false);
       setPreviewing(false);
+      setDebugging(false);
     }
   };
 
@@ -1709,8 +1713,8 @@ function DataPhase({
         <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={busy || !canDebug}
-            onClick={onDebugOne}
+            disabled={busy || remaining <= 0}
+            onClick={() => void runPass({ limit: 1, debug: true })}
             aria-busy={debugging}
             className={`creator-brain-debug-btn inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold transition disabled:opacity-40 sm:flex-none ${
               debugging
@@ -1725,7 +1729,7 @@ function DataPhase({
             type="button"
             disabled={busy}
             aria-busy={previewing}
-            onClick={() => void runPass(true)}
+            onClick={() => void runPass({ dryRun: true, limit: 5 })}
             className={`inline-flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold transition disabled:opacity-40 ${
               previewing
                 ? "border-primary/40 bg-primary/10 text-primary"
@@ -1738,10 +1742,14 @@ function DataPhase({
           <button
             type="button"
             disabled={busy || remaining <= 0}
-            onClick={() => void runPass(false)}
+            onClick={() => void runPass()}
             className="inline-flex items-center gap-2 rounded-xl bg-primary px-3.5 py-2 text-[12px] font-semibold text-black transition hover:bg-primary-bright disabled:opacity-40"
           >
-            {busy ? <Loader2 className="animate-spin" size={14} /> : <Sparkles size={14} />}
+            {busy && !debugging && !previewing ? (
+              <Loader2 className="animate-spin" size={14} />
+            ) : (
+              <Sparkles size={14} />
+            )}
             Run pass now
           </button>
         </div>
@@ -2048,13 +2056,7 @@ export function CreatorBrainPanel() {
         </div>
       ) : null}
 
-      {tab === "data" ? (
-        <DataPhase
-          canDebug={Boolean(handle.trim() || brain?.source_handle) && !running && !starting}
-          debugging={debugging}
-          onDebugOne={() => void startBuild({ debug: true, batchSize: 1 })}
-        />
-      ) : null}
+      {tab === "data" ? <DataPhase /> : null}
 
       {tab === "voice" ? (
         <section className="w-full space-y-5 rounded-2xl border border-border-soft bg-surface px-5 py-6 sm:px-8 sm:py-7">

@@ -79,6 +79,16 @@ function bottomNavBottomInset(insets: { bottom: number }): number {
 }
 
 /**
+ * Sticky footer clearance above the floating `BottomNav` pill (composer bars,
+ * fixed CTAs). Tighter than `useTabBarScrollPadding` — that one is for list
+ * end-spacing and intentionally leaves comfortable empty room.
+ */
+export function useBottomNavFooterInset(gap = 8): number {
+  const insets = useSafeAreaInsets();
+  return bottomNavBottomInset(insets) + BOTTOM_NAV_PILL_HEIGHT + gap;
+}
+
+/**
  * Vertical drag bounds for the streak FAB on the Workouts hub. Sits just above
  * the floating BottomNav — same bottom inset math as BottomNav itself.
  */

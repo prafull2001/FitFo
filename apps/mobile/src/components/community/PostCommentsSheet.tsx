@@ -535,7 +535,7 @@ function CommentRow({
           </Text>
         </View>
 
-        {/* Same three inline reactions as the post card, at comment scale —
+        {/* Same reaction glyph as the post card, at comment scale —
             one vocabulary across the whole feed, and no popover. */}
         <View style={styles.rowActions}>
           {REACTION_ORDER.map((kind) => {

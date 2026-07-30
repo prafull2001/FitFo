@@ -7,7 +7,6 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  Share,
   StyleSheet,
   View,
 } from "react-native";
@@ -22,7 +21,6 @@ import {
 } from "../components/CommunityCoachInbox";
 import { Text } from "../components/LocalizedText";
 import { ComposePostSheet } from "../components/community/ComposePostSheet";
-import { PostCommentsSheet } from "../components/community/PostCommentsSheet";
 import { ReactionBar } from "../components/community/ReactionBar";
 import { PublicChallengeDetailModal } from "../components/challenges/PublicChallengeDetailModal";
 import { PublicChallengesPanel } from "../components/challenges/PublicChallengesPanel";
@@ -44,13 +42,11 @@ import {
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   dedupeWinsFeedPosts,
-  dismissLocationPrompt,
   getCommunityFeed,
   getCommunityMe,
   getMyLocation,
   reactToCommunityPost,
   trackCommunity,
-  type CommunityAuthor,
   type CommunityPost,
   type CommunityWorkoutStartPayload,
   type MemberLocation,
@@ -63,15 +59,15 @@ import {
   splitWinsFeedWithTopPrs,
 } from "../lib/communityTopPrs";
 import {
-  trackFeedCommentPosted,
   trackFeedOpened,
   trackFeedPostCreated,
-  trackFeedPostShared,
   trackFeedReactionGiven,
 } from "../lib/communityGrowthAnalytics";
-import { buildCommunityPostShareText } from "../lib/communityShare";
 import { F } from "../lib/fonts";
-import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import {
+  useBottomNavFooterInset,
+  useTabBarScrollPadding,
+} from "../lib/tabBarLayout";
 import { WorkoutSummaryScreen } from "./WorkoutSummaryScreen";
 import { getTheme, type ThemeMode } from "../theme";
 import type { CompletedWorkoutRecord } from "../types";
@@ -220,6 +216,9 @@ export function CommunityScreen({
   // than presented as a modal over another tab — see the prop doc comment.
   const embedded = onClose === undefined;
   const tabBarScrollPadding = useTabBarScrollPadding();
+  // Sticky chat composers sit just above the floating pill — not the looser
+  // scroll-end padding used by the feed list.
+  const tabBarFooterInset = useBottomNavFooterInset(6);
 
   // Coach outreach threads stay available for signed-in members (even with zero
   // threads yet) so outreach DMs don't disappear after joining a coaching plan.
@@ -235,17 +234,17 @@ export function CommunityScreen({
   );
 
   const [activeTab, setActiveTab] = useState<ResolvedTab>(
-    () => resolveTab(initialTab) ?? "feed",
+    () => resolveTab(initialTab) ?? "challenges",
   );
   /** Which conversation surface the Chat tab is showing. */
   const [chatSurface, setChatSurface] = useState<ChatSurface>(
     initialTab === "coach" && hasCoachInbox ? "coaches" : "room",
   );
 
+  // Friends DMs still open via profile / deep link — just not a Chat sub-tab.
   const chatSurfaces: { key: ChatSurface; name: string }[] = useMemo(() => {
     const surfaces: { key: ChatSurface; name: string }[] = [
       { key: "room", name: "Room" },
-      { key: "friends", name: "Friends" },
     ];
     if (hasCoachInbox) {
       surfaces.push({ key: "coaches", name: "Coaches" });
@@ -273,8 +272,6 @@ export function CommunityScreen({
   >(null);
   /** DM thread open — hide Community chrome so chat owns safe-area margins. */
   const [coachThreadActive, setCoachThreadActive] = useState(false);
-  /** Post whose comment thread is open. */
-  const [commentsPost, setCommentsPost] = useState<CommunityPost | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
   const [locationPinOpen, setLocationPinOpen] = useState(false);
   const [myLocation, setMyLocation] = useState<MemberLocation | null>(null);
@@ -282,7 +279,6 @@ export function CommunityScreen({
   const [publicChallengeId, setPublicChallengeId] = useState<string | null>(null);
   /** Member to open a DM with when the Messages surface mounts. */
   const [dmUserId, setDmUserId] = useState<string | null>(initialDmUserId);
-  const [dmUnread, setDmUnread] = useState(0);
   /** A DM thread is open — hide chrome so the thread owns safe-area margins. */
   const [dmThreadActive, setDmThreadActive] = useState(false);
   /** Post to scroll to + briefly highlight, driven by the `focusPostId` prop. */
@@ -314,8 +310,8 @@ export function CommunityScreen({
     }
   }, [hasCoachInbox, initialTab]);
 
-  // A "message this member" deep link lands on Chat → Friends with the thread
-  // already open. Keyed on the prop so re-opening for a different member works.
+  // A "message this member" deep link opens the DM thread (no Friends tab).
+  // Keyed on the prop so re-opening for a different member works.
   useEffect(() => {
     if (!initialDmUserId) {
       return;
@@ -330,6 +326,14 @@ export function CommunityScreen({
       setChatSurface("room");
     }
   }, [chatSurface, hasCoachInbox]);
+
+  // Backing out of a one-off DM returns to Room — Friends isn't a browsable tab.
+  useEffect(() => {
+    if (chatSurface !== "friends" || dmThreadActive || dmUserId) {
+      return;
+    }
+    setChatSurface("room");
+  }, [chatSurface, dmThreadActive, dmUserId]);
 
   const openWinWorkout = useCallback(
     async (post: CommunityPost) => {
@@ -503,20 +507,6 @@ export function CommunityScreen({
     [accessToken, patchPost, viewerUserId],
   );
 
-  const handleCommentCountChange = useCallback(
-    (postId: string, count: number) => {
-      if (commentsPost?.id === postId && count > commentsPost.comment_count) {
-        // PostCommentsSheet's onCommentCountChange callback doesn't currently
-        // distinguish a top-level comment from a reply, so `isReply` can't
-        // be determined from here — defaults to false until that sheet
-        // exposes it.
-        trackFeedCommentPosted({ postId, isReply: false });
-      }
-      patchPost(postId, { comment_count: count });
-    },
-    [commentsPost, patchPost],
-  );
-
   /** A new post lands at the top of the feed without a full refetch. */
   const handlePosted = useCallback((post: CommunityPost) => {
     setPosts((current) => [post, ...current.filter((p) => p.id !== post.id)]);
@@ -527,7 +517,7 @@ export function CommunityScreen({
     });
   }, []);
 
-  /** Jump to the Messages surface with a thread open for this member. */
+  /** Open a DM thread with this member (Friends tab is gone — one-shot surface). */
   const openDmWith = useCallback((userId: string) => {
     setProfileUserId(null);
     setDmUserId(userId);
@@ -535,10 +525,20 @@ export function CommunityScreen({
     setChatSurface("friends");
   }, []);
 
-  // Stable identity: DirectMessagesPanel keys its polling effect on this, so an
-  // inline arrow would restart the interval on every render.
-  const handleDmUnreadChange = useCallback((total: number) => {
-    setDmUnread(total);
+  const dmWasActiveRef = useRef(false);
+  const handleDmThreadActiveChange = useCallback((active: boolean) => {
+    setDmThreadActive(active);
+    if (active) {
+      dmWasActiveRef.current = true;
+      return;
+    }
+    // Ignore the mount false — only leave Friends after a real thread close.
+    if (!dmWasActiveRef.current) {
+      return;
+    }
+    dmWasActiveRef.current = false;
+    setDmUserId(null);
+    setChatSurface("room");
   }, []);
 
   const handleJoinPublicChallenge = useCallback(
@@ -552,11 +552,6 @@ export function CommunityScreen({
     },
     [joinPublicChallengeById],
   );
-
-  const skipLocationPrompt = useCallback(() => {
-    setLocationPromptDismissed(true);
-    void dismissLocationPrompt(accessToken).catch(() => undefined);
-  }, [accessToken]);
 
   // First load: membership + Wins feed. Track the funnel step.
   useEffect(() => {
@@ -687,7 +682,6 @@ export function CommunityScreen({
         themeMode={themeMode}
         styles={styles}
         viewerUserId={viewerUserId}
-        onOpenComments={setCommentsPost}
         onOpenProfile={openAuthorProfile}
         onReact={handleReact}
         onStartWorkout={onStartWorkout}
@@ -726,7 +720,6 @@ export function CommunityScreen({
         {showLocationPrompt ? (
           <LocationPromptCard
             onAdd={() => setLocationPinOpen(true)}
-            onSkip={skipLocationPrompt}
             styles={styles}
             theme={theme}
           />
@@ -738,7 +731,6 @@ export function CommunityScreen({
     myLocation,
     openUpgrade,
     showGettingStarted,
-    skipLocationPrompt,
     styles,
     theme,
   ]);
@@ -746,12 +738,16 @@ export function CommunityScreen({
   // An open conversation thread owns its own safe-area margins, so Community
   // drops its bottom inset and hides its header/tabs while one is up.
   const threadActive = coachThreadActive || dmThreadActive;
+  // Chat already clears the floating BottomNav via `tabBarFooterInset` — don't
+  // also pad the screen for the home indicator or the composer floats too high.
+  const chatOwnsBottom =
+    embedded && activeTab === "chat" && !threadActive;
 
   return (
     <View
       style={[
         styles.screen,
-        { paddingBottom: threadActive ? 0 : screenBottomInset },
+        { paddingBottom: threadActive || chatOwnsBottom ? 0 : screenBottomInset },
       ]}
     >
       {!threadActive ? (
@@ -812,17 +808,15 @@ export function CommunityScreen({
         <View
           style={[
             styles.conversationWrap,
-            // Room / Friends / Coaches all nest inside this wrap, so one
-            // change covers the "chat" and "coach" sub-tab panels the FAB
-            // never had to think about. An open thread owns its own
-            // safe-area margins already (see `threadActive` above), so skip
-            // it there rather than double-padding.
-            embedded && !threadActive
-              ? { paddingBottom: tabBarScrollPadding }
-              : null,
+            // Sticky composers (Room / Friends / Coaches) clear the floating
+            // BottomNav with a tight footer inset — scroll padding left a
+            // huge empty band under the input. Threads own their own margins.
+            chatOwnsBottom ? { paddingBottom: tabBarFooterInset } : null,
           ]}
         >
-          {!dmThreadActive && !coachThreadActive ? (
+          {!dmThreadActive &&
+          !coachThreadActive &&
+          chatSurfaces.length > 1 ? (
             <View style={styles.segmentRow}>
               {chatSurfaces.map((surface) => {
                 const active = surface.key === chatSurface;
@@ -844,13 +838,6 @@ export function CommunityScreen({
                     >
                       {surface.name}
                     </Text>
-                    {surface.key === "friends" && dmUnread > 0 ? (
-                      <View style={styles.segmentBadge}>
-                        <Text style={styles.segmentBadgeText} translate={false}>
-                          {dmUnread > 9 ? "9+" : String(dmUnread)}
-                        </Text>
-                      </View>
-                    ) : null}
                   </Pressable>
                 );
               })}
@@ -874,8 +861,7 @@ export function CommunityScreen({
               initialUserId={dmUserId}
               onFindFriends={onOpenFriends}
               onOpenProfile={setProfileUserId}
-              onThreadActiveChange={setDmThreadActive}
-              onUnreadTotalChange={handleDmUnreadChange}
+              onThreadActiveChange={handleDmThreadActiveChange}
               themeMode={themeMode}
               viewerUserId={viewerUserId}
             />
@@ -985,26 +971,7 @@ export function CommunityScreen({
               });
             }}
           />
-          <Pressable
-            accessibilityLabel="Create a post"
-            accessibilityRole="button"
-            onPress={() => setComposeOpen(true)}
-            style={({ pressed }) => [
-              styles.composeFab,
-              // Same clearance reasoning as the feed list above — lift the
-              // compose button clear of the floating BottomNav pill when
-              // Community is embedded as the Feed tab.
-              {
-                bottom: embedded
-                  ? tabBarScrollPadding
-                  : Math.max(insets.bottom, 12) + 8,
-              },
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Ionicons color="#FFFFFF" name="create-outline" size={20} />
-            <Text style={styles.composeFabText}>Post</Text>
-          </Pressable>
+          {/* Compose FAB parked for now — Wins + auto posts carry the feed. */}
         </>
       )}
 
@@ -1017,23 +984,6 @@ export function CommunityScreen({
           onCheckout={startCheckout}
         />
       ) : null}
-
-      <PostCommentsSheet
-        accessToken={accessToken}
-        onClose={() => setCommentsPost(null)}
-        onCommentCountChange={handleCommentCountChange}
-        onOpenProfile={(author: CommunityAuthor) => {
-          setCommentsPost(null);
-          openAuthorProfile(author);
-        }}
-        postId={commentsPost?.id ?? null}
-        postSummary={
-          commentsPost?.body?.trim() ||
-          (commentsPost ? winCongratsLine(commentsPost) : null)
-        }
-        themeMode={themeMode}
-        visible={commentsPost != null}
-      />
 
       <ComposePostSheet
         accessToken={accessToken}
@@ -1141,7 +1091,6 @@ function PostCard({
   themeMode = "dark",
   styles,
   viewerUserId = null,
-  onOpenComments,
   onOpenProfile,
   onReact,
   onStartWorkout,
@@ -1155,7 +1104,6 @@ function PostCard({
   themeMode?: ThemeMode;
   styles: ReturnType<typeof createStyles>;
   viewerUserId?: string | null;
-  onOpenComments?: (post: CommunityPost) => void;
   onOpenProfile?: (author: CommunityPost["author"]) => void;
   onReact?: (post: CommunityPost, kind: ReactionKind) => void;
   onStartWorkout?: (
@@ -1508,23 +1456,11 @@ function PostCard({
         )
       ) : null}
 
-      {onReact && onOpenComments ? (
+      {onReact ? (
         <ReactionBar
-          commentCount={post.comment_count}
           counts={post.reaction_counts}
           mine={post.my_reactions}
-          onOpenComments={() => onOpenComments(post)}
           onReact={(kind) => onReact(post, kind)}
-          onShare={() => {
-            trackFeedPostShared({
-              postId: post.id,
-              kind: post.kind,
-              isOwnPost: post.author.profile_id === viewerUserId,
-            });
-            void Share.share({
-              message: buildCommunityPostShareText(post),
-            }).catch(() => undefined);
-          }}
           themeMode={themeMode}
           total={post.reaction_count}
         />
@@ -1671,52 +1607,40 @@ function GettingStartedCard({
 // ─── Location prompt ─────────────────────────────────────────────────────────
 
 /**
- * Nudge to drop a location pin, shown at the top of the feed until the member
+ * Nudge to share a gym, shown at the top of the feed until the member
  * either sets one or dismisses it. Dismissal is persisted server-side, so this
  * asks once rather than on every open.
  */
 function LocationPromptCard({
   onAdd,
-  onSkip,
   styles,
   theme,
 }: {
   onAdd: () => void;
-  onSkip: () => void;
   styles: ReturnType<typeof createStyles>;
   theme: ReturnType<typeof getTheme>;
 }) {
   return (
     <View style={styles.locPromptCard}>
       <View style={styles.locPromptIcon}>
-        <Ionicons color={theme.colors.primary} name="location" size={18} />
+        <Ionicons color={theme.colors.primary} name="barbell" size={18} />
       </View>
       <View style={styles.locPromptCopy}>
-        <Text style={styles.locPromptTitle}>Who trains near you?</Text>
+        <Text style={styles.locPromptTitle}>What gym do you go to?</Text>
         <Text style={styles.locPromptBody}>
-          Drop a pin on your general area to find lifting partners nearby. Just
-          your city — never your exact spot.
+          Add your gym so people who train there can find you. Just the name,
+          never your exact address.
         </Text>
-        <View style={styles.locPromptActions}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onAdd}
-            style={({ pressed }) => [
-              styles.locPromptCta,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Text style={styles.locPromptCtaText}>Add my area</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={onSkip}
-            style={styles.locPromptSkip}
-          >
-            <Text style={styles.locPromptSkipText}>Not now</Text>
-          </Pressable>
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAdd}
+          style={({ pressed }) => [
+            styles.locPromptCta,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          <Text style={styles.locPromptCtaText}>Add my gym</Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -1962,13 +1886,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13.5,
       lineHeight: 19,
     },
-    locPromptActions: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 14,
-      marginTop: 8,
-    },
     locPromptCta: {
+      alignSelf: "flex-start",
+      marginTop: 8,
       paddingHorizontal: 16,
       paddingVertical: 9,
       borderRadius: 999,
@@ -1977,12 +1897,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     locPromptCtaText: {
       color: "#FFFFFF",
       fontFamily: F.bold,
-      fontSize: 13,
-    },
-    locPromptSkip: { paddingVertical: 9 },
-    locPromptSkipText: {
-      color: theme.colors.textMuted,
-      fontFamily: F.semiBold,
       fontSize: 13,
     },
     // Feed

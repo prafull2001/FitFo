@@ -14,4 +14,8 @@ describe("replaceEmDashes", () => {
       "Hit 165, add weight next set.",
     );
   });
+
+  it("turns a lone em dash placeholder into a hyphen", () => {
+    expect(replaceEmDashes("—")).toBe("-");
+  });
 });

@@ -17,7 +17,6 @@ import { F } from "../../lib/fonts";
 import { useScreenBottomInset, useScreenTopInset, FitFoModal } from "../../lib/appInsets";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useAppleHealth } from "../../hooks/useAppleHealth";
-import { useCoachingBottomNavHeight } from "../../lib/tabBarLayout";
 import {
   deleteClientNutritionLog,
   getClientNutrition,
@@ -55,6 +54,7 @@ import {
   FoodLoggingModal,
   type FoodLoggingInitialMode,
 } from "./FoodLoggingModal";
+import { AddFoodSheet } from "./AddFoodSheet";
 import {
   NutritionFabMenu,
   type NutritionFabAction,
@@ -255,13 +255,11 @@ export function HubNutritionScreen({
   const isStandalone = Boolean(onBack) && !embedded;
   const standaloneTopInset = useScreenTopInset(isStandalone ? 8 : 0);
   const screenBottomInset = useScreenBottomInset(FAB_GAP);
-  const coachingNavHeight = useCoachingBottomNavHeight();
   // Standalone hub Fuel sits above the home indicator; embedded Fuel sits in a
   // pane already above CoachingBottomNav. Keep the FAB fixed, just raised.
   const fabBottom = isStandalone ? screenBottomInset : FAB_GAP;
-  // Modal is window-absolute — match the on-screen FAB, including the coaching
-  // tab bar when Fuel is embedded in the coaching tab.
-  const modalFabBottom = isStandalone ? fabBottom : coachingNavHeight + FAB_GAP;
+  // In-screen overlay — same coordinate space as the FAB.
+  const menuActionsBottom = fabBottom + FAB_SIZE + 14;
 
   const [data, setData] = useState<ClientNutrition | null>(null);
   const [loading, setLoading] = useState(true);
@@ -270,6 +268,7 @@ export function HubNutritionScreen({
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [loggingOpen, setLoggingOpen] = useState(false);
   const [fabMenuOpen, setFabMenuOpen] = useState(false);
+  const [addFoodSheetOpen, setAddFoodSheetOpen] = useState(false);
   const [loggingInitialMode, setLoggingInitialMode] =
     useState<FoodLoggingInitialMode | null>(null);
   const [viewDate, setViewDate] = useState(() => todayIso());
@@ -450,17 +449,26 @@ export function HubNutritionScreen({
 
   const openFabMenu = () => {
     lightTap();
-    setFabMenuOpen(true);
+    setFabMenuOpen((open) => !open);
+  };
+
+  const openAddFoodSheet = () => {
+    lightTap();
+    setAddFoodSheetOpen(true);
   };
 
   useEffect(() => {
     if (!active && fabMenuOpen) {
       setFabMenuOpen(false);
     }
-  }, [active, fabMenuOpen]);
+    if (!active && addFoodSheetOpen) {
+      setAddFoodSheetOpen(false);
+    }
+  }, [active, addFoodSheetOpen, fabMenuOpen]);
 
   const handleFabAction = (action: NutritionFabAction) => {
     setFabMenuOpen(false);
+    setAddFoodSheetOpen(false);
     openLogModal(action);
   };
 
@@ -654,7 +662,9 @@ export function HubNutritionScreen({
       >
         <View style={[s.pageHeader, isStandalone ? s.pageHeaderStandalone : null]}>
           <View style={s.pageHeaderText}>
-            <Text style={s.pageTitle}>{formatViewDateLabel(viewDate, today)}</Text>
+            <Text style={s.pageTitle}>
+              {isViewingToday ? "Fuel" : formatViewDateLabel(viewDate, today)}
+            </Text>
             <Text style={s.pageDate}>{formatFullDate(viewDate)}</Text>
           </View>
           <View style={s.headerActions}>
@@ -740,7 +750,7 @@ export function HubNutritionScreen({
           <View style={s.estimatedTargetsBanner}>
             <Ionicons color={c.primary} name="information-circle-outline" size={16} />
             <Text style={s.estimatedTargetsText}>
-              Estimated targets from your intake — your coach may refine these.
+              Estimated targets from your intake. Your coach may refine these.
             </Text>
           </View>
         ) : null}
@@ -748,7 +758,7 @@ export function HubNutritionScreen({
           <View style={s.estimatedTargetsBanner}>
             <Ionicons color={c.primary} name="information-circle-outline" size={16} />
             <Text style={s.estimatedTargetsText}>
-              Starting targets from your profile — tap the options icon to edit calories.
+              Starting targets from your profile. Tap the options icon to edit calories.
             </Text>
           </View>
         ) : null}
@@ -770,11 +780,12 @@ export function HubNutritionScreen({
 
         {showNutritionTracking && logs.length > 0 ? (
           <View style={s.logSection}>
-            <Text style={s.sectionTitle}>{isViewingToday ? "Today's meals" : "Logged"}</Text>
+            <Text style={s.sectionTitle}>{isViewingToday ? "Meals" : "Logged"}</Text>
             {logs.map((log) => (
               <LogRow
                 key={log.id}
                 log={log}
+                onAddMore={openFabMenu}
                 onDelete={() => void removeLog(log)}
                 onPress={() => openEditLog(log)}
                 styles={s}
@@ -808,7 +819,19 @@ export function HubNutritionScreen({
                 <Ionicons color={c.primary} name="restaurant-outline" size={18} />
               </View>
               <Text style={s.emptyText}>Nothing logged yet</Text>
-              <Text style={s.emptyHint}>Tap + to add your first meal</Text>
+              <Text style={s.emptyHint}>Log your first meal for today</Text>
+              <Pressable
+                accessibilityLabel="Add food"
+                accessibilityRole="button"
+                onPress={openAddFoodSheet}
+                style={({ pressed }) => [
+                  s.addFoodBtn,
+                  pressed ? s.addFoodBtnPressed : null,
+                ]}
+              >
+                <Ionicons color="#FFFFFF" name="add" size={18} />
+                <Text style={s.addFoodBtnText}>Add food</Text>
+              </Pressable>
             </View>
           </View>
         ) : null}
@@ -857,30 +880,42 @@ export function HubNutritionScreen({
         </View>
       ) : null}
 
-      {showNutritionTracking ? (
-        <Pressable
-          accessibilityLabel={isViewingToday ? "Log food" : "Log food for this day"}
-          accessibilityRole="button"
-          onPress={openFabMenu}
-          style={({ pressed }) => [
-            s.fab,
-            { bottom: fabBottom },
-            fabMenuOpen ? s.fabHidden : null,
-            pressed ? s.fabPressed : null,
-          ]}
-        >
-          <Ionicons color={isDark ? "#080808" : c.surface} name="add" size={26} />
-        </Pressable>
-      ) : null}
-
       {fabMenuOpen ? (
         <NutritionFabMenu
-          bottom={modalFabBottom}
+          bottom={menuActionsBottom}
           onClose={() => setFabMenuOpen(false)}
           onSelect={handleFabAction}
           themeMode={themeMode}
           visible
         />
+      ) : null}
+
+      <AddFoodSheet
+        onClose={() => setAddFoodSheetOpen(false)}
+        onSelect={handleFabAction}
+        themeMode={themeMode}
+        visible={addFoodSheetOpen}
+      />
+
+      {showNutritionTracking ? (
+        <Pressable
+          accessibilityLabel={
+            fabMenuOpen
+              ? "Close food menu"
+              : isViewingToday
+                ? "Log food"
+                : "Log food for this day"
+          }
+          accessibilityRole="button"
+          onPress={openFabMenu}
+          style={[s.fab, { bottom: fabBottom }]}
+        >
+          <Ionicons
+            color={isDark ? "#080808" : c.surface}
+            name={fabMenuOpen ? "close" : "add"}
+            size={26}
+          />
+        </Pressable>
       ) : null}
 
       {goalsOpen ? (
@@ -986,10 +1021,11 @@ export function HubNutritionScreen({
   );
 }
 
+/** FitFo-branded macro accents (orange family + cool/warm contrast). */
 const MACRO_RING_COLORS = {
-  protein: "#F87171",
-  carbs: "#60A5FA",
-  fat: "#FBBF24",
+  protein: "#FF6F22",
+  carbs: "#5B9FFF",
+  fat: "#F0B429",
 } as const;
 
 function ProgressRing({
@@ -1029,82 +1065,37 @@ function ProgressRing({
   );
 }
 
-function CalorieProgressRing({
-  caloriesLogged,
-  caloriesTarget,
-  styles,
-  themeMode,
-}: {
-  caloriesLogged: number;
-  caloriesTarget: number;
-  styles: ReturnType<typeof createStyles>;
-  themeMode: ThemeMode;
-}) {
-  const theme = getTheme(themeMode);
-  const progress = macroProgressRatio(caloriesLogged, caloriesTarget);
-  const remaining = Math.max(0, caloriesTarget - caloriesLogged);
-  const size = 172;
-  const stroke = 14;
-  const track = theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
-
-  return (
-    <View
-      accessibilityLabel={`${Math.round(progress * 100)} percent of calorie goal. ${remaining} calories remaining.`}
-      style={styles.calorieRingWrap}
-    >
-      <View style={styles.calorieRingBox}>
-        <ProgressRing
-          fillColor={theme.colors.primary}
-          progress={progress}
-          size={size}
-          stroke={stroke}
-          trackColor={track}
-        />
-        <View style={styles.calorieRingCenter}>
-          <Text style={styles.calorieRingValue}>{remaining.toLocaleString()}</Text>
-          <Text style={styles.calorieRingLabel}>cal left</Text>
-        </View>
-      </View>
-      <Text style={styles.calorieRingMeta}>
-        {caloriesLogged.toLocaleString()} of {caloriesTarget.toLocaleString()} eaten
-      </Text>
-    </View>
-  );
-}
-
-function MacroProgressRing({
+function MacroChip({
   label,
   logged,
   target,
   color,
   styles,
-  themeMode,
 }: {
   label: string;
   logged: number;
   target: number;
   color: string;
   styles: ReturnType<typeof createStyles>;
-  themeMode: ThemeMode;
 }) {
-  const theme = getTheme(themeMode);
   const progress = macroProgressRatio(logged, target);
-  const size = 60;
-  const stroke = 6;
-  const track = theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
-
   return (
     <View
-      accessibilityLabel={`${label} ${Math.round(logged)} of ${Math.round(target)} grams, ${Math.round(progress * 100)} percent`}
-      style={styles.macroRingCell}
+      accessibilityLabel={`${label} ${Math.round(logged)} of ${Math.round(target)} grams`}
+      style={styles.macroChip}
     >
-      <View style={styles.macroRingWrap}>
-        <ProgressRing fillColor={color} progress={progress} size={size} stroke={stroke} trackColor={track} />
-        <Text style={styles.macroRingLetter}>{label}</Text>
+      <Text style={styles.macroChipLabel}>{label}</Text>
+      <View style={styles.macroChipTrack}>
+        <View
+          style={[
+            styles.macroChipFill,
+            { width: `${Math.round(progress * 100)}%`, backgroundColor: color },
+          ]}
+        />
       </View>
-      <Text style={styles.macroRingValue}>
+      <Text style={styles.macroChipValue}>
         {Math.round(logged)}
-        <Text style={styles.macroRingTarget}>/{Math.round(target)}g</Text>
+        <Text style={styles.macroChipUnit}>g</Text>
       </Text>
     </View>
   );
@@ -1133,39 +1124,65 @@ function NutritionSummaryCard({
   styles: ReturnType<typeof createStyles>;
   themeMode: ThemeMode;
 }) {
-  return (
-    <View style={styles.summaryCard}>
-      <CalorieProgressRing
-        caloriesLogged={caloriesLogged}
-        caloriesTarget={caloriesTarget}
-        styles={styles}
-        themeMode={themeMode}
-      />
+  const theme = getTheme(themeMode);
+  const progress = macroProgressRatio(caloriesLogged, caloriesTarget);
+  const remaining = Math.max(0, caloriesTarget - caloriesLogged);
+  const size = 96;
+  const stroke = 10;
+  const track =
+    theme.mode === "dark" ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.08)";
 
-      <View style={styles.macroRingRow}>
-        <MacroProgressRing
+  return (
+    <View style={styles.summaryStack}>
+      <View
+        accessibilityLabel={`${Math.round(caloriesLogged)} of ${Math.round(caloriesTarget)} calories. ${remaining} left.`}
+        style={styles.summaryHero}
+      >
+        <View style={styles.summaryHeroCopy}>
+          <Text style={styles.summaryHeroEyebrow}>Total calories</Text>
+          <Text style={styles.summaryHeroValue}>
+            {Math.round(caloriesLogged).toLocaleString()}
+            <Text style={styles.summaryHeroUnit}> kcal</Text>
+          </Text>
+          <Text style={styles.summaryHeroMeta}>
+            {remaining.toLocaleString()} left · {Math.round(caloriesTarget).toLocaleString()} goal
+          </Text>
+        </View>
+        <View style={styles.summaryHeroRing}>
+          <ProgressRing
+            fillColor={theme.colors.primary}
+            progress={progress}
+            size={size}
+            stroke={stroke}
+            trackColor={track}
+          />
+          <View style={styles.summaryHeroFlame}>
+            <Ionicons color={theme.colors.primary} name="flame" size={22} />
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.macroChipRow}>
+        <MacroChip
           color={MACRO_RING_COLORS.protein}
-          label="P"
+          label="Protein"
           logged={proteinLogged}
           styles={styles}
           target={proteinTarget}
-          themeMode={themeMode}
         />
-        <MacroProgressRing
+        <MacroChip
           color={MACRO_RING_COLORS.carbs}
-          label="C"
+          label="Carbs"
           logged={carbsLogged}
           styles={styles}
           target={carbsTarget}
-          themeMode={themeMode}
         />
-        <MacroProgressRing
+        <MacroChip
           color={MACRO_RING_COLORS.fat}
-          label="F"
+          label="Fat"
           logged={fatLogged}
           styles={styles}
           target={fatTarget}
-          themeMode={themeMode}
         />
       </View>
     </View>
@@ -1174,12 +1191,14 @@ function NutritionSummaryCard({
 
 function LogRow({
   log,
+  onAddMore,
   onDelete,
   onPress,
   styles,
   theme,
 }: {
   log: NutritionLogEntry;
+  onAddMore: () => void;
   onDelete: () => void;
   onPress: () => void;
   styles: ReturnType<typeof createStyles>;
@@ -1193,41 +1212,41 @@ function LogRow({
       ? log.food_name.trim()
       : null;
   const time = formatLogTime(log.logged_at);
+  const cals = Math.round(num(log.calories));
   return (
     <Pressable
       accessibilityLabel={`Edit ${name}`}
       accessibilityRole="button"
+      onLongPress={onDelete}
       onPress={onPress}
       style={styles.logRow}
     >
       <View style={styles.logBody}>
-        <View style={styles.logTop}>
-          <Text numberOfLines={1} style={styles.logName}>
-            {name}
-          </Text>
-          {time ? <Text style={styles.logTime}>{time}</Text> : null}
+        <Text numberOfLines={1} style={styles.logName}>
+          {name}
+        </Text>
+        <View style={styles.logCalRow}>
+          <Ionicons color={theme.colors.primary} name="flame" size={13} />
+          <Text style={styles.logMacros}>{cals} kcal</Text>
+          {time ? <Text style={styles.logTime}>· {time}</Text> : null}
         </View>
         {foodDetail ? (
           <Text numberOfLines={1} style={styles.logFoodDetail}>
             {foodDetail}
           </Text>
         ) : null}
-        <Text style={styles.logMacros}>
-          {num(log.calories)} cal · {num(log.protein_g)}p · {num(log.carbs_g)}c ·{" "}
-          {num(log.fat_g)}f
-        </Text>
       </View>
       <Pressable
-        accessibilityLabel={`Delete ${name}`}
+        accessibilityLabel="Log more food"
         accessibilityRole="button"
-        hitSlop={10}
+        hitSlop={8}
         onPress={(e) => {
           e.stopPropagation?.();
-          onDelete();
+          onAddMore();
         }}
-        style={styles.logDelete}
+        style={styles.logAddBtn}
       >
-        <Ionicons color={theme.colors.textMuted} name="trash-outline" size={14} />
+        <Ionicons color={theme.colors.textMuted} name="add" size={20} />
       </Pressable>
     </Pressable>
   );
@@ -1257,15 +1276,15 @@ const createStyles = (mode: ThemeMode) => {
     },
     scroll: { flex: 1 },
     content: {
-      paddingHorizontal: COACHING_PAGE.padH,
+      paddingHorizontal: 10,
       paddingTop: COACHING_PAGE.padTop,
       gap: COACHING_PAGE.gap,
     },
     contentEmbedded: { paddingTop: 4 },
     contentStandalone: {
-      paddingHorizontal: 20,
+      paddingHorizontal: 12,
       paddingTop: 14,
-      gap: 16,
+      gap: 20,
     },
     pageHeader: {
       flexDirection: "row",
@@ -1274,14 +1293,20 @@ const createStyles = (mode: ThemeMode) => {
       gap: 10,
       paddingHorizontal: 2,
       paddingTop: 0,
-      marginBottom: 0,
+      marginBottom: 4,
     },
     pageHeaderStandalone: {
-      marginBottom: 4,
+      marginBottom: 6,
       paddingHorizontal: 0,
     },
     pageHeaderText: { flex: 1, minWidth: 0 },
-    pageTitle: { fontFamily: F.black, fontSize: 26, letterSpacing: -0.6, color: c.textPrimary },
+    pageTitle: {
+      fontFamily: F.black,
+      fontSize: 24,
+      letterSpacing: -0.55,
+      color: c.textPrimary,
+      lineHeight: 28,
+    },
     pageDate: { fontFamily: F.medium, fontSize: 13, color: c.textMuted, marginTop: 4 },
     headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
     todayResetBtn: {
@@ -1330,10 +1355,10 @@ const createStyles = (mode: ThemeMode) => {
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: c.primary,
+      zIndex: 20,
+      elevation: 20,
       ...theme.shadows.primary,
     },
-    fabHidden: { opacity: 0 },
-    fabPressed: { opacity: 0.9, transform: [{ scale: 0.97 }] },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
     loadingText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
     card: {
@@ -1345,39 +1370,93 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: c.surface,
       ...theme.shadows.card,
     },
-    summaryCard: {
-      borderRadius: 24,
-      padding: 20,
-      gap: COACHING_PAGE.gap,
+    summaryStack: { gap: 14 },
+    summaryHero: {
+      flexDirection: "row",
       alignItems: "center",
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      backgroundColor: c.surface,
+      gap: 16,
+      borderRadius: 28,
+      paddingHorizontal: 22,
+      paddingVertical: 22,
+      backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: isDark ? "rgba(255,111,34,0.28)" : "rgba(71,88,240,0.18)",
     },
-    calorieRingWrap: { alignItems: "center", paddingVertical: 2 },
-    calorieRingBox: { width: 172, height: 172, alignItems: "center", justifyContent: "center" },
-    calorieRingCenter: { position: "absolute", alignItems: "center" },
-    calorieRingValue: { fontFamily: F.display, fontSize: 38, lineHeight: 42, color: c.textPrimary, letterSpacing: -1 },
-    calorieRingLabel: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 1 },
-    calorieRingMeta: { marginTop: 8, fontFamily: F.medium, fontSize: 13, color: c.textSecondary },
-    macroRingRow: { flexDirection: "row", justifyContent: "center", gap: 22, paddingTop: 4 },
-    macroRingCell: { alignItems: "center", gap: 6 },
-    macroRingWrap: { width: 60, height: 60, alignItems: "center", justifyContent: "center" },
-    macroRingLetter: {
-      position: "absolute",
-      fontFamily: F.bold,
+    summaryHeroCopy: { flex: 1, minWidth: 0, gap: 4 },
+    summaryHeroEyebrow: {
+      fontFamily: F.medium,
       fontSize: 13,
+      color: c.textSecondary,
+    },
+    summaryHeroValue: {
+      fontFamily: F.display,
+      fontSize: 34,
+      lineHeight: 38,
+      letterSpacing: -1,
       color: c.textPrimary,
     },
-    macroRingValue: { fontFamily: F.semiBold, fontSize: 12, color: c.textSecondary },
-    macroRingTarget: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
+    summaryHeroUnit: {
+      fontFamily: F.semiBold,
+      fontSize: 18,
+      color: c.textSecondary,
+    },
+    summaryHeroMeta: {
+      fontFamily: F.medium,
+      fontSize: 12.5,
+      color: c.textMuted,
+      marginTop: 2,
+    },
+    summaryHeroRing: {
+      width: 96,
+      height: 96,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    summaryHeroFlame: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    macroChipRow: { flexDirection: "row", gap: 10 },
+    macroChip: {
+      flex: 1,
+      borderRadius: 18,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      gap: 8,
+      backgroundColor: c.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borderSoft,
+    },
+    macroChipLabel: {
+      fontFamily: F.semiBold,
+      fontSize: 12,
+      color: c.textSecondary,
+    },
+    macroChipTrack: {
+      height: 5,
+      borderRadius: 999,
+      backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)",
+      overflow: "hidden",
+    },
+    macroChipFill: { height: 5, borderRadius: 999 },
+    macroChipValue: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: c.textPrimary,
+    },
+    macroChipUnit: {
+      fontFamily: F.medium,
+      fontSize: 12,
+      color: c.textMuted,
+    },
     todayLogCard: {
-      borderRadius: 14,
-      paddingHorizontal: 14,
-      paddingTop: 12,
-      paddingBottom: 14,
-      minHeight: 120,
-      gap: 10,
+      borderRadius: 22,
+      paddingHorizontal: 22,
+      paddingTop: 20,
+      paddingBottom: 26,
+      minHeight: 200,
+      gap: 16,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
@@ -1421,6 +1500,24 @@ const createStyles = (mode: ThemeMode) => {
       lineHeight: 15,
       color: c.textMuted,
       textAlign: "center",
+    },
+    addFoodBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      marginTop: 12,
+      paddingHorizontal: 18,
+      paddingVertical: 12,
+      borderRadius: 999,
+      backgroundColor: c.primary,
+      minWidth: 148,
+    },
+    addFoodBtnPressed: { opacity: 0.85 },
+    addFoodBtnText: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: "#FFFFFF",
     },
     copyBtn: {
       flexDirection: "row",
@@ -1526,10 +1623,10 @@ const createStyles = (mode: ThemeMode) => {
       color: c.textSecondary,
     },
     errorText: { fontFamily: F.medium, fontSize: 14, lineHeight: 20, color: c.error },
-    logSection: { gap: 10, paddingHorizontal: 2 },
+    logSection: { gap: 12, paddingHorizontal: 0 },
     mealGroup: { gap: 0 },
     mealGroupTitle: { fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: "uppercase", color: c.textMuted, marginBottom: 2 },
-    sectionTitle: { fontFamily: F.bold, fontSize: 16, color: c.textPrimary, letterSpacing: -0.3 },
+    sectionTitle: { fontFamily: F.bold, fontSize: 18, color: c.textPrimary, letterSpacing: -0.35 },
     suggestedHeader: {
       flexDirection: "row",
       alignItems: "center",
@@ -1594,52 +1691,49 @@ const createStyles = (mode: ThemeMode) => {
     logRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 8,
-      paddingVertical: 10,
-      paddingHorizontal: 12,
-      borderRadius: 12,
+      gap: 12,
+      paddingVertical: 16,
+      paddingHorizontal: 16,
+      borderRadius: 22,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
     },
-    logBody: { flex: 1, minWidth: 0, gap: 2 },
-    logTop: {
+    logBody: { flex: 1, minWidth: 0, gap: 4 },
+    logName: {
+      fontFamily: F.bold,
+      fontSize: 16,
+      letterSpacing: -0.2,
+      color: c.textPrimary,
+    },
+    logCalRow: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
-      gap: 8,
-    },
-    logName: {
-      flex: 1,
-      minWidth: 0,
-      fontFamily: F.semiBold,
-      fontSize: 13,
-      letterSpacing: -0.1,
-      color: c.textPrimary,
+      gap: 5,
     },
     logFoodDetail: {
       fontFamily: F.regular,
-      fontSize: 11,
-      lineHeight: 14,
+      fontSize: 12,
+      lineHeight: 16,
       color: c.textMuted,
     },
     logMacros: {
-      fontFamily: F.medium,
-      fontSize: 11,
-      lineHeight: 14,
+      fontFamily: F.semiBold,
+      fontSize: 13,
       color: c.textSecondary,
     },
     logTime: {
-      flexShrink: 0,
       fontFamily: F.medium,
-      fontSize: 10,
-      color: isDark ? "#6B6560" : c.textMuted,
+      fontSize: 12,
+      color: c.textMuted,
     },
-    logDelete: {
-      width: 24,
-      height: 24,
+    logAddBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
       alignItems: "center",
       justifyContent: "center",
+      backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)",
     },
     mealCard: { borderRadius: 12, padding: 11, gap: 3, backgroundColor: c.surfaceMuted },
     mealCardPressed: { opacity: 0.78, transform: [{ scale: 0.995 }] },

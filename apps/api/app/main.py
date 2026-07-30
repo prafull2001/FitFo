@@ -15,6 +15,7 @@ from app.routers import (
     admin_audience,
     admin_board,
     admin_business,
+    admin_challenges,
     admin_codes,
     admin_costs,
     admin_corpus,
@@ -250,6 +251,7 @@ app.include_router(admin_audience.router)
 app.include_router(admin_posthog.router)
 app.include_router(admin_power_users.router)
 app.include_router(admin_codes.router)
+app.include_router(admin_challenges.router)
 app.include_router(admin_business.router)
 app.include_router(admin_board.router)
 app.include_router(admin_referrals.router)

@@ -120,7 +120,7 @@ describe("formatRepPrMessage", () => {
         priorMaxReps: 6,
       }),
     ).toBe(
-      "New rep PR on Bench Press: 185 lb × 8 reps — 2 more than your previous best of 6.",
+      "New rep PR on Bench Press: 185 lb × 8 reps, 2 more than your previous best of 6.",
     );
   });
 });
@@ -135,7 +135,7 @@ describe("formatWeightPrMessage", () => {
         reps: 10,
         priorMaxWeightLbs: 100,
       }),
-    ).toBe("New weight PR on Lat Pulldown: 112 lb × 10 reps — up from 100 lb.");
+    ).toBe("New weight PR on Lat Pulldown: 112 lb × 10 reps, up from 100 lb.");
   });
 });
 

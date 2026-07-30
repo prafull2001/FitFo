@@ -1753,6 +1753,15 @@ export interface PublicChallengeMessage {
   user?: PublicChallengeUser | null;
 }
 
+/** Host / coach chip on a public challenge card. */
+export interface PublicChallengeCreator {
+  host_id?: string | null;
+  display_name: string;
+  handle?: string | null;
+  avatar_url?: string | null;
+  is_coach?: boolean;
+}
+
 /** Browse-card shape: enough to decide whether to join. */
 export interface PublicChallengeSummary {
   id: string;
@@ -1773,6 +1782,10 @@ export interface PublicChallengeSummary {
   group_progress: number;
   joined: boolean;
   my_value: number;
+  /** Stable seed id for official creator challenges. */
+  seed_key?: string | null;
+  /** One challenge per creator on the browse shelf. */
+  creator?: PublicChallengeCreator | null;
 }
 
 export interface PublicChallengeDetail extends PublicChallengeSummary {

@@ -17,10 +17,9 @@ const UNREAD_CHANNELS: ChannelKey[] = ["wins"];
 const FIRST_OPEN_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
- * Three reactions, deliberately: hype, respect, encouragement. Small enough to
- * render inline on a card with no picker, and distinct enough that each count
- * actually means something. Must match the check constraint in
- * sql/210_viral_social_feed.sql and _REACTION_KINDS in services/community.py.
+ * Reaction kinds the API accepts (check constraint in
+ * sql/210_viral_social_feed.sql / `_REACTION_KINDS` in services/community.py).
+ * The feed UI only surfaces one — see REACTION_ORDER.
  */
 export type ReactionKind = "fire" | "flex" | "clap";
 export type CommunityRole = "member" | "creator" | "coach" | "staff" | "moderator";
@@ -55,18 +54,21 @@ export const REACTION_LABEL: Record<ReactionKind, string> = {
   clap: "Nice work",
 };
 
-/** Display order on the card: hype, respect, encouragement. */
-export const REACTION_ORDER: ReactionKind[] = ["fire", "flex", "clap"];
+/** Visible reactions on cards/comments — keep this to one for a clean feed. */
+export const REACTION_ORDER: ReactionKind[] = ["fire"];
+
+/** Every kind the server may return (for totals / parsing). */
+const ALL_REACTION_KINDS: ReactionKind[] = ["fire", "flex", "clap"];
 
 /** The kind a bare tap applies when the caller doesn't name one. */
 export const DEFAULT_REACTION: ReactionKind = "fire";
 
-/** Total across every kind — the single number shown beside the glyphs. */
+/** Total across every kind — the single number shown beside the glyph. */
 export function totalReactionCount(
   counts: Partial<Record<ReactionKind, number>> | null | undefined,
 ): number {
   if (!counts) return 0;
-  return REACTION_ORDER.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);
+  return ALL_REACTION_KINDS.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);
 }
 
 export interface CommunityAuthor {
@@ -383,21 +385,19 @@ export async function getCommunityMe(
 
 /** Coerce API rows into the shape feed cards expect. */
 function normalizeCommunityPost(post: CommunityPost): CommunityPost {
-  // Derived from REACTION_ORDER rather than a hardcoded key list so changing
-  // the palette in one place can't leave a stale zero-fill behind. The cast is
-  // needed because a live API row may omit kinds the type declares as present
-  // (older rows, or a server mid-deploy).
+  // Zero-fill every API-accepted kind so older rows / mid-deploy responses
+  // don't leave totals short. The card only renders REACTION_ORDER.
   const incoming = (post.reaction_counts ?? {}) as Partial<
     Record<ReactionKind, number>
   >;
-  const reaction_counts = REACTION_ORDER.reduce(
+  const reaction_counts = ALL_REACTION_KINDS.reduce(
     (acc, kind) => {
       acc[kind] = incoming[kind] ?? 0;
       return acc;
     },
     {} as Record<ReactionKind, number>,
   );
-  // Drop any kind the server still sends that this build no longer renders.
+  // Keep only kinds this build still shows as tappable.
   const my_reactions = (post.my_reactions ?? []).filter(
     (kind): kind is ReactionKind =>
       (REACTION_ORDER as string[]).includes(kind),
