@@ -493,7 +493,7 @@
 
       <div class="form-done" id="formDone">
         <h3>Application received.</h3>
-        <p>A confirmation email is on its way. You'll hear back personally, usually within a day.</p>
+        <p>You're on Jesse's list. He'll review your application and reach out, usually within a day.</p>
       </div>
     </div>
   </div>
@@ -550,18 +550,19 @@
     }, 600);
     heroVid.addEventListener("playing", function(){ clearInterval(heroKick); });
 
-    // Applications go through FormSubmit (formsubmit.co), same as the JN site:
-    //  1. Every submission is emailed to APPLICATION_INBOX (that's the notification).
-    //  2. The applicant gets the automatic thank-you email below.
-    // NOTE: swap APPLICATION_INBOX for Jesse's real inbox before launch. The very
-    // first submission triggers a one-time activation email to that inbox and
-    // someone must click the confirm link in it once, or nothing gets delivered.
-    var APPLICATION_INBOX = "ethanwolk04@gmail.com";
-    var THANK_YOU_EMAIL =
-      "Thanks for applying to train with Jesse. Every application gets read " +
-      "personally, and you'll hear back within a day. In the meantime, think " +
-      "about your goal: the clearer you are on where you want to be, the faster " +
-      "we can get you there. Talk soon. Jesse Wilson Coaching";
+    // Applications POST to /api/apply → Jesse's coaching dashboard leads
+    // (coaching_presale_leads). Yes on financial commitment continues to
+    // /jesse/checkout for Stripe payment.
+    var DISCOUNT_STORAGE_KEY = "fitfo.coaching_discount_code";
+    (function captureDiscountFromUrl(){
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var code = (params.get("discount") || params.get("code") || "").trim().toUpperCase();
+        if (code && /^[A-Z0-9]{3,24}$/.test(code)) {
+          window.localStorage.setItem(DISCOUNT_STORAGE_KEY, code);
+        }
+      } catch (e) {}
+    })();
 
     // ---- Popout quiz ----
     var overlay = document.getElementById("overlay");
@@ -572,6 +573,26 @@
     var sendBtnEl = document.getElementById("sendBtn");
     var progressEl = document.getElementById("mProgress");
 
+    function commitmentIsYes(){
+      var el = document.querySelector('input[name="commitment"]:checked');
+      return !!(el && String(el.value || "").trim().toLowerCase() === "yes");
+    }
+    function syncSendButtonLabel(){
+      if (sendBtnEl.disabled) return;
+      sendBtnEl.textContent = commitmentIsYes()
+        ? "Continue to payment"
+        : "Send my application";
+    }
+    function checkoutUrlForAnswers(answers){
+      var params = new URLSearchParams({
+        from_apply: "1",
+        email: answers.email || "",
+        name: answers.name || "",
+        phone: answers.phone || ""
+      });
+      if (answers.discount) params.set("discount", answers.discount);
+      return "/jesse/checkout?" + params.toString();
+    }
     function showStep(i){
       current = i;
       steps.forEach(function(s, n){ s.classList.toggle("active", n === i); });
@@ -580,6 +601,7 @@
       var last = i === steps.length - 1;
       nextBtn.style.display = last ? "none" : "inline-flex";
       sendBtnEl.style.display = last ? "inline-flex" : "none";
+      if (last) syncSendButtonLabel();
     }
     function stepValid(i){
       var fields = steps[i].querySelectorAll("input[type=text],input[type=tel],input[type=email],textarea");
@@ -599,7 +621,7 @@
       document.getElementById("formDone").style.display = "none";
       document.getElementById("formError").style.display = "none";
       sendBtnEl.disabled = false;
-      sendBtnEl.textContent = "Send my application";
+      syncSendButtonLabel();
       overlay.classList.add("open");
       document.body.style.overflow = "hidden";
       showStep(0);
@@ -616,10 +638,25 @@
     document.addEventListener("keydown", function(e){ if (e.key === "Escape") closeApply(); });
     backBtn.addEventListener("click", function(){ if (current > 0) showStep(current - 1); });
     nextBtn.addEventListener("click", function(){ if (stepValid(current)) showStep(current + 1); });
-    // Choice pills auto-advance, quiz style
+    // Choice pills auto-advance, quiz style. On the final Yes → jump into pay.
     Array.prototype.forEach.call(document.querySelectorAll('.choice input'), function(r){
       r.addEventListener("change", function(){
-        if (current < steps.length - 1) setTimeout(function(){ showStep(current + 1); }, 250);
+        if (current < steps.length - 1) {
+          setTimeout(function(){ showStep(current + 1); }, 250);
+          return;
+        }
+        syncSendButtonLabel();
+        if (commitmentIsYes()) {
+          setTimeout(function(){
+            if (commitmentIsYes() && !sendBtnEl.disabled) {
+              document.getElementById("applyForm").requestSubmit
+                ? document.getElementById("applyForm").requestSubmit()
+                : document.getElementById("applyForm").dispatchEvent(
+                    new Event("submit", { cancelable: true, bubbles: true })
+                  );
+            }
+          }, 280);
+        }
       });
     });
 
@@ -630,64 +667,86 @@
       var btn = sendBtnEl;
       var err = document.getElementById("formError");
       err.style.display = "none";
-      btn.disabled = true;
-      btn.textContent = "Sending...";
 
       var answers = {
         goal: (document.querySelector('input[name="goal"]:checked') || {}).value || "",
-        name: document.getElementById("f-name").value,
-        phone: document.getElementById("f-phone").value,
-        email: document.getElementById("f-email").value,
+        name: document.getElementById("f-name").value.trim(),
+        phone: document.getElementById("f-phone").value.trim(),
+        email: document.getElementById("f-email").value.trim(),
         struggle: (document.querySelector('input[name="struggle"]:checked') || {}).value || "",
         commitment: (document.querySelector('input[name="commitment"]:checked') || {}).value || ""
       };
+      var discount = "";
+      try { discount = window.localStorage.getItem(DISCOUNT_STORAGE_KEY) || ""; } catch (ex) {}
+      if (discount) answers.discount = discount;
 
-      function succeed() {
+      var goPay = String(answers.commitment || "").trim().toLowerCase() === "yes";
+      btn.disabled = true;
+      btn.textContent = goPay ? "Opening payment…" : "Sending...";
+
+      function succeedApplied() {
         form.style.display = "none";
         var done = document.getElementById("formDone");
         done.style.display = "block";
         done.scrollIntoView({ behavior: "smooth", block: "center" });
       }
-      function fail() {
+      function fail(msg) {
+        err.textContent = msg || "Something went wrong. Please try again.";
         err.style.display = "block";
         btn.disabled = false;
-        btn.textContent = "Send my application";
+        syncSendButtonLabel();
       }
-      function viaFormSubmit() {
-        return fetch("https://formsubmit.co/ajax/" + APPLICATION_INBOX, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Accept": "application/json" },
-          body: JSON.stringify({
-            "Goal": answers.goal,
-            name: answers.name,
-            phone: answers.phone,
-            email: answers.email,
-            "Struggles most with": answers.struggle,
-            "Ready to make a financial commitment?": answers.commitment,
-            _subject: "New coaching application: " + answers.name,
-            _template: "table",
-            _captcha: "false",
-            _autoresponse: THANK_YOU_EMAIL
-          })
-        }).then(function (r) {
-          if (!r.ok) throw new Error("send failed");
-          succeed();
-        });
+      function stashQuiz() {
+        try {
+          var goalKey = ({
+            "Lose fat": "lose_fat",
+            "Gain muscle": "build_muscle",
+            "Recomp": "general_fitness"
+          })[answers.goal] || "";
+          window.sessionStorage.setItem(
+            "fitfo.jesse_apply_quiz",
+            JSON.stringify({
+              goal: goalKey || undefined,
+              why: goalKey ? undefined : answers.goal || undefined,
+              struggle: answers.struggle,
+              commitment: answers.commitment
+            })
+          );
+        } catch (ex) {}
+      }
+      function goToCheckout(path) {
+        stashQuiz();
+        btn.textContent = "Opening payment…";
+        window.location.href = path || checkoutUrlForAnswers(answers);
       }
 
-      // Prefer our own /api/apply (same shape as the JN site's Resend endpoint).
-      // Falls back to FormSubmit until the API is configured for this deploy.
       fetch("/api/apply", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
         body: JSON.stringify(answers)
       })
       .then(function (r) {
-        if (!r.ok) throw new Error("api unavailable");
-        succeed();
+        return r.json().then(function (data) {
+          if (!r.ok) throw new Error((data && data.error) || "apply_failed");
+          return data;
+        });
       })
-      .catch(function () {
-        viaFormSubmit().catch(fail);
+      .then(function (data) {
+        // Yes always continues to Stripe — don't strand applicants on "received".
+        if (goPay || (data && data.pay)) {
+          goToCheckout(data && data.checkout_path);
+          return;
+        }
+        stashQuiz();
+        succeedApplied();
+      })
+      .catch(function (errObj) {
+        // Lead capture failed, but Yes applicants should still be able to pay.
+        if (goPay) {
+          goToCheckout(null);
+          return;
+        }
+        fail(errObj && errObj.message ? errObj.message : "Couldn't submit. Try again.");
       });
     });
   </script>

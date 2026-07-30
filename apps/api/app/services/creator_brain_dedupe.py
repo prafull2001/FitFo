@@ -264,23 +264,23 @@ def merge_points(
     existing: Sequence[str],
     novel: Sequence[str],
     *,
-    limit: int,
+    limit: Optional[int] = None,
 ) -> List[str]:
     """Combine existing and new rules without ever discarding a new one.
 
-    The old behaviour was ``(existing + new)[:limit]``, which takes the FIRST
-    ``limit`` items. Because merges return existing points first, every new rule
-    was silently truncated once a section filled up — so sections saturated and
-    stopped learning.
+    ``limit=None`` (default) keeps every rule — sections can grow without a
+    hard cap. When a positive ``limit`` is set, new rules are guaranteed a
+    place: if the combined list overflows, the OLDEST existing rules are
+    dropped instead. Newest-wins keeps the brain tracking what the creator
+    says now rather than freezing on their back catalogue.
 
-    Here new rules are guaranteed a place: if the combined list overflows, the
-    OLDEST existing rules are dropped instead. Newest-wins keeps the brain
-    tracking what the creator says now rather than freezing on their back
-    catalogue.
+    ``limit <= 0`` yields an empty list (explicit truncate-to-nothing).
     """
     novel_list = [_normalize(p) for p in novel if _normalize(p)]
     existing_list = [_normalize(p) for p in existing if _normalize(p)]
 
+    if limit is None:
+        return existing_list + novel_list
     if limit <= 0:
         return []
     # A batch that somehow produced more new rules than the whole budget: keep

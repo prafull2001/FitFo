@@ -41,6 +41,7 @@ describe("coachingIntakePrefill enrichment helpers", () => {
   it("allows completing questionnaire without optional enrichment fields", () => {
     const form = {
       ...EMPTY_INTAKE_PREFILL,
+      preferredName: "Alex Rivera",
       primaryGoal: "build_muscle",
       goalDetail: "get stronger",
       goalTimeframe: "no_deadline",
@@ -52,5 +53,22 @@ describe("coachingIntakePrefill enrichment helpers", () => {
       equipment: ["full_commercial_gym"],
     };
     expect(getFirstIncompleteIntakeStep(form)).toBe(4);
+  });
+
+  it("blocks completion until a real name is provided", () => {
+    const form = {
+      ...EMPTY_INTAKE_PREFILL,
+      preferredName: "Fitfo User",
+      primaryGoal: "build_muscle",
+      goalDetail: "get stronger",
+      goalTimeframe: "no_deadline",
+      experienceLevel: "one_to_three_years",
+      trainingDays: ["mon", "wed", "fri"],
+      sessionLength: "sixty_to_75",
+      splitChangePreference: "no_current_split",
+      keepCurrentSplit: "no",
+      equipment: ["full_commercial_gym"],
+    };
+    expect(getFirstIncompleteIntakeStep(form)).toBe(0);
   });
 });

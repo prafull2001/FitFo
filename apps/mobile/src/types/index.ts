@@ -340,6 +340,8 @@ export interface CoachingIntakePhoto {
 }
 
 export interface CoachingIntakeSubmission {
+  /** Real name for coaches (roster + notifications). */
+  preferred_name?: string;
   primary_goal: string;
   goal_detail: string;
   goal_timeframe: string;

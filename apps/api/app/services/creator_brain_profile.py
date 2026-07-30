@@ -64,7 +64,7 @@ Rules:
 - Prefer their phrasing.
 - "disagrees_with" should capture what they push back on, in their terms.
 - Empty list/string where the evidence doesn't support it. Do not pad.
-- core_beliefs: up to 12. exercise_preferences: up to 12. disagrees_with: up to 10.
+- Prefer fewer, sharper items over padding. No hard cap — keep every distinct, evidenced belief.
 """
 
 _TONE_PROMPT = """You are building a VOICE MODEL for a fitness creator from excerpts of their videos.
@@ -98,7 +98,7 @@ that changes how a sentence gets written:
   GOOD: "Open with the blunt claim, then justify it with a number"
   GOOD: "Never use exclamation marks; the emphasis comes from word choice"
   BAD:  "Is motivational and helpful"
-Up to 15 rules. common_phrases: up to 20, verbatim only.
+Keep every distinct voice rule the evidence supports. common_phrases: verbatim only, as many as recur.
 """
 
 _TONE_EXAMPLE_PROMPT = """You are writing few-shot examples that teach a model to answer in a specific

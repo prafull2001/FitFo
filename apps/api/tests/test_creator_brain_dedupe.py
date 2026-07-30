@@ -207,6 +207,13 @@ class MergeGrowthTests(unittest.TestCase):
     def test_zero_limit_yields_nothing(self):
         self.assertEqual(dedupe.merge_points(["a"], ["b"], limit=0), [])
 
+    def test_unlimited_keeps_everything(self):
+        existing = [f"old rule {i}" for i in range(20)]
+        merged = dedupe.merge_points(existing, ["brand new rule"], limit=None)
+        self.assertEqual(len(merged), 21)
+        self.assertIn("brand new rule", merged)
+        self.assertIn("old rule 0", merged)
+
     def test_blank_entries_are_stripped_from_both_sides(self):
         merged = dedupe.merge_points(["a", "  "], ["", "b"], limit=10)
         self.assertEqual(merged, ["a", "b"])

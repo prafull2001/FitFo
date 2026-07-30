@@ -1074,7 +1074,7 @@ function SectionDetail({
   const addPoint = () => {
     const text = newPoint.trim();
     if (!text) return;
-    setDraftPoints((prev) => [...prev, text].slice(0, 12));
+    setDraftPoints((prev) => [...prev, text]);
     setNewPoint("");
   };
 
@@ -1222,10 +1222,7 @@ function ManualSectionEditor({
   setDraftSummary: (value: string) => void;
   setNewPoint: (value: string) => void;
 }) {
-  const atLimit = draftPoints.length >= 12;
-  const inputPlaceholder = atLimit
-    ? "12 rules max. Remove one to add another"
-    : placeholder;
+  const inputPlaceholder = placeholder;
   const inputClassName =
     "w-full rounded-lg border border-border-soft bg-surface px-3 py-2 text-[14px] text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/50 disabled:opacity-60";
 
@@ -1279,7 +1276,6 @@ function ManualSectionEditor({
         {exercisePicker ? (
           <ExerciseCombobox
             value={newPoint}
-            disabled={atLimit}
             wrapperClassName="flex-1"
             placeholder={inputPlaceholder}
             className={inputClassName}
@@ -1290,7 +1286,6 @@ function ManualSectionEditor({
         ) : (
           <input
             value={newPoint}
-            disabled={atLimit}
             placeholder={inputPlaceholder}
             className={`flex-1 ${inputClassName}`}
             onChange={(e) => setNewPoint(e.target.value)}
@@ -1305,7 +1300,7 @@ function ManualSectionEditor({
         <button
           type="button"
           onClick={addPoint}
-          disabled={atLimit || !newPoint.trim()}
+          disabled={!newPoint.trim()}
           aria-label="Add rule"
           className="shrink-0 rounded-lg border border-border-soft px-3 text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-40"
         >
@@ -1635,15 +1630,15 @@ function DataPhase() {
               TikTok scrape pipeline
             </h2>
             <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-text-secondary">
-              Same pattern as VC outreach: debug 1 video end-to-end, then cron continues from the
-              last scraped URL up to {cap}/day. History is tracked by URL under{" "}
-              <code className="text-text-muted">apps/api/data/</code>.
+              Same pattern as VC outreach: debug 1 video end-to-end, then the cron keeps going from
+              the last scraped URL up to {cap}/day automatically for every connected handle.
             </p>
           </div>
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void toggleCron(!data?.enabled)}
+            disabled={busy || Boolean(data?.enabled)}
+            onClick={() => void toggleCron(true)}
+            title="Creator scrape cron runs automatically when a TikTok handle is connected."
             className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[12px] font-semibold transition disabled:opacity-50 ${
               data?.enabled
                 ? "border border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
@@ -1651,7 +1646,7 @@ function DataPhase() {
             }`}
           >
             {busy ? <Loader2 className="animate-spin" size={14} /> : null}
-            {data?.enabled ? "Cron on" : "Cron off"}
+            {data?.enabled ? "Cron on" : "Turn cron on"}
           </button>
         </div>
 
@@ -1713,7 +1708,7 @@ function DataPhase() {
         <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={busy || remaining <= 0}
+            disabled={busy}
             onClick={() => void runPass({ limit: 1, debug: true })}
             aria-busy={debugging}
             className={`creator-brain-debug-btn inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold transition disabled:opacity-40 sm:flex-none ${
@@ -1819,7 +1814,8 @@ function DataPhase() {
           </ul>
         ) : (
           <p className="mt-3 text-[13px] text-text-muted">
-            No URLs yet. Run Debug scrape 1, then turn the cron on.
+            No URLs yet. If Brain already learned videos, refresh this tab. Otherwise run Debug
+            scrape 1 — the cron runs automatically every 30 minutes.
           </p>
         )}
       </div>

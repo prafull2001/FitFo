@@ -27,6 +27,7 @@ import {
   EMPTY_INTAKE_PREFILL,
   dedupeExerciseList,
   intakeText,
+  isUsableClientName,
   mapSplitChangeToKeepCurrent,
   mergeIntakeFormPrefill,
   scoreToPainSeverityBucket,
@@ -474,6 +475,8 @@ type Screen = {
   max?: number;
   placeholder?: string;
   prompts?: string[];
+  /** Single-line text field (e.g. name) instead of the multiline brief box. */
+  singleLine?: boolean;
   hero?: { value: string; title: string; sub: string };
   heroAlt?: string;
   custom?: keyof IntakeFormPrefill;
@@ -492,6 +495,15 @@ function buildScreens(coachFirst: string): Screen[] {
   const painNoNone = PAIN_FLAGS.filter((c) => c.value !== "none");
   return [
     { id: "welcome", kind: "welcome" },
+    {
+      id: "preferredName",
+      kind: "text",
+      field: "preferredName",
+      singleLine: true,
+      title: "What is your name?",
+      sub: `${coachFirst} will see this on your profile and plan notifications.`,
+      placeholder: "Your first and last name",
+    },
     {
       id: "goal",
       kind: "choice",
@@ -825,6 +837,13 @@ function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeFormPr
           ]),
         )
       : {};
+  const preferredFromExtra =
+    typeof extra.preferred_name === "string" ? extra.preferred_name : "";
+  const preferredName = isUsableClientName(submission.preferred_name)
+    ? String(submission.preferred_name).trim()
+    : isUsableClientName(preferredFromExtra)
+      ? preferredFromExtra.trim()
+      : "";
   const recentWorkingSets: RecentWorkingSetRow[] = [];
   if (Array.isArray(extra.recent_working_sets)) {
     for (const row of extra.recent_working_sets) {
@@ -857,6 +876,7 @@ function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeFormPr
         : "";
   const asList = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
   return {
+    preferredName,
     primaryGoal: submission.primary_goal ?? "",
     secondaryGoal: String(extra.secondary_goal ?? ""),
     goalDetail: submission.goal_detail ?? "",
@@ -1401,6 +1421,9 @@ export function CoachingIntakeCard({
       case "days":
         return form.trainingDays.length > 0;
       case "text":
+        if (screen.field === "preferredName") {
+          return isUsableClientName(form.preferredName);
+        }
         return Boolean(intakeText(form[screen.field as keyof IntakeForm] as string));
       case "duo":
         return Boolean(form.sleep) && Boolean(form.stress);
@@ -1426,7 +1449,13 @@ export function CoachingIntakeCard({
   const advanceFromFooter = async () => {
     const screen = screens[idx];
     if (!screen.optional && !isAnswered(screen)) {
-      setError("Pick an option to continue.");
+      setError(
+        screen.field === "preferredName"
+          ? "Enter your real name so your coach knows who you are."
+          : screen.kind === "text"
+            ? "Add a short answer to continue."
+            : "Pick an option to continue.",
+      );
       return;
     }
     if (screen.kind === "review") {
@@ -1536,7 +1565,16 @@ export function CoachingIntakeCard({
         .filter((photo) => photo.remote)
         .map((photo) => ({ angle: photo.angle, url: photo.uri }));
 
+      const preferredName = intakeText(form.preferredName);
+      if (!isUsableClientName(preferredName)) {
+        setError("Enter your real name so your coach knows who you are.");
+        const nameIdx = screens.findIndex((s) => s.field === "preferredName");
+        if (nameIdx >= 0) setIdx(nameIdx);
+        setIsSubmitting(false);
+        return;
+      }
       await onSubmit({
+        preferred_name: preferredName,
         primary_goal: form.primaryGoal,
         goal_detail: intakeText(form.goalDetail),
         goal_timeframe: form.goalTimeframe,
@@ -1553,6 +1591,7 @@ export function CoachingIntakeCard({
         retained_photos: retained_photos.length ? retained_photos : undefined,
         photos: retained_photos.length ? retained_photos : undefined,
         extra: {
+          preferred_name: preferredName,
           secondary_goal: form.secondaryGoal || undefined,
           program_commitment: timeframeToProgramCommitment(form.goalTimeframe) || undefined,
           recent_consistency: form.recentConsistency || undefined,
@@ -1847,6 +1886,24 @@ export function CoachingIntakeCard({
             setField(key, value.trim() ? `${value.trim().replace(/[.,]$/, "")}, ${t}` : t);
           }
         };
+        if (screen.singleLine) {
+          return (
+            <View>
+              <TextInput
+                autoCapitalize="words"
+                autoComplete="name"
+                autoCorrect={false}
+                onChangeText={(t) => setField(key, t)}
+                placeholder={screen.placeholder}
+                placeholderTextColor={theme.colors.textMuted}
+                returnKeyType="done"
+                style={styles.nameInput}
+                textContentType="name"
+                value={value}
+              />
+            </View>
+          );
+        }
         return (
           <View>
             <TextInput
@@ -3006,6 +3063,18 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.medium,
       fontSize: 16,
       lineHeight: 23,
+    },
+    nameInput: {
+      minHeight: 56,
+      borderRadius: 18,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      color: c.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 18,
     },
     textAreaShort: { minHeight: 84, marginTop: 14, fontSize: 15 },
     promptLabel: { fontFamily: F.bold, fontSize: 10.5, letterSpacing: 1.5, textTransform: "uppercase", color: c.textMuted, marginTop: 16, marginBottom: 10 },

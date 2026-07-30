@@ -10,7 +10,34 @@ export type RecentWorkingSetRow = {
   set2_reps: string;
 };
 
+const GENERIC_INTAKE_NAMES = new Set([
+  "fitfo user",
+  "fitfo client",
+  "fitfo member",
+  "apple user",
+  "icloud user",
+  "client",
+  "member",
+  "user",
+]);
+
+/** True when the string is a real person name coaches can use. */
+export function isUsableClientName(value: string | null | undefined): boolean {
+  const trimmed = (value ?? "").trim();
+  if (trimmed.length < 2) return false;
+  if (GENERIC_INTAKE_NAMES.has(trimmed.toLowerCase())) return false;
+  // Reject phone-like labels.
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length >= 7 && digits.length <= 15) {
+    const compact = trimmed.replace(/[\s().+\-]/g, "");
+    if (/^\d+$/.test(compact)) return false;
+  }
+  return true;
+}
+
 export type IntakeFormPrefill = {
+  /** Client's real name — shown to coaches in roster / notifications. */
+  preferredName: string;
   primaryGoal: string;
   secondaryGoal: string;
   goalDetail: string;
@@ -108,6 +135,7 @@ export function mapSplitChangeToKeepCurrent(preference: string): string {
 }
 
 export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
+  preferredName: "",
   primaryGoal: "",
   secondaryGoal: "",
   goalDetail: "",
@@ -347,8 +375,11 @@ export function mergeIntakeFormPrefill<T extends IntakeFormPrefill>(
 }
 
 export function getFirstIncompleteIntakeStep(form: IntakeFormPrefill): number {
-  if (!form.primaryGoal || !intakeText(form.goalDetail) || !form.goalTimeframe) {
+  if (!isUsableClientName(form.preferredName)) {
     return 0;
+  }
+  if (!form.primaryGoal || !intakeText(form.goalDetail) || !form.goalTimeframe) {
+    return 1;
   }
   if (!form.experienceLevel) {
     return 1;

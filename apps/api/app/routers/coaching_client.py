@@ -177,6 +177,7 @@ class CheckinRequest(BaseModel):
 
 
 class IntakeSubmissionRequest(BaseModel):
+    preferred_name: Optional[str] = Field(default=None, max_length=80)
     primary_goal: str = Field(..., min_length=1, max_length=120)
     goal_detail: str = Field(..., min_length=1, max_length=2000)
     goal_timeframe: str = Field(..., min_length=1, max_length=120)

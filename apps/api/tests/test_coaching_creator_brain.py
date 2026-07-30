@@ -92,21 +92,18 @@ class NormalizeSectionsTests(unittest.TestCase):
         self.assertEqual(never["confidence"], "low")
 
     def test_caps_and_invalid_confidence(self):
-        # Caps are configurable now that retrieval-backed generation sees far
-        # more of the creator's catalogue and can support more rules; assert
-        # against the configured limits rather than the retired constants.
-        point_limit = brain._distilled_point_limit()
+        # Points are uncapped by default; evidence still has a soft limit.
         evidence_limit = brain._distilled_evidence_limit()
         raw = {
             "exercise_preferences": {
                 "summary": "s",
-                "points": [f"p{i}" for i in range(point_limit + 10)],
+                "points": [f"p{i}" for i in range(45)],
                 "evidence": [f"q{i}" for i in range(evidence_limit + 5)],
                 "confidence": "certain",
             }
         }
         section = brain._normalize_sections(raw)["exercise_preferences"]
-        self.assertEqual(len(section["points"]), point_limit)
+        self.assertEqual(len(section["points"]), 45)
         self.assertEqual(len(section["evidence"]), evidence_limit)
         self.assertEqual(section["confidence"], "low")
 
@@ -123,9 +120,13 @@ class NormalizeSectionsTests(unittest.TestCase):
             section = brain._normalize_sections(raw)["exercise_preferences"]
         self.assertEqual(len(section["points"]), 3)
 
-    def test_bad_limit_env_falls_back_to_default(self):
+    def test_bad_limit_env_falls_back_to_unlimited(self):
         with mock.patch.dict("os.environ", {"CREATOR_BRAIN_POINT_LIMIT": "not-a-number"}):
-            self.assertEqual(brain._distilled_point_limit(), 20)
+            self.assertIsNone(brain._distilled_point_limit())
+
+    def test_default_point_limit_is_unlimited(self):
+        with mock.patch.dict("os.environ", {"CREATOR_BRAIN_POINT_LIMIT": ""}):
+            self.assertIsNone(brain._distilled_point_limit())
 
 
 class StartBuildTests(unittest.TestCase):
@@ -225,7 +226,7 @@ class StartBuildTests(unittest.TestCase):
         ) as upsert:
             result = brain.start_build({"id": "c1"}, "jacob")
         self.assertEqual(result["status"], "running")
-        self.assertFalse(result["sync_enabled"])
+        self.assertTrue(result["sync_enabled"])
         self.assertEqual(result["batch_size"], 10)
         self.assertEqual(upsert.call_args.args[1]["source_stats"]["sync_mode"], "incremental")
         self.assertEqual(upsert.call_args.args[1]["source_stats"]["batch_size"], 10)

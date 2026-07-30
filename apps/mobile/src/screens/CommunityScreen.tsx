@@ -777,7 +777,7 @@ export function CommunityScreen({
               <View style={styles.headerBtn} />
             )}
             <View style={styles.headerCenter}>
-              <Text style={styles.headerTitle}>Community</Text>
+              <Text style={styles.headerTitle}>FitFo Community</Text>
               {memberCount != null ? (
                 <Text style={styles.headerSub} translate={false}>
                   {compactCount(memberCount)} members

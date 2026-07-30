@@ -4,7 +4,8 @@ Coach-driven batches (default 10 videos per click):
 
   1. First Connect scrapes/transcribes up to 10 videos and distills eight sections.
   2. After each batch finishes, the coach can click "Learn 10 more" for the next
-     unread posts — no infinite background scrape unless CREATOR_BRAIN_AUTO_SYNC=1.
+     unread posts — and background sync keeps learning on a schedule
+     (disable with CREATOR_BRAIN_AUTO_SYNC=0).
 
 The result lives in ``coaching_creator_brain`` (one row per coach).
 """
@@ -56,10 +57,6 @@ SECTION_ORDER = [
 ]
 
 SECTION_TITLES = dict(SECTION_ORDER)
-
-# Coach-written points are allowed more room than distilled ones (8): the coach
-# is the source of truth for their own rules, so we don't force them to trim.
-_MANUAL_POINT_LIMIT = 12
 
 _SYSTEM_PROMPT = """You are building a fitness creator's "Creator Brain": the decision-making system behind their coaching, distilled from their own content (TikTok captions and video transcripts).
 
@@ -284,7 +281,7 @@ def _normalize_manual_section(value: Any) -> Dict[str, Any]:
         str(p).strip()[:300]
         for p in (value.get("points") if isinstance(value.get("points"), list) else [])
         if str(p).strip()
-    ][:_MANUAL_POINT_LIMIT]
+    ]
     return {
         "summary": str(value.get("summary") or "").strip()[:500],
         "points": points,
@@ -533,8 +530,8 @@ def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, An
     row = _upsert(
         coach_id,
         {
-            # Manual batches only — background auto-sync is opt-in via env.
-            "sync_enabled": False,
+            # Background sync stays on for every connected Creator Brain.
+            "sync_enabled": True,
             "status": "running",
             "source_handle": cleaned,
             "source_stats": {
@@ -907,17 +904,20 @@ async def _gather_new_material(
     return corpus
 
 
-def _distilled_point_limit() -> int:
-    """Rules kept per section.
+def _distilled_point_limit() -> Optional[int]:
+    """Optional cap on rules kept per section.
 
-    Retrieval-backed generation sees far more of the creator's material than the
-    old stuff-everything prompt did, so it can support many more specific rules
-    without inventing any. Override with CREATOR_BRAIN_POINT_LIMIT.
+    Default is unlimited (None). Set CREATOR_BRAIN_POINT_LIMIT to a positive
+    integer to re-enable a hard cap. Values 0 / none / unlimited leave it open.
     """
+    raw = (os.environ.get("CREATOR_BRAIN_POINT_LIMIT") or "").strip().lower()
+    if not raw or raw in ("0", "none", "unlimited", "inf", "infinite"):
+        return None
     try:
-        return max(1, int((os.environ.get("CREATOR_BRAIN_POINT_LIMIT") or "").strip() or 20))
+        value = int(raw)
     except (TypeError, ValueError):
-        return 20
+        return None
+    return max(1, value) if value > 0 else None
 
 
 def _distilled_evidence_limit() -> int:
@@ -927,13 +927,22 @@ def _distilled_evidence_limit() -> int:
         return 10
 
 
+def _point_limit_prompt_text(point_limit: Optional[int]) -> str:
+    if point_limit is None:
+        return "as many concrete rules as the evidence supports (no hard cap)"
+    return f"up to {point_limit}"
+
+
 def _normalize_one_section(key: str, title: str, value: Any) -> Dict[str, Any]:
     value = value if isinstance(value, Mapping) else {}
     points = [
         str(p).strip()[:300]
         for p in (value.get("points") if isinstance(value.get("points"), list) else [])
         if str(p).strip()
-    ][: _distilled_point_limit()]
+    ]
+    point_limit = _distilled_point_limit()
+    if point_limit is not None:
+        points = points[:point_limit]
     evidence = [
         str(q).strip()[:200]
         for q in (value.get("evidence") if isinstance(value.get("evidence"), list) else [])
@@ -1073,7 +1082,7 @@ Rules:
 Return JSON with exactly one top-level key "{section_key}" whose value is:
 {{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
 
-points: up to {point_limit}, ordered most-important first.
+points: {point_limit_text}, ordered most-important first.
 evidence: up to {evidence_limit} SHORT verbatim quotes lifted from the evidence.
 summary: 2-3 sentences in the creator's register.
 confidence: "high" only when many independent excerpts agree.
@@ -1102,7 +1111,7 @@ voice — "Opens with a blunt claim, then backs it with a number" is useful;
 Return JSON with exactly one top-level key "communication_tone" whose value is:
 {{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
 
-points: up to {point_limit} concrete voice instructions.
+points: {point_limit_text} — each one a concrete voice instruction.
 evidence: up to {evidence_limit} verbatim phrases that are unmistakably theirs —
 these are the highest-value part of this section, so favour the most
 characteristic lines over the most informative ones.
@@ -1145,7 +1154,7 @@ async def generate_from_corpus(
     if not resolved_coach_id:
         raise CreatorBrainError("no_coach_for_creator")
 
-    point_limit = _distilled_point_limit()
+    point_limit_text = _point_limit_prompt_text(_distilled_point_limit())
     evidence_limit = _distilled_evidence_limit()
 
     row = _row(resolved_coach_id) or {}
@@ -1186,13 +1195,13 @@ async def generate_from_corpus(
         is_tone = key == "communication_tone"
         prompt = (
             _TONE_SECTION_PROMPT.format(
-                point_limit=point_limit, evidence_limit=evidence_limit
+                point_limit_text=point_limit_text, evidence_limit=evidence_limit
             )
             if is_tone
             else _RETRIEVAL_SECTION_PROMPT.format(
                 section_key=key,
                 section_title=title,
-                point_limit=point_limit,
+                point_limit_text=point_limit_text,
                 evidence_limit=evidence_limit,
             )
         )
@@ -1447,12 +1456,12 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
 
 
 def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
-    """Scheduler entry — disabled by default (manual Learn 10 more batches).
+    """Scheduler entry — auto-sync every connected Creator Brain.
 
-    Set CREATOR_BRAIN_AUTO_SYNC=1 to re-enable periodic background scrapes.
+    Opt out with CREATOR_BRAIN_AUTO_SYNC=0 (or false/off/no).
     """
-    flag = (os.environ.get("CREATOR_BRAIN_AUTO_SYNC") or "").strip().lower()
-    if flag not in ("1", "true", "yes", "on"):
+    flag = (os.environ.get("CREATOR_BRAIN_AUTO_SYNC") or "1").strip().lower()
+    if flag in ("0", "false", "no", "off"):
         return 0
 
     try:
@@ -1460,8 +1469,8 @@ def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
             get_coaching_supabase()
             .table(_TABLE)
             .select("coach_id, source_handle, status, sync_enabled, last_synced_at, generated_at, started_at")
-            .eq("sync_enabled", True)
-            .limit(50)
+            .in_("status", ["active", "failed"])
+            .limit(80)
             .execute()
             .data
             or []
@@ -1470,7 +1479,27 @@ def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
         _LOG.warning("creator brain sync tick: could not list rows: %s", exc)
         return 0
 
-    due = [row for row in rows if _sync_due(row)]
+    # Heal brains that were left with sync_enabled=false (old default).
+    healed: List[Dict[str, Any]] = []
+    for row in rows:
+        if not str(row.get("source_handle") or "").strip():
+            continue
+        if not row.get("sync_enabled"):
+            coach_id = str(row.get("coach_id") or "")
+            if coach_id:
+                try:
+                    _upsert(coach_id, {"sync_enabled": True})
+                    row = {**row, "sync_enabled": True}
+                except Exception:  # noqa: BLE001
+                    _LOG.debug(
+                        "creator brain auto sync_enabled heal failed %s",
+                        coach_id,
+                        exc_info=True,
+                    )
+                    continue
+        healed.append(row)
+
+    due = [row for row in healed if _sync_due(row)]
     processed = 0
     for row in due[: max(1, min(limit, 10))]:
         coach_id = str(row.get("coach_id") or "")
@@ -1478,6 +1507,11 @@ def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
         if not coach_id or not handle:
             continue
         fresh = _row(coach_id)
+        if fresh and not fresh.get("sync_enabled"):
+            try:
+                fresh = _upsert(coach_id, {"sync_enabled": True})
+            except Exception:  # noqa: BLE001
+                continue
         if not fresh or not _sync_due(fresh):
             continue
         _upsert(
