@@ -844,7 +844,9 @@ export function HubNutritionScreen({
   };
   // FAB only when something is already logged; empty state has its own Add food CTA.
   const showFab = showNutritionTracking && logs.length > 0;
-  const scrollBottomPad = showFab ? fabBottom + FAB_SIZE + 24 : fabBottom + 24;
+  const emptyDay = showNutritionTracking && logs.length === 0;
+  // Don't reserve FAB clearance on empty days - that left a dead strip above the nav.
+  const scrollBottomPad = showFab ? fabBottom + FAB_SIZE + 24 : emptyDay ? 12 : fabBottom + 16;
 
   const recentFoods = Array.isArray(data?.recent_foods) ? data.recent_foods : [];
   const commonFoods = Array.isArray(data?.common_foods) ? data.common_foods : [];
@@ -965,6 +967,7 @@ export function HubNutritionScreen({
           s.content,
           embedded ? s.contentEmbedded : null,
           isStandalone ? s.contentStandalone : null,
+          emptyDay ? s.contentEmptyDay : null,
           { paddingBottom: scrollBottomPad },
         ]}
         refreshControl={
@@ -1073,6 +1076,7 @@ export function HubNutritionScreen({
             caloriesTarget={num(displayTargets.calories)}
             carbsLogged={num(totals.carbs_g)}
             carbsTarget={num(displayTargets.carbs_g)}
+            compact={logs.length === 0}
             fatLogged={num(totals.fat_g)}
             fatTarget={num(displayTargets.fat_g)}
             proteinLogged={num(totals.protein_g)}
@@ -1103,7 +1107,10 @@ export function HubNutritionScreen({
         {showNutritionTracking && isViewingToday && logs.length === 0 ? (
           <View style={s.todayLogCard}>
             <View style={s.emptyHeader}>
-              <Text style={s.emptyTitle}>Today&apos;s log</Text>
+              <View style={s.emptyHeaderText}>
+                <Text style={s.emptyTitle}>Today&apos;s log</Text>
+                <Text style={s.emptyHint}>Nothing logged yet</Text>
+              </View>
               <Pressable
                 accessibilityLabel="Copy yesterday meals"
                 accessibilityRole="button"
@@ -1115,16 +1122,11 @@ export function HubNutritionScreen({
                   copyBusy ? s.btnDisabled : null,
                 ]}
               >
-                <Ionicons color={c.primary} name="copy-outline" size={15} />
+                <Ionicons color={c.primary} name="copy-outline" size={16} />
                 <Text style={s.copyBtnText}>{copyBusy ? "Copying…" : "Copy yesterday"}</Text>
               </Pressable>
             </View>
             <View style={s.emptyBody}>
-              <View style={s.emptyIcon}>
-                <Ionicons color={c.primary} name="restaurant-outline" size={18} />
-              </View>
-              <Text style={s.emptyText}>Nothing logged yet</Text>
-              <Text style={s.emptyHint}>Log your first meal for today</Text>
               <Pressable
                 accessibilityLabel="Add food"
                 accessibilityRole="button"
@@ -1134,7 +1136,7 @@ export function HubNutritionScreen({
                   pressed ? s.addFoodBtnPressed : null,
                 ]}
               >
-                <Ionicons color="#FFFFFF" name="add" size={18} />
+                <Ionicons color="#FFFFFF" name="add" size={22} />
                 <Text style={s.addFoodBtnText}>Add food</Text>
               </Pressable>
             </View>
@@ -1142,52 +1144,54 @@ export function HubNutritionScreen({
         ) : null}
 
         {showNutritionTracking ? (
-          <Pressable
-            accessibilityLabel="Open saved meals"
-            accessibilityRole="button"
-            onPress={() => {
-              lightTap();
-              void refreshSavedMeals();
-              setSavedMealsScreenOpen(true);
-            }}
-            style={({ pressed }) => [s.card, s.folderCard, pressed ? { opacity: 0.82 } : null]}
-          >
-            <View style={s.folderIcon}>
-              <Ionicons color={c.primary} name="folder-outline" size={18} />
-            </View>
-            <View style={s.suggestedHeaderText}>
-              <Text style={s.sectionTitle}>Saved meals</Text>
-              <Text style={s.suggestedCollapsedMeta}>
-                {savedMeals.length
-                  ? `${savedMeals.length} meal${savedMeals.length === 1 ? "" : "s"}`
-                  : "Save meals for one-tap logging"}
-              </Text>
-            </View>
-            <Ionicons color={c.textMuted} name="chevron-forward" size={20} />
-          </Pressable>
-        ) : null}
+          <View style={emptyDay ? s.folderStack : null}>
+            <Pressable
+              accessibilityLabel="Open saved meals"
+              accessibilityRole="button"
+              onPress={() => {
+                lightTap();
+                void refreshSavedMeals();
+                setSavedMealsScreenOpen(true);
+              }}
+              style={({ pressed }) => [s.card, s.folderCard, pressed ? { opacity: 0.82 } : null]}
+            >
+              <View style={s.folderIcon}>
+                <Ionicons color={c.primary} name="folder-outline" size={18} />
+              </View>
+              <View style={s.suggestedHeaderText}>
+                <Text style={s.sectionTitle}>Saved meals</Text>
+                <Text style={s.suggestedCollapsedMeta}>
+                  {savedMeals.length
+                    ? `${savedMeals.length} meal${savedMeals.length === 1 ? "" : "s"}`
+                    : "Save meals for one-tap logging"}
+                </Text>
+              </View>
+              <Ionicons color={c.textMuted} name="chevron-forward" size={20} />
+            </Pressable>
 
-        {showNutritionTracking && todayPlanMeals.length > 0 ? (
-          <Pressable
-            accessibilityLabel="Open Meals by FitFo"
-            accessibilityRole="button"
-            onPress={() => {
-              lightTap();
-              setSuggestedMealsScreenOpen(true);
-            }}
-            style={({ pressed }) => [s.card, s.folderCard, pressed ? { opacity: 0.82 } : null]}
-          >
-            <View style={s.folderIcon}>
-              <Ionicons color={c.primary} name="restaurant-outline" size={18} />
-            </View>
-            <View style={s.suggestedHeaderText}>
-              <Text style={s.sectionTitle}>Meals by FitFo</Text>
-              <Text style={s.suggestedCollapsedMeta}>
-                {todayPlanMeals.length} meal{todayPlanMeals.length === 1 ? "" : "s"}
-              </Text>
-            </View>
-            <Ionicons color={c.textMuted} name="chevron-forward" size={20} />
-          </Pressable>
+            {todayPlanMeals.length > 0 ? (
+              <Pressable
+                accessibilityLabel="Open Meals by FitFo"
+                accessibilityRole="button"
+                onPress={() => {
+                  lightTap();
+                  setSuggestedMealsScreenOpen(true);
+                }}
+                style={({ pressed }) => [s.card, s.folderCard, pressed ? { opacity: 0.82 } : null]}
+              >
+                <View style={s.folderIcon}>
+                  <Ionicons color={c.primary} name="restaurant-outline" size={18} />
+                </View>
+                <View style={s.suggestedHeaderText}>
+                  <Text style={s.sectionTitle}>Meals by FitFo</Text>
+                  <Text style={s.suggestedCollapsedMeta}>
+                    {todayPlanMeals.length} meal{todayPlanMeals.length === 1 ? "" : "s"}
+                  </Text>
+                </View>
+                <Ionicons color={c.textMuted} name="chevron-forward" size={20} />
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
       </ScrollView>
       )}
@@ -1497,19 +1501,21 @@ function MacroChip({
   logged,
   target,
   color,
+  compact = false,
   styles,
 }: {
   label: string;
   logged: number;
   target: number;
   color: string;
+  compact?: boolean;
   styles: ReturnType<typeof createStyles>;
 }) {
   const progress = macroProgressRatio(logged, target);
   return (
     <View
       accessibilityLabel={`${label} ${Math.round(logged)} of ${Math.round(target)} grams`}
-      style={styles.macroChip}
+      style={[styles.macroChip, compact ? styles.macroChipCompact : null]}
     >
       <Text style={styles.macroChipLabel}>{label}</Text>
       <View style={styles.macroChipTrack}>
@@ -1537,6 +1543,7 @@ function NutritionSummaryCard({
   carbsTarget,
   fatLogged,
   fatTarget,
+  compact = false,
   styles,
   themeMode,
 }: {
@@ -1548,26 +1555,27 @@ function NutritionSummaryCard({
   carbsTarget: number;
   fatLogged: number;
   fatTarget: number;
+  compact?: boolean;
   styles: ReturnType<typeof createStyles>;
   themeMode: ThemeMode;
 }) {
   const theme = getTheme(themeMode);
   const progress = macroProgressRatio(caloriesLogged, caloriesTarget);
   const remaining = Math.max(0, caloriesTarget - caloriesLogged);
-  const size = 96;
-  const stroke = 10;
+  const size = compact ? 72 : 96;
+  const stroke = compact ? 8 : 10;
   const track =
     theme.mode === "dark" ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.08)";
 
   return (
-    <View style={styles.summaryStack}>
+    <View style={[styles.summaryStack, compact ? styles.summaryStackCompact : null]}>
       <View
         accessibilityLabel={`${Math.round(caloriesLogged)} of ${Math.round(caloriesTarget)} calories. ${remaining} left.`}
-        style={styles.summaryHero}
+        style={[styles.summaryHero, compact ? styles.summaryHeroCompact : null]}
       >
         <View style={styles.summaryHeroCopy}>
           <Text style={styles.summaryHeroEyebrow}>Total calories</Text>
-          <Text style={styles.summaryHeroValue}>
+          <Text style={[styles.summaryHeroValue, compact ? styles.summaryHeroValueCompact : null]}>
             {Math.round(caloriesLogged).toLocaleString()}
             <Text style={styles.summaryHeroUnit}> kcal</Text>
           </Text>
@@ -1575,7 +1583,7 @@ function NutritionSummaryCard({
             {remaining.toLocaleString()} left · {Math.round(caloriesTarget).toLocaleString()} goal
           </Text>
         </View>
-        <View style={styles.summaryHeroRing}>
+        <View style={[styles.summaryHeroRing, compact ? styles.summaryHeroRingCompact : null]}>
           <ProgressRing
             fillColor={theme.colors.primary}
             progress={progress}
@@ -1584,7 +1592,7 @@ function NutritionSummaryCard({
             trackColor={track}
           />
           <View style={styles.summaryHeroFlame}>
-            <Ionicons color={theme.colors.primary} name="flame" size={22} />
+            <Ionicons color={theme.colors.primary} name="flame" size={compact ? 18 : 22} />
           </View>
         </View>
       </View>
@@ -1592,6 +1600,7 @@ function NutritionSummaryCard({
       <View style={styles.macroChipRow}>
         <MacroChip
           color={MACRO_RING_COLORS.protein}
+          compact={compact}
           label="Protein"
           logged={proteinLogged}
           styles={styles}
@@ -1599,6 +1608,7 @@ function NutritionSummaryCard({
         />
         <MacroChip
           color={MACRO_RING_COLORS.carbs}
+          compact={compact}
           label="Carbs"
           logged={carbsLogged}
           styles={styles}
@@ -1606,6 +1616,7 @@ function NutritionSummaryCard({
         />
         <MacroChip
           color={MACRO_RING_COLORS.fat}
+          compact={compact}
           label="Fat"
           logged={fatLogged}
           styles={styles}
@@ -1760,6 +1771,11 @@ const createStyles = (mode: ThemeMode) => {
     },
     contentEmbedded: { paddingTop: 4 },
     contentWaiting: { flexGrow: 1 },
+    contentEmptyDay: {
+      flexGrow: 1,
+      gap: 12,
+    },
+    folderStack: { gap: 10, marginTop: "auto" as const },
     contentStandalone: {
       paddingHorizontal: 12,
       paddingTop: 14,
@@ -1850,6 +1866,7 @@ const createStyles = (mode: ThemeMode) => {
       ...theme.shadows.card,
     },
     summaryStack: { gap: 14 },
+    summaryStackCompact: { gap: 10 },
     summaryHero: {
       flexDirection: "row",
       alignItems: "center",
@@ -1860,6 +1877,12 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: isDark ? "rgba(255,111,34,0.28)" : "rgba(71,88,240,0.18)",
+    },
+    summaryHeroCompact: {
+      borderRadius: 22,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      gap: 12,
     },
     summaryHeroCopy: { flex: 1, minWidth: 0, gap: 4 },
     summaryHeroEyebrow: {
@@ -1873,6 +1896,10 @@ const createStyles = (mode: ThemeMode) => {
       lineHeight: 38,
       letterSpacing: -1,
       color: c.textPrimary,
+    },
+    summaryHeroValueCompact: {
+      fontSize: 28,
+      lineHeight: 32,
     },
     summaryHeroUnit: {
       fontFamily: F.semiBold,
@@ -1891,6 +1918,10 @@ const createStyles = (mode: ThemeMode) => {
       alignItems: "center",
       justifyContent: "center",
     },
+    summaryHeroRingCompact: {
+      width: 72,
+      height: 72,
+    },
     summaryHeroFlame: {
       ...StyleSheet.absoluteFillObject,
       alignItems: "center",
@@ -1906,6 +1937,12 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: c.surface,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
+    },
+    macroChipCompact: {
+      borderRadius: 14,
+      paddingHorizontal: 10,
+      paddingVertical: 9,
+      gap: 6,
     },
     macroChipLabel: {
       fontFamily: F.semiBold,
@@ -1930,12 +1967,13 @@ const createStyles = (mode: ThemeMode) => {
       color: c.textMuted,
     },
     todayLogCard: {
-      borderRadius: 22,
-      paddingHorizontal: 22,
-      paddingTop: 20,
-      paddingBottom: 26,
-      minHeight: 200,
-      gap: 16,
+      flexGrow: 1,
+      minHeight: 168,
+      borderRadius: 20,
+      paddingHorizontal: 16,
+      paddingTop: 14,
+      paddingBottom: 16,
+      gap: 12,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
@@ -1946,56 +1984,40 @@ const createStyles = (mode: ThemeMode) => {
       justifyContent: "space-between",
       gap: 12,
     },
+    emptyHeaderText: { flex: 1, minWidth: 0, gap: 3 },
     emptyTitle: {
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 17,
       color: c.textPrimary,
-    },
-    emptyBody: {
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 4,
-      paddingVertical: 6,
-      paddingHorizontal: 8,
-    },
-    emptyIcon: {
-      width: 34,
-      height: 34,
-      borderRadius: 17,
-      alignItems: "center",
-      justifyContent: "center",
-      marginBottom: 2,
-      backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
-    },
-    emptyText: {
-      fontFamily: F.semiBold,
-      fontSize: 13,
-      color: c.textPrimary,
-      textAlign: "center",
     },
     emptyHint: {
       fontFamily: F.medium,
-      fontSize: 11,
-      lineHeight: 15,
+      fontSize: 13,
+      lineHeight: 18,
       color: c.textMuted,
-      textAlign: "center",
+    },
+    emptyBody: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 8,
     },
     addFoodBtn: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 6,
-      marginTop: 12,
-      paddingHorizontal: 18,
-      paddingVertical: 12,
+      gap: 8,
+      minHeight: 52,
+      paddingHorizontal: 22,
+      paddingVertical: 14,
       borderRadius: 999,
       backgroundColor: c.primary,
-      minWidth: 148,
+      alignSelf: "stretch",
     },
     addFoodBtnPressed: { opacity: 0.85 },
     addFoodBtnText: {
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 16,
       color: "#FFFFFF",
     },
     copyBtn: {
@@ -2100,11 +2122,12 @@ const createStyles = (mode: ThemeMode) => {
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
-      paddingVertical: 14,
+      paddingVertical: 12,
+      paddingHorizontal: 14,
     },
     folderIcon: {
-      width: 34,
-      height: 34,
+      width: 32,
+      height: 32,
       borderRadius: 10,
       alignItems: "center",
       justifyContent: "center",
