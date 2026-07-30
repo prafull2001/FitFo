@@ -693,11 +693,49 @@ function DebugProcessPanel({ brain }: { brain: CreatorBrain | null }) {
         </div>
       ) : null}
 
+      {/* What THIS video contributed. Kept above the cumulative section because
+          it's the only part the video under test is responsible for. */}
+      {preview && preview.cumulative ? (
+        <div className="space-y-2 border-t border-border-soft/70 pt-3">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
+            What this video added
+            {stats.last_section_key ? ` to ${stats.last_section_key}` : ""}
+          </p>
+          {preview.added_points?.length ? (
+            <ul className="space-y-1.5">
+              {preview.added_points.map((point) => (
+                <li key={point} className="text-[13px] text-text-primary">
+                  + {point}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[13px] leading-relaxed text-text-muted">
+              Nothing — this video didn&apos;t add any new rules to this section.
+              That&apos;s normal when the clip has no training content for it.
+            </p>
+          )}
+          {typeof preview.carried_over_count === "number" && preview.carried_over_count > 0 ? (
+            <p className="text-[11px] text-text-muted">
+              {preview.carried_over_count} existing rule
+              {preview.carried_over_count === 1 ? "" : "s"} carried over from earlier
+              videos
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       {preview && (preview.summary || (preview.points && preview.points.length)) ? (
         <div className="space-y-2 border-t border-border-soft/70 pt-3">
           <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
-            Latest section{stats.last_section_key ? `: ${stats.last_section_key}` : ""}
+            {preview.cumulative ? "Whole brain section" : "Latest section"}
+            {stats.last_section_key ? `: ${stats.last_section_key}` : ""}
           </p>
+          {preview.cumulative ? (
+            <p className="text-[12px] leading-relaxed text-amber-300/80">
+              Built from every video ingested so far — not just the one above.
+            </p>
+          ) : null}
           {preview.summary ? (
             <p className="text-[13px] leading-relaxed text-text-secondary">{preview.summary}</p>
           ) : null}
@@ -716,6 +754,17 @@ function DebugProcessPanel({ brain }: { brain: CreatorBrain | null }) {
               ? ` · ${preview.evidence_count} evidence quotes`
               : ""}
           </p>
+          {/* A handful of absolute rules resting on one quote is a quality
+              signal worth surfacing, not hiding. */}
+          {typeof preview.evidence_count === "number" &&
+          preview.evidence_count <= 1 &&
+          (preview.points?.length ?? 0) >= 3 ? (
+            <p className="text-[11px] leading-relaxed text-amber-300/80">
+              {preview.points?.length} rules resting on {preview.evidence_count} quote
+              {preview.evidence_count === 1 ? "" : "s"} — thin evidence. Ingest more
+              videos before trusting this section.
+            </p>
+          ) : null}
         </div>
       ) : null}
 

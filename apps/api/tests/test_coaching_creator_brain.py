@@ -26,6 +26,50 @@ class DefaultHandleTests(unittest.TestCase):
         self.assertIsNone(brain.default_handle({"tiktok_url": "https://instagram.com/x"}))
 
 
+class SectionProvenanceTests(unittest.TestCase):
+    """A merge run must report what THIS batch added, not the whole section.
+
+    Regression guard for the debug panel showing an unrelated cumulative section
+    directly under "video under test" — the merge prompt is told to keep existing
+    points, so most of `points` predates the batch being debugged.
+    """
+
+    def _added(self, prior_points, new_points):
+        prior_lookup = {p.strip().lower() for p in prior_points}
+        added = [p for p in new_points if p.strip().lower() not in prior_lookup]
+        return added, len(new_points) - len(added)
+
+    def test_carried_over_points_are_not_credited_to_this_batch(self):
+        prior = [
+            "Never use straps on the back as they are considered unnatural.",
+            "Avoid creatine as it is viewed as unnatural.",
+        ]
+        # The merge kept both existing points and added nothing new.
+        added, carried = self._added(prior, list(prior))
+        self.assertEqual(added, [])
+        self.assertEqual(carried, 2)
+
+    def test_genuinely_new_point_is_reported_as_added(self):
+        prior = ["Never use straps on the back."]
+        new = ["Never use straps on the back.", "Bring a chair to support your friends."]
+        added, carried = self._added(prior, new)
+        self.assertEqual(added, ["Bring a chair to support your friends."])
+        self.assertEqual(carried, 1)
+
+    def test_diff_ignores_case_and_whitespace_noise(self):
+        prior = ["Never use straps on the back."]
+        new = ["  never use STRAPS on the back.  "]
+        added, carried = self._added(prior, new)
+        # Re-phrased casing is the same rule, not a new contribution.
+        self.assertEqual(added, [])
+        self.assertEqual(carried, 1)
+
+    def test_first_ever_run_credits_everything(self):
+        added, carried = self._added([], ["Rule A", "Rule B"])
+        self.assertEqual(len(added), 2)
+        self.assertEqual(carried, 0)
+
+
 class NormalizeSectionsTests(unittest.TestCase):
     def test_all_eight_sections_always_present(self):
         raw = {

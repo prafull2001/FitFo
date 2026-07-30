@@ -1403,6 +1403,13 @@ export interface CreatorBrain {
       points?: string[];
       confidence?: string;
       evidence_count?: number;
+      /** True when the section carries points from earlier batches, not just this run. */
+      cumulative?: boolean;
+      /** Points this run actually added — the only part attributable to this video. */
+      added_points?: string[];
+      added_count?: number;
+      carried_over_count?: number;
+      batch_video_ids?: string[];
     } | null;
     corpus_captions?: string[];
     corpus_transcripts?: string[];

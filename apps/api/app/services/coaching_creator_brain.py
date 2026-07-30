@@ -941,7 +941,15 @@ async def _gather_new_material(
         if vid and vid not in new_video_ids:
             new_video_ids.append(vid)
 
-    debug_video = _debug_video_from_item(pool[0]) if debug_mode and pool else None
+    # Only claim a "video under test" when the batch really is one video.
+    # Transcripts come back from `_transcribe_urls` in completion order over a
+    # play-count-ranked queue, so with a multi-video pool `transcripts[0]` is not
+    # `pool[0]`'s transcript — pairing them positionally would show one video's
+    # caption above another video's words. `debug_mode` can be stale-true from an
+    # earlier 1-video run, so batch size is what decides this, not the flag.
+    debug_video = (
+        _debug_video_from_item(pool[0]) if debug_mode and len(pool) == 1 else None
+    )
     snippets: List[str] = []
     scrape_patch: Dict[str, Any] = {
         "stage": "transcribing",
@@ -1015,7 +1023,10 @@ async def _gather_new_material(
         existing_snippets=snippets,
     )
 
-    if debug_mode and transcripts:
+    # Same reasoning as above: attach the transcript only when there is exactly
+    # one video, so the caption and the transcript are guaranteed to be the same
+    # video's.
+    if debug_video and len(pool) == 1 and transcripts:
         existing_debug = ((_row(coach_id) or {}).get("source_stats") or {}).get("debug_video")
         debug_video_update = dict(existing_debug) if isinstance(existing_debug, Mapping) else {}
         debug_video_update["transcript"] = transcripts[0]
@@ -1208,6 +1219,18 @@ async def _distill_sections_incremental(
         )
         section_raw = raw.get(key) if isinstance(raw, Mapping) else {}
         new_section = _normalize_one_section(key, title, section_raw)
+
+        # What THIS batch actually contributed. On a merge run the prompt is told
+        # to keep existing points, so most of `points` predates this batch —
+        # reporting the whole section as the batch's output is what made the
+        # debug panel look like an unrelated video produced these rules.
+        prior_points = list((sections.get(key) or {}).get("points") or [])
+        prior_lookup = {p.strip().lower() for p in prior_points}
+        added_points = [
+            p for p in (new_section.get("points") or []) if p.strip().lower() not in prior_lookup
+        ]
+        carried_over = len(new_section.get("points") or []) - len(added_points)
+
         if initial or new_section["points"] or new_section["summary"]:
             sections[key] = new_section
         section_patch = {
@@ -1219,6 +1242,13 @@ async def _distill_sections_incremental(
                 "points": list(new_section.get("points") or [])[:4],
                 "confidence": new_section.get("confidence") or "low",
                 "evidence_count": len(new_section.get("evidence") or []),
+                # Provenance so the UI can separate "the brain so far" from
+                # "what this run added".
+                "cumulative": not initial,
+                "added_points": added_points[:6],
+                "added_count": len(added_points),
+                "carried_over_count": max(0, carried_over),
+                "batch_video_ids": list(corpus.get("new_video_ids") or [])[:5],
             },
         }
         _upsert(
@@ -1235,6 +1265,8 @@ async def _distill_sections_incremental(
             detail={
                 "section_key": key,
                 "points": len(new_section.get("points") or []),
+                "added": len(added_points),
+                "carried_over": max(0, carried_over),
                 "confidence": new_section.get("confidence"),
                 "summary_chars": len(new_section.get("summary") or ""),
             },
