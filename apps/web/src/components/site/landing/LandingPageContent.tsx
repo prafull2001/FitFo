@@ -285,6 +285,7 @@ function LandingFooter() {
             { label: "Help center", href: "/support" },
             { label: "System status", href: "/status" },
             { label: "FAQ", href: "/support#faq" },
+            { label: "Team", href: "/fitfoteam" },
             { label: "Contact", href: "mailto:support@fitfo.app" },
           ]}
         />
