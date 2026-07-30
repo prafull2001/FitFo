@@ -15,6 +15,7 @@ import {
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
+import { BarbellPlatesIcon } from "./BarbellPlatesIcon";
 
 const C = darkColors;
 const COACH_LOGO = require("../../../assets/coach.png");
@@ -37,6 +38,8 @@ interface WorkoutTopBarProps {
   onFinish?: () => void;
   /** Opens the in-workout coach chat. */
   onOpenCoach?: () => void;
+  /** Opens the plate-loading guide. */
+  onOpenPlateCalculator?: () => void;
 }
 
 export default function WorkoutTopBar({
@@ -52,6 +55,7 @@ export default function WorkoutTopBar({
   onOpenSource,
   onFinish,
   onOpenCoach,
+  onOpenPlateCalculator,
 }: WorkoutTopBarProps) {
   const progress = total > 0 ? done / total : 0;
   const showSourceButton = Boolean(sourceUrl) && Boolean(onOpenSource);
@@ -99,6 +103,22 @@ export default function WorkoutTopBar({
         </View>
 
         <View style={styles.toolbarRightGroup}>
+          {onOpenPlateCalculator ? (
+            <Pressable
+              accessibilityHint="Shows how many plates to load on each side of the bar"
+              accessibilityLabel="Open plate calculator"
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={onOpenPlateCalculator}
+              style={({ pressed }) => [
+                styles.iconBtn,
+                pressed ? styles.btnPressed : null,
+              ]}
+            >
+              <BarbellPlatesIcon color={C.primary} size={18} />
+            </Pressable>
+          ) : null}
+
           {onOpenCoach ? (
             <Pressable
               onPress={onOpenCoach}

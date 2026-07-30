@@ -45,6 +45,20 @@ export function isCardioSessionLogged(
   );
 }
 
+export function isCardioSessionLoggedOnDate(
+  sessionId: string,
+  logs: CoachingCardioLog[] | null | undefined,
+  weekNumber: number,
+  date: string,
+): boolean {
+  return (logs ?? []).some(
+    (log) =>
+      log.source_cardio_id === sessionId &&
+      (log.program_week == null || log.program_week === weekNumber) &&
+      String(log.date).slice(0, 10) === date,
+  );
+}
+
 /** Sum every cardio log in a program week for flexible weekly targets. */
 export function completedCardioMinutesForWeek(
   logs: CoachingCardioLog[] | null | undefined,

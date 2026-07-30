@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
   Pressable,
   Share,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -16,15 +15,17 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
+  ApiError,
   acceptCoachingRetentionOffer,
   cancelCoachingSubscription,
   fetchCommunityInvite,
   reactivateCoachingSubscription,
   type CoachingHubEntitlement,
+  type CoachingSubscriptionState,
   type CommunityInviteSummary,
 } from "../../lib/api";
 import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
-import { CANCEL_REASONS, type CancelReasonId } from "../../lib/cancelFeedback";
+import { CancelCoachingSubscriptionModal } from "../CancelCoachingSubscriptionModal";
 import { HubScreenHeader } from "./HubScreenHeader";
 import { openCoachingCancelEmail } from "../../lib/helpEmail";
 
@@ -93,11 +94,14 @@ export function ManageSubscriptionScreen({
     }
   };
 
-  const [step, setStep] = useState<"idle" | "retention" | "confirm">("idle");
-  const [reasonId, setReasonId] = useState<CancelReasonId | null>(null);
-  const [reason, setReason] = useState("");
+  const [step, setStep] = useState<"idle" | "retention">("idle");
+  const [surveyOpen, setSurveyOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [surveyError, setSurveyError] = useState<string | null>(null);
+  const [surveyFieldErrors, setSurveyFieldErrors] = useState<
+    Record<string, string> | null
+  >(null);
   const [done, setDone] = useState<"cancelled" | "resumed" | "retained" | null>(null);
   const [invite, setInvite] = useState<CommunityInviteSummary | null>(null);
   const [inviteLoading, setInviteLoading] = useState(false);
@@ -147,30 +151,35 @@ export function ManageSubscriptionScreen({
     inviteCopiedTimeout.current = setTimeout(() => setInviteCopied(false), 1600);
   }, [invite]);
 
-  const MIN_REASON_TEXT = 8;
-  const trimmedReason = reason.trim();
-  const canConfirmCancel =
-    Boolean(reasonId) && trimmedReason.length >= MIN_REASON_TEXT && !busy;
-
-  const doCancel = async () => {
-    if (busy || !reasonId || trimmedReason.length < MIN_REASON_TEXT) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const reasonLabel =
-        CANCEL_REASONS.find((entry) => entry.id === reasonId)?.label ?? reasonId;
-      await cancelCoachingSubscription(accessToken, {
+  const surveySubscriptions = useMemo<CoachingSubscriptionState[]>(
+    () => [
+      {
         entitlementId: entitlement.id,
-        reason: `${reasonLabel}: ${trimmedReason}`.slice(0, 1000),
-      });
-      setDone("cancelled");
-      setStep("idle");
-      onChanged();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Couldn't cancel right now. Please try again.");
-    } finally {
-      setBusy(false);
-    }
+        coachId: entitlement.coach?.id ?? null,
+        status: sub?.status ?? null,
+        accessActive: true,
+        cancelAtPeriodEnd: !!sub?.cancelAtPeriodEnd,
+        currentPeriodEnd: sub?.currentPeriodEnd ?? null,
+        cancelRequestedAt: null,
+        coachName,
+        offerName: entitlement.offer?.title ?? null,
+      },
+    ],
+    [
+      coachName,
+      entitlement.coach?.id,
+      entitlement.id,
+      entitlement.offer?.title,
+      sub?.cancelAtPeriodEnd,
+      sub?.currentPeriodEnd,
+      sub?.status,
+    ],
+  );
+
+  const openCancelSurvey = () => {
+    setSurveyError(null);
+    setSurveyFieldErrors(null);
+    setSurveyOpen(true);
   };
 
   const doAcceptRetention = async () => {
@@ -396,70 +405,14 @@ export function ManageSubscriptionScreen({
             </Pressable>
             <Pressable
               style={s.ghostBtn}
-              onPress={() => setStep("confirm")}
+              onPress={openCancelSurvey}
               disabled={busy}
               accessibilityRole="button"
             >
-              <Text style={s.ghostText}>Continue canceling</Text>
+              <Text style={s.ghostText}>Continue to exit interview</Text>
             </Pressable>
             <Pressable style={s.ghostBtn} onPress={() => setStep("idle")} disabled={busy}>
               <Text style={s.ghostText}>Never mind</Text>
-            </Pressable>
-          </View>
-        ) : step === "confirm" ? (
-          <View style={[shared.card, shared.cardMuted, s.confirmCard]}>
-            <Text style={s.confirmTitle}>Cancel your membership?</Text>
-            <Text style={shared.cardBody}>
-              You&apos;ll keep access{periodEnd ? ` until ${periodEnd}` : " until your period ends"},
-              then it won&apos;t renew. You can resume anytime before then.
-            </Text>
-            <Text style={s.reasonLabel}>Why are you cancelling?</Text>
-            <View style={s.reasonChips}>
-              {CANCEL_REASONS.map((entry) => {
-                const selected = entry.id === reasonId;
-                return (
-                  <Pressable
-                    key={entry.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={() => setReasonId(entry.id)}
-                    style={[s.chip, selected ? s.chipSelected : null]}
-                  >
-                    <Text style={[s.chipText, selected ? s.chipTextSelected : null]}>
-                      {entry.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Text style={s.reasonLabel}>Tell us more (required)</Text>
-            <TextInput
-              value={reason}
-              onChangeText={setReason}
-              placeholder="Help your coach improve — tell them why"
-              placeholderTextColor={c.textMuted}
-              multiline
-              style={s.reasonInput}
-              maxLength={1000}
-            />
-            <Pressable
-              style={[s.dangerBtn, !canConfirmCancel ? s.btnDisabled : null]}
-              onPress={() => void doCancel()}
-              disabled={!canConfirmCancel}
-              accessibilityRole="button"
-            >
-              {busy ? (
-                <ActivityIndicator color={c.error} />
-              ) : (
-                <Text style={s.dangerBtnText}>Confirm cancellation</Text>
-              )}
-            </Pressable>
-            <Pressable
-              style={s.ghostBtn}
-              onPress={() => setStep("retention")}
-              disabled={busy}
-            >
-              <Text style={s.ghostText}>Back to offer</Text>
             </Pressable>
           </View>
         ) : (
@@ -475,6 +428,53 @@ export function ManageSubscriptionScreen({
 
         {error ? <Text style={s.error}>{error}</Text> : null}
       </View>
+
+      <CancelCoachingSubscriptionModal
+        fieldErrors={surveyFieldErrors}
+        isSubmitting={busy}
+        onClose={() => {
+          if (!busy) {
+            setSurveyOpen(false);
+            setSurveyError(null);
+            setSurveyFieldErrors(null);
+          }
+        }}
+        onSubmit={({ entitlementId, survey }) => {
+          setBusy(true);
+          setError(null);
+          setSurveyError(null);
+          setSurveyFieldErrors(null);
+          void cancelCoachingSubscription(accessToken, {
+            entitlementId,
+            survey,
+          })
+            .then(() => {
+              setSurveyOpen(false);
+              setDone("cancelled");
+              setStep("idle");
+              onChanged();
+            })
+            .catch((e: unknown) => {
+              if (e instanceof ApiError) {
+                setSurveyError(e.message);
+                setSurveyFieldErrors(e.fieldErrors ?? null);
+              } else {
+                setSurveyError(
+                  e instanceof Error
+                    ? e.message
+                    : "Couldn't cancel right now. Please try again.",
+                );
+              }
+            })
+            .finally(() => {
+              setBusy(false);
+            });
+        }}
+        submitError={surveyError}
+        subscriptions={surveySubscriptions}
+        themeMode={themeMode}
+        visible={surveyOpen}
+      />
     </View>
   );
 }
@@ -567,53 +567,6 @@ function createStyles(mode: ThemeMode) {
       color: c.textSecondary,
       marginTop: 4,
     },
-    reasonInput: {
-      minHeight: 88,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      backgroundColor: c.surfaceMuted,
-      padding: 12,
-      fontFamily: F.medium,
-      fontSize: 14,
-      color: c.textPrimary,
-      textAlignVertical: "top",
-    },
-    reasonChips: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: 8,
-    },
-    chip: {
-      backgroundColor: c.surfaceMuted,
-      borderColor: c.borderSoft,
-      borderRadius: 999,
-      borderWidth: 1,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-    },
-    chipSelected: {
-      backgroundColor: c.primary,
-      borderColor: c.primary,
-    },
-    chipText: {
-      color: c.textPrimary,
-      fontFamily: F.semiBold,
-      fontSize: 13,
-    },
-    chipTextSelected: {
-      color: "#151515",
-    },
-    dangerBtn: {
-      borderRadius: 14,
-      paddingVertical: 14,
-      alignItems: "center",
-      backgroundColor: c.errorSoft,
-      borderWidth: 1,
-      borderColor: c.error,
-      marginTop: 4,
-    },
-    dangerBtnText: { fontFamily: F.bold, fontSize: 14, color: c.error },
     ghostBtn: { paddingVertical: 12, alignItems: "center" },
     ghostText: { fontFamily: F.medium, fontSize: 14, color: c.textSecondary },
     btnDisabled: { opacity: 0.6 },

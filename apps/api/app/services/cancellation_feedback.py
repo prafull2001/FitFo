@@ -49,6 +49,14 @@ _REASON_EXACT: dict[str, str] = {
     "missing_features": "missing_features",
     "just_testing": "just_testing",
     "other": "other",
+    # mobile coaching exit survey primary_reasons
+    "not_enough_support": "missing_features",
+    "program_not_working": "not_needed",
+    "coach_slow_to_reply": "missing_features",
+    "app_confusing": "didnt_understand",
+    "not_seeing_results": "not_needed",
+    "life_got_busy": "not_needed",
+    "found_alternative": "found_alternative",
     # web /cancelation radio labels
     "not using it enough": "not_needed",
     "didn't mean to sign up": "accidental",
