@@ -4005,6 +4005,28 @@ class CreatorBrainSectionRequest(BaseModel):
     points: Optional[List[str]] = Field(default=None, max_length=12)
 
 
+class CreatorBrainDataCronRequest(BaseModel):
+    enabled: bool
+
+
+class CreatorBrainDataRunRequest(BaseModel):
+    limit: Optional[int] = Field(default=None, ge=1, le=100)
+    dry_run: bool = False
+
+
+def _creator_brain_scrape_handle(coach: Dict[str, Any]) -> Optional[str]:
+    """Resolve TikTok handle for the data scrape layer (brain → default → none)."""
+    try:
+        brain = coaching_creator_brain.get_brain(str(coach["id"]))
+        handle = str(brain.get("source_handle") or "").strip()
+        if handle:
+            return handle.lstrip("@")
+    except Exception:  # noqa: BLE001
+        pass
+    default = coaching_creator_brain.default_handle(coach)
+    return default.lstrip("@") if default else None
+
+
 @router.get("/creator-brain")
 def get_creator_brain(
     background_tasks: BackgroundTasks,
@@ -4088,6 +4110,117 @@ def save_creator_brain_section(
         _LOG.exception("creator brain manual save failed for coach %s", coach.get("id"))
         raise HTTPException(status_code=503, detail="creator_brain_storage_unavailable") from exc
     return {"enabled": True, "brain": brain}
+
+
+@router.get("/creator-brain/data")
+def get_creator_brain_data(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """TikTok scrape data layer status: daily cap, cursor, URL history, cron flag."""
+    if not coaching_creator_brain.is_enabled_for(coach):
+        raise HTTPException(status_code=403, detail="creator_brain_not_available")
+    from app.services import creator_brain_data
+
+    handle = _creator_brain_scrape_handle(coach)
+    return creator_brain_data.get_data_status(
+        handle=handle,
+        coach_id=str(coach["id"]),
+    )
+
+
+@router.post("/creator-brain/data/cron")
+def toggle_creator_brain_data_cron(
+    body: CreatorBrainDataCronRequest,
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Enable/disable the 30-min scrape cron for this coach's TikTok handle."""
+    if not coaching_creator_brain.is_enabled_for(coach):
+        raise HTTPException(status_code=403, detail="creator_brain_not_available")
+    from app.services import creator_brain_data
+
+    coach_id = str(coach["id"])
+    handle = _creator_brain_scrape_handle(coach)
+    if body.enabled:
+        if not handle:
+            raise HTTPException(
+                status_code=400,
+                detail="Connect a TikTok handle on the Brain tab before enabling the scrape cron.",
+            )
+        status_payload = creator_brain_data.enable_data_cron(
+            handle=handle,
+            coach_id=coach_id,
+        )
+        # Kick an immediate cycle so "Cron on" doesn't wait for the next scheduler tick.
+        background_tasks.add_task(creator_brain_data.run_data_cron_cycle)
+        return status_payload
+    return creator_brain_data.disable_data_cron("stopped")
+
+
+@router.post("/creator-brain/data/run")
+async def run_creator_brain_data_pass(
+    body: CreatorBrainDataRunRequest,
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Preview or scrape the next unread TikTok URLs (resume from cursor)."""
+    if not coaching_creator_brain.is_enabled_for(coach):
+        raise HTTPException(status_code=403, detail="creator_brain_not_available")
+    from dataclasses import asdict
+
+    from app.services import creator_brain_data
+
+    coach_id = str(coach["id"])
+    handle = _creator_brain_scrape_handle(coach)
+    if not handle:
+        raise HTTPException(
+            status_code=400,
+            detail="Connect a TikTok handle on the Brain tab before running a scrape pass.",
+        )
+
+    if body.dry_run:
+        try:
+            result = await creator_brain_data.run_data_pass(
+                handle=handle,
+                coach_id=coach_id,
+                limit=body.limit or 5,
+                dry_run=True,
+                source="preview",
+            )
+        except creator_brain_data.CreatorBrainDataError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            _LOG.exception("creator brain data preview failed for coach %s", coach_id)
+            raise HTTPException(status_code=503, detail=str(exc)[:240]) from exc
+        status_payload = creator_brain_data.get_data_status(
+            handle=handle,
+            coach_id=coach_id,
+        )
+        return {
+            "ok": True,
+            "result": asdict(result),
+            "daily": status_payload.get("daily"),
+            "status": status_payload,
+        }
+
+    # Full passes can scrape many videos — queue and let the Data tab poll status.
+    # Do not flip the cron switch; this is a one-shot manual pass.
+    status_payload = creator_brain_data.mark_data_pass_queued(
+        handle=handle,
+        coach_id=coach_id,
+    )
+    background_tasks.add_task(
+        creator_brain_data.run_manual_data_pass,
+        handle=handle,
+        coach_id=coach_id,
+        limit=body.limit,
+    )
+    return {
+        "ok": True,
+        "queued": True,
+        "daily": status_payload.get("daily"),
+        "status": status_payload,
+    }
 
 
 @router.post("/clients/{client_id}/messages/suggest")
