@@ -72,7 +72,13 @@
 
     /* ================= HERO ================= */
     .hero{ position:relative; min-height:100svh; display:flex; align-items:flex-end; overflow:hidden; background:var(--black); }
-    .hero video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; }
+    .hero video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none;
+      /* Slow cinematic drift. Runs on the poster frame too, so the hero has
+         motion even where autoplay is blocked (in-app browsers, Low Power
+         Mode, background-opened tabs). */
+      animation:heroDrift 18s ease-in-out infinite alternate; }
+    @keyframes heroDrift{ from{ transform:scale(1.02); } to{ transform:scale(1.12); } }
+    @media (prefers-reduced-motion: reduce){ .hero video{ animation:none; } }
     /* Never show a native play button over the background video (iOS shows one
        when autoplay is deferred); the poster covers until playback starts. */
     .hero video::-webkit-media-controls,
@@ -515,15 +521,27 @@
       var p = heroVid.play();
       if (p) p.catch(function(){});
     }
+    // Chrome defers media loading entirely in background-opened tabs; a
+    // pending play() then hangs at readyState 0 forever. When the tab becomes
+    // visible (or the user gestures) and we still have zero data, re-arm the
+    // load — debounced so slow networks aren't restarted mid-download.
+    var lastRearm = 0;
+    function rearmIfStuck(){
+      if (heroVid.readyState === 0 && heroVid.currentTime === 0 && Date.now() - lastRearm > 4000){
+        lastRearm = Date.now();
+        try { heroVid.load(); } catch(e){}
+      }
+      playHero();
+    }
     playHero();
     ["loadedmetadata","loadeddata","canplay","canplaythrough"].forEach(function(ev){
       heroVid.addEventListener(ev, playHero);
     });
     window.addEventListener("load", playHero);
-    window.addEventListener("pageshow", playHero);
-    document.addEventListener("visibilitychange", function(){ if (!document.hidden) playHero(); });
+    window.addEventListener("pageshow", rearmIfStuck);
+    document.addEventListener("visibilitychange", function(){ if (!document.hidden) rearmIfStuck(); });
     ["pointerdown","touchstart","touchend","scroll","keydown","click"].forEach(function(ev){
-      window.addEventListener(ev, playHero, { passive:true });
+      window.addEventListener(ev, rearmIfStuck, { passive:true });
     });
     var heroKicks = 0;
     var heroKick = setInterval(function(){
