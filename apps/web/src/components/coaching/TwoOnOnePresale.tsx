@@ -1028,10 +1028,12 @@ function PresaleModal({
   }
 
   function finishApplication() {
-    // Skip the "level of support" chooser — always continue into personal coaching billing.
+    // Continue into the plan picker (VIP monthly / 3-month / $29.99 community).
     setError(null);
     const nextTier =
-      preferredTier === "coaching" || preferredTier === "bundle"
+      preferredTier === "coaching" ||
+      preferredTier === "bundle" ||
+      preferredTier === "starter"
         ? preferredTier
         : DEFAULT_TIER;
     setTier(nextTier);
@@ -1230,7 +1232,7 @@ function PresaleModal({
               </div>
               <h2 className="m-q !mb-0 pr-8">Personal Coaching from Jacob &amp; Nuno</h2>
               <p className="mt-2 text-sm leading-relaxed text-white/50">
-                Pick your billing. {FREE_TRIAL_DAYS} days free either way, cancel anytime.
+                Pick your plan. {FREE_TRIAL_DAYS} days free either way, cancel anytime.
               </p>
               <div className="mt-6 grid gap-3">
                 <div className="border border-white/20 p-5 text-left">
@@ -1241,7 +1243,7 @@ function PresaleModal({
                     <span className="text-[13px] text-white/50">every 3 months</span>
                   </div>
                   <p className="mt-1 text-[13px] leading-snug text-white/50">
-                    {FREE_TRIAL_DAYS} days free, then billed once every 3 months.
+                    VIP coaching · {FREE_TRIAL_DAYS} days free, then billed once every 3 months.
                   </p>
                   <button
                     type="button"
@@ -1259,7 +1261,7 @@ function PresaleModal({
                     <span className="text-[13px] text-white/50">/mo</span>
                   </div>
                   <p className="mt-1 text-[13px] leading-snug text-white/50">
-                    {FREE_TRIAL_DAYS} days free, then billed monthly.
+                    VIP coaching · {FREE_TRIAL_DAYS} days free, then billed monthly.
                   </p>
                   <button
                     type="button"
@@ -1268,6 +1270,26 @@ function PresaleModal({
                     className="mt-5 flex h-12 w-full items-center justify-center border border-white/20 bg-transparent text-[12px] font-semibold uppercase tracking-[0.08em] text-white transition hover:border-white/45 disabled:opacity-60"
                   >
                     {loading ? "Preparing…" : "Start monthly free"}
+                  </button>
+                </div>
+
+                <div className="border border-white/12 p-5 text-left">
+                  <span className="label text-white/45">Community · cheaper option</span>
+                  <div className="mt-3 flex items-baseline gap-2">
+                    <span className="text-[20px] font-semibold text-white">$29.99</span>
+                    <span className="text-[13px] text-white/50">/mo</span>
+                  </div>
+                  <p className="mt-1 text-[13px] leading-snug text-white/50">
+                    Self-guided community · coach-built program in the app.{" "}
+                    {FREE_TRIAL_DAYS} days free, then $29.99/mo.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => selectPlan("starter")}
+                    className="mt-5 flex h-12 w-full items-center justify-center border border-white/20 bg-transparent text-[12px] font-semibold uppercase tracking-[0.08em] text-white transition hover:border-white/45 disabled:opacity-60"
+                  >
+                    {loading ? "Preparing…" : "Start community free"}
                   </button>
                 </div>
               </div>

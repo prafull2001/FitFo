@@ -573,6 +573,26 @@
     var sendBtnEl = document.getElementById("sendBtn");
     var progressEl = document.getElementById("mProgress");
 
+    function commitmentIsYes(){
+      var el = document.querySelector('input[name="commitment"]:checked');
+      return !!(el && String(el.value || "").trim().toLowerCase() === "yes");
+    }
+    function syncSendButtonLabel(){
+      if (sendBtnEl.disabled) return;
+      sendBtnEl.textContent = commitmentIsYes()
+        ? "Continue to payment"
+        : "Send my application";
+    }
+    function checkoutUrlForAnswers(answers){
+      var params = new URLSearchParams({
+        from_apply: "1",
+        email: answers.email || "",
+        name: answers.name || "",
+        phone: answers.phone || ""
+      });
+      if (answers.discount) params.set("discount", answers.discount);
+      return "/jesse/checkout?" + params.toString();
+    }
     function showStep(i){
       current = i;
       steps.forEach(function(s, n){ s.classList.toggle("active", n === i); });
@@ -581,6 +601,7 @@
       var last = i === steps.length - 1;
       nextBtn.style.display = last ? "none" : "inline-flex";
       sendBtnEl.style.display = last ? "inline-flex" : "none";
+      if (last) syncSendButtonLabel();
     }
     function stepValid(i){
       var fields = steps[i].querySelectorAll("input[type=text],input[type=tel],input[type=email],textarea");
@@ -600,7 +621,7 @@
       document.getElementById("formDone").style.display = "none";
       document.getElementById("formError").style.display = "none";
       sendBtnEl.disabled = false;
-      sendBtnEl.textContent = "Send my application";
+      syncSendButtonLabel();
       overlay.classList.add("open");
       document.body.style.overflow = "hidden";
       showStep(0);
@@ -617,10 +638,25 @@
     document.addEventListener("keydown", function(e){ if (e.key === "Escape") closeApply(); });
     backBtn.addEventListener("click", function(){ if (current > 0) showStep(current - 1); });
     nextBtn.addEventListener("click", function(){ if (stepValid(current)) showStep(current + 1); });
-    // Choice pills auto-advance, quiz style
+    // Choice pills auto-advance, quiz style. On the final Yes → jump into pay.
     Array.prototype.forEach.call(document.querySelectorAll('.choice input'), function(r){
       r.addEventListener("change", function(){
-        if (current < steps.length - 1) setTimeout(function(){ showStep(current + 1); }, 250);
+        if (current < steps.length - 1) {
+          setTimeout(function(){ showStep(current + 1); }, 250);
+          return;
+        }
+        syncSendButtonLabel();
+        if (commitmentIsYes()) {
+          setTimeout(function(){
+            if (commitmentIsYes() && !sendBtnEl.disabled) {
+              document.getElementById("applyForm").requestSubmit
+                ? document.getElementById("applyForm").requestSubmit()
+                : document.getElementById("applyForm").dispatchEvent(
+                    new Event("submit", { cancelable: true, bubbles: true })
+                  );
+            }
+          }, 280);
+        }
       });
     });
 
@@ -631,8 +667,6 @@
       var btn = sendBtnEl;
       var err = document.getElementById("formError");
       err.style.display = "none";
-      btn.disabled = true;
-      btn.textContent = "Sending...";
 
       var answers = {
         goal: (document.querySelector('input[name="goal"]:checked') || {}).value || "",
@@ -646,6 +680,10 @@
       try { discount = window.localStorage.getItem(DISCOUNT_STORAGE_KEY) || ""; } catch (ex) {}
       if (discount) answers.discount = discount;
 
+      var goPay = String(answers.commitment || "").trim().toLowerCase() === "yes";
+      btn.disabled = true;
+      btn.textContent = goPay ? "Opening payment…" : "Sending...";
+
       function succeedApplied() {
         form.style.display = "none";
         var done = document.getElementById("formDone");
@@ -656,21 +694,9 @@
         err.textContent = msg || "Something went wrong. Please try again.";
         err.style.display = "block";
         btn.disabled = false;
-        btn.textContent = "Send my application";
+        syncSendButtonLabel();
       }
-
-      fetch("/api/apply", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify(answers)
-      })
-      .then(function (r) {
-        return r.json().then(function (data) {
-          if (!r.ok) throw new Error((data && data.error) || "apply_failed");
-          return data;
-        });
-      })
-      .then(function (data) {
+      function stashQuiz() {
         try {
           var goalKey = ({
             "Lose fat": "lose_fat",
@@ -687,14 +713,39 @@
             })
           );
         } catch (ex) {}
-        if (data.pay && data.checkout_path) {
-          btn.textContent = "Opening payment…";
-          window.location.href = data.checkout_path;
+      }
+      function goToCheckout(path) {
+        stashQuiz();
+        btn.textContent = "Opening payment…";
+        window.location.href = path || checkoutUrlForAnswers(answers);
+      }
+
+      fetch("/api/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify(answers)
+      })
+      .then(function (r) {
+        return r.json().then(function (data) {
+          if (!r.ok) throw new Error((data && data.error) || "apply_failed");
+          return data;
+        });
+      })
+      .then(function (data) {
+        // Yes always continues to Stripe — don't strand applicants on "received".
+        if (goPay || (data && data.pay)) {
+          goToCheckout(data && data.checkout_path);
           return;
         }
+        stashQuiz();
         succeedApplied();
       })
       .catch(function (errObj) {
+        // Lead capture failed, but Yes applicants should still be able to pay.
+        if (goPay) {
+          goToCheckout(null);
+          return;
+        }
         fail(errObj && errObj.message ? errObj.message : "Couldn't submit. Try again.");
       });
     });

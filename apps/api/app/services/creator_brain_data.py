@@ -127,7 +127,8 @@ def _empty_blob() -> Dict[str, Any]:
         "urls": {},
         "cursor": dict(_EMPTY_CURSOR),
         "daily": {"date": _today_key(), "scraped_today": 0},
-        "autopilot": {"enabled": False, "running": False, "scraped_total": 0},
+        # Creator Data cron is always-on once a TikTok handle exists.
+        "autopilot": {"enabled": True, "running": False, "scraped_total": 0},
     }
 
 
@@ -548,6 +549,35 @@ def enable_data_cron(*, handle: Optional[str] = None, coach_id: Optional[str] = 
     return get_data_status(handle=cleaned, coach_id=cid)
 
 
+def ensure_data_cron_enabled(
+    *,
+    coach_id: str,
+    handle: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Flip cron on when a TikTok handle is known (heals Cron off / stopped)."""
+    cid = _require_coach_id(coach_id)
+    cleaned = (handle or "").lstrip("@").strip() or None
+    state = _load_autopilot(coach_id=cid, handle=cleaned)
+    resolved = cleaned or str(state.get("handle") or "").lstrip("@").strip() or None
+    if not resolved:
+        return state
+    if state.get("enabled") and not state.get("finished_reason"):
+        return state
+    state.update(
+        {
+            "enabled": True,
+            "running": bool(state.get("running")),
+            "note": state.get("note") if state.get("running") else "auto",
+            "finished_reason": None,
+            "handle": resolved,
+            "coach_id": cid,
+            "scraped_total": int(state.get("scraped_total") or 0),
+        }
+    )
+    _save_autopilot(state, coach_id=cid, handle=resolved)
+    return state
+
+
 def disable_data_cron(
     reason: str = "",
     *,
@@ -582,7 +612,10 @@ def get_data_status(
     coach_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     cid = str(coach_id or "").strip() or None
-    state = _load_autopilot(coach_id=cid, handle=handle)
+    resolved_handle = (handle or "").lstrip("@").strip()
+    if cid and resolved_handle:
+        ensure_data_cron_enabled(coach_id=cid, handle=resolved_handle)
+    state = _load_autopilot(coach_id=cid, handle=resolved_handle or handle)
     updated = state.get("updated_at")
     running = bool(state.get("running"))
     if running and updated:
@@ -595,7 +628,9 @@ def get_data_status(
         except ValueError:
             running = False
 
-    resolved_handle = (handle or state.get("handle") or "").lstrip("@").strip()
+    resolved_handle = (
+        resolved_handle or str(state.get("handle") or "")
+    ).lstrip("@").strip()
     cursor = load_cursor(resolved_handle, coach_id=cid) if resolved_handle else dict(_EMPTY_CURSOR)
     history = list_scraped_urls(handle=resolved_handle or None, coach_id=cid, limit=50)
     progress = daily_progress(coach_id=cid, handle=resolved_handle or None)
@@ -1038,17 +1073,17 @@ def run_data_cron_cycle(
 
     cleaned = (handle or "").lstrip("@").strip()
     state = _load_autopilot(coach_id=coach_id, handle=cleaned)
-    if not state.get("enabled"):
-        return None
-    if state.get("running"):
-        status = get_data_status(handle=cleaned or state.get("handle"), coach_id=coach_id)
-        if status.get("running"):
-            return {"note": "already_running"}
-
     resolved_handle = cleaned or str(state.get("handle") or "").strip()
     if not resolved_handle or not coach_id:
-        disable_data_cron("missing_handle_or_coach", coach_id=coach_id, handle=resolved_handle)
         return {"note": "missing_handle_or_coach"}
+    # Always-on for connected TikTok handles — heal Cron off / stopped.
+    if not state.get("enabled"):
+        ensure_data_cron_enabled(coach_id=str(coach_id), handle=resolved_handle)
+        state = _load_autopilot(coach_id=coach_id, handle=resolved_handle)
+    if state.get("running"):
+        status = get_data_status(handle=resolved_handle, coach_id=coach_id)
+        if status.get("running"):
+            return {"note": "already_running"}
 
     progress = daily_progress(coach_id=coach_id, handle=resolved_handle)
     if int(progress["remaining_today"]) <= 0:
@@ -1098,7 +1133,7 @@ def run_data_cron_cycle(
 
 
 def _enabled_cron_coaches() -> List[Dict[str, str]]:
-    """Coaches with Data-tab cron enabled (DB), plus legacy file fallback."""
+    """Every Creator Brain with a TikTok handle — cron runs automatically."""
     out: List[Dict[str, str]] = []
     try:
         rows = (
@@ -1112,29 +1147,39 @@ def _enabled_cron_coaches() -> List[Dict[str, str]]:
         for row in rows:
             scrape = row.get("data_scrape") if isinstance(row.get("data_scrape"), dict) else {}
             auto = scrape.get("autopilot") if isinstance(scrape.get("autopilot"), dict) else {}
-            if not auto.get("enabled"):
-                continue
             cid = str(row.get("coach_id") or "").strip()
             handle = str(
                 auto.get("handle") or row.get("source_handle") or ""
             ).lstrip("@").strip()
             if cid and handle:
+                # Heal coaches who toggled Cron off or never enabled it.
+                if not auto.get("enabled"):
+                    try:
+                        ensure_data_cron_enabled(coach_id=cid, handle=handle)
+                    except Exception:  # noqa: BLE001
+                        _LOG.debug(
+                            "auto-enable data cron failed coach=%s", cid, exc_info=True
+                        )
                 out.append({"coach_id": cid, "handle": handle})
     except Exception as exc:  # noqa: BLE001
         _LOG.info("creator brain data cron coach scan failed: %s", exc)
 
     if not out:
         legacy = _load_autopilot()
-        if legacy.get("enabled"):
-            cid = str(legacy.get("coach_id") or "").strip()
-            handle = str(legacy.get("handle") or "").lstrip("@").strip()
-            if cid and handle:
-                out.append({"coach_id": cid, "handle": handle})
+        cid = str(legacy.get("coach_id") or "").strip()
+        handle = str(legacy.get("handle") or "").lstrip("@").strip()
+        if cid and handle:
+            if not legacy.get("enabled"):
+                try:
+                    ensure_data_cron_enabled(coach_id=cid, handle=handle)
+                except Exception:  # noqa: BLE001
+                    pass
+            out.append({"coach_id": cid, "handle": handle})
     return out
 
 
 def data_cron_tick() -> None:
-    """Scheduler hook — resume every coach with Data cron on and under the daily cap."""
+    """Scheduler hook — scrape every connected Creator Brain under the daily cap."""
     for row in _enabled_cron_coaches():
         status = get_data_status(handle=row["handle"], coach_id=row["coach_id"])
         if status.get("running"):

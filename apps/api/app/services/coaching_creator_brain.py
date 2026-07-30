@@ -4,7 +4,8 @@ Coach-driven batches (default 10 videos per click):
 
   1. First Connect scrapes/transcribes up to 10 videos and distills eight sections.
   2. After each batch finishes, the coach can click "Learn 10 more" for the next
-     unread posts — no infinite background scrape unless CREATOR_BRAIN_AUTO_SYNC=1.
+     unread posts — and background sync keeps learning on a schedule
+     (disable with CREATOR_BRAIN_AUTO_SYNC=0).
 
 The result lives in ``coaching_creator_brain`` (one row per coach).
 """
@@ -529,8 +530,8 @@ def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, An
     row = _upsert(
         coach_id,
         {
-            # Manual batches only — background auto-sync is opt-in via env.
-            "sync_enabled": False,
+            # Background sync stays on for every connected Creator Brain.
+            "sync_enabled": True,
             "status": "running",
             "source_handle": cleaned,
             "source_stats": {
@@ -1455,12 +1456,12 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
 
 
 def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
-    """Scheduler entry — disabled by default (manual Learn 10 more batches).
+    """Scheduler entry — auto-sync every connected Creator Brain.
 
-    Set CREATOR_BRAIN_AUTO_SYNC=1 to re-enable periodic background scrapes.
+    Opt out with CREATOR_BRAIN_AUTO_SYNC=0 (or false/off/no).
     """
-    flag = (os.environ.get("CREATOR_BRAIN_AUTO_SYNC") or "").strip().lower()
-    if flag not in ("1", "true", "yes", "on"):
+    flag = (os.environ.get("CREATOR_BRAIN_AUTO_SYNC") or "1").strip().lower()
+    if flag in ("0", "false", "no", "off"):
         return 0
 
     try:
@@ -1468,8 +1469,8 @@ def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
             get_coaching_supabase()
             .table(_TABLE)
             .select("coach_id, source_handle, status, sync_enabled, last_synced_at, generated_at, started_at")
-            .eq("sync_enabled", True)
-            .limit(50)
+            .in_("status", ["active", "failed"])
+            .limit(80)
             .execute()
             .data
             or []
@@ -1478,7 +1479,27 @@ def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
         _LOG.warning("creator brain sync tick: could not list rows: %s", exc)
         return 0
 
-    due = [row for row in rows if _sync_due(row)]
+    # Heal brains that were left with sync_enabled=false (old default).
+    healed: List[Dict[str, Any]] = []
+    for row in rows:
+        if not str(row.get("source_handle") or "").strip():
+            continue
+        if not row.get("sync_enabled"):
+            coach_id = str(row.get("coach_id") or "")
+            if coach_id:
+                try:
+                    _upsert(coach_id, {"sync_enabled": True})
+                    row = {**row, "sync_enabled": True}
+                except Exception:  # noqa: BLE001
+                    _LOG.debug(
+                        "creator brain auto sync_enabled heal failed %s",
+                        coach_id,
+                        exc_info=True,
+                    )
+                    continue
+        healed.append(row)
+
+    due = [row for row in healed if _sync_due(row)]
     processed = 0
     for row in due[: max(1, min(limit, 10))]:
         coach_id = str(row.get("coach_id") or "")
@@ -1486,6 +1507,11 @@ def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
         if not coach_id or not handle:
             continue
         fresh = _row(coach_id)
+        if fresh and not fresh.get("sync_enabled"):
+            try:
+                fresh = _upsert(coach_id, {"sync_enabled": True})
+            except Exception:  # noqa: BLE001
+                continue
         if not fresh or not _sync_due(fresh):
             continue
         _upsert(

@@ -2203,6 +2203,9 @@ function intakeCompatibilityNote(submission: CoachingIntakeSubmission): string {
       .replace(/\b\w/g, (character) => character.toUpperCase());
   const lines = [
     "COACHING BRIEF",
+    submission.preferred_name?.trim()
+      ? `Name: ${submission.preferred_name.trim()}`
+      : null,
     `Goal: ${label(submission.primary_goal)}`,
     `Success looks like: ${submission.goal_detail.trim()}`,
     `Timeframe: ${label(submission.goal_timeframe)}`,
@@ -2243,6 +2246,7 @@ export async function submitCoachingIntake(
       .map((photo) => ({ angle: photo.angle, url: photo.url as string }));
 
   const payload = {
+    preferred_name: body.preferred_name,
     primary_goal: body.primary_goal,
     goal_detail: body.goal_detail,
     goal_timeframe: body.goal_timeframe,

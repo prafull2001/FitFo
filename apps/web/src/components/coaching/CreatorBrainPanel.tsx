@@ -1630,15 +1630,15 @@ function DataPhase() {
               TikTok scrape pipeline
             </h2>
             <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-text-secondary">
-              Same pattern as VC outreach: debug 1 video end-to-end, then cron continues from the
-              last scraped URL up to {cap}/day. URL history is stored on your Creator Brain row
-              (and seeded from Brain ingest if Data history was empty).
+              Same pattern as VC outreach: debug 1 video end-to-end, then the cron keeps going from
+              the last scraped URL up to {cap}/day automatically for every connected handle.
             </p>
           </div>
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void toggleCron(!data?.enabled)}
+            disabled={busy || Boolean(data?.enabled)}
+            onClick={() => void toggleCron(true)}
+            title="Creator scrape cron runs automatically when a TikTok handle is connected."
             className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[12px] font-semibold transition disabled:opacity-50 ${
               data?.enabled
                 ? "border border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
@@ -1646,7 +1646,7 @@ function DataPhase() {
             }`}
           >
             {busy ? <Loader2 className="animate-spin" size={14} /> : null}
-            {data?.enabled ? "Cron on" : "Cron off"}
+            {data?.enabled ? "Cron on" : "Turn cron on"}
           </button>
         </div>
 
@@ -1815,7 +1815,7 @@ function DataPhase() {
         ) : (
           <p className="mt-3 text-[13px] text-text-muted">
             No URLs yet. If Brain already learned videos, refresh this tab. Otherwise run Debug
-            scrape 1, then turn the cron on.
+            scrape 1 — the cron runs automatically every 30 minutes.
           </p>
         )}
       </div>

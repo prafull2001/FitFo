@@ -12,7 +12,7 @@ import json
 import logging
 import os
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from app.services.coaching_db import get_coaching_supabase
 from app.services import client_training_profile, coaching_plan_delivery, coaching_programs
@@ -627,6 +627,29 @@ def _upsert_intake_response(
     return intake_result.data[0]
 
 
+_GENERIC_INTAKE_NAMES = frozenset(
+    {
+        "fitfo user",
+        "fitfo client",
+        "fitfo member",
+        "apple user",
+        "icloud user",
+        "client",
+        "member",
+        "user",
+    }
+)
+
+
+def _usable_intake_name(raw: Any) -> Optional[str]:
+    value = str(raw or "").strip()
+    if len(value) < 2 or len(value) > 80:
+        return None
+    if value.lower() in _GENERIC_INTAKE_NAMES:
+        return None
+    return value
+
+
 def _apply_intake_client_fields(
     supa: Any,
     *,
@@ -636,17 +659,22 @@ def _apply_intake_client_fields(
     schedule: Dict[str, Any],
     training_days: List[Any],
     completed_at: str,
+    preferred_name: Optional[str] = None,
 ) -> None:
-    supa.table("coaching_clients").update(
-        {
-            "goal_statement": goal_detail,
-            "baseline": baseline,
-            "schedule": schedule,
-            "training_days": training_days,
-            "intake_completed_at": client.get("intake_completed_at") or completed_at,
-            "source": "intake",
-        }
-    ).eq("id", client["id"]).execute()
+    patch: Dict[str, Any] = {
+        "goal_statement": goal_detail,
+        "baseline": baseline,
+        "schedule": schedule,
+        "training_days": training_days,
+        "intake_completed_at": client.get("intake_completed_at") or completed_at,
+        "source": "intake",
+    }
+    clean_name = _usable_intake_name(preferred_name)
+    if clean_name:
+        # Intake name is authoritative for what coaches see on roster / alerts.
+        patch["preferred_name"] = clean_name
+        patch["name"] = clean_name
+    supa.table("coaching_clients").update(patch).eq("id", client["id"]).execute()
 
 
 def _synthetic_intake_body(client: Dict[str, Any]) -> Dict[str, Any]:
@@ -882,6 +910,7 @@ def _propagate_intake_to_profile_clients(
     training_days: List[Any],
     completed_at: str,
     is_update: bool,
+    preferred_name: Optional[str] = None,
 ) -> None:
     """Mirror a submitted brief onto every coach roster row for this member."""
     supa = get_coaching_supabase()
@@ -896,6 +925,7 @@ def _propagate_intake_to_profile_clients(
             schedule=schedule,
             training_days=training_days,
             completed_at=completed_at,
+            preferred_name=preferred_name,
         )
         existing_rows = (
             supa.table("coaching_intake_responses")
@@ -2030,6 +2060,20 @@ def _build_intake_response(client_id: str, body: Dict[str, Any]) -> Dict[str, An
     }
 
 
+def _attach_preferred_name_to_response(
+    response: Dict[str, Any], body: Dict[str, Any]
+) -> None:
+    preferred_name = _usable_intake_name(body.get("preferred_name"))
+    if not preferred_name and isinstance(body.get("extra"), Mapping):
+        preferred_name = _usable_intake_name(body["extra"].get("preferred_name"))
+    if preferred_name:
+        extra = response.get("extra")
+        if not isinstance(extra, dict):
+            extra = {}
+            response["extra"] = extra
+        extra["preferred_name"] = preferred_name
+
+
 def _validate_intake_body(body: Dict[str, Any]) -> None:
     primary_goal = str(body.get("primary_goal") or "").strip()
     goal_detail = str(body.get("goal_detail") or "").strip()
@@ -2154,6 +2198,7 @@ def submit_intake(
         time_per_session = 0
 
     response = _build_intake_response(client["id"], body)
+    _attach_preferred_name_to_response(response, body)
     response["completed_at"] = datetime.now(timezone.utc).isoformat()
     training_days = response["extra"].get("training_days") or []
     equipment = response.get("equipment") or []
@@ -2206,6 +2251,10 @@ def submit_intake(
     schedule.update({"training_days": training_days})
 
     now = datetime.now(timezone.utc).isoformat()
+    preferred_name = _usable_intake_name(body.get("preferred_name"))
+    if not preferred_name and isinstance(body.get("extra"), Mapping):
+        preferred_name = _usable_intake_name(body["extra"].get("preferred_name"))
+
     _apply_intake_client_fields(
         supa,
         client=client,
@@ -2214,7 +2263,20 @@ def submit_intake(
         schedule=schedule,
         training_days=training_days,
         completed_at=now,
+        preferred_name=preferred_name,
     )
+
+    if preferred_name:
+        try:
+            from app.services import supabase_db
+
+            supabase_db.update_profile_full_name(profile_id, full_name=preferred_name)
+        except Exception:  # noqa: BLE001
+            _LOG.debug(
+                "intake profile full_name sync failed profile=%s",
+                profile_id,
+                exc_info=True,
+            )
 
     _propagate_intake_to_profile_clients(
         profile_id,
@@ -2226,6 +2288,7 @@ def submit_intake(
         training_days=training_days,
         completed_at=now,
         is_update=is_update,
+        preferred_name=preferred_name,
     )
 
     _maybe_queue_plan_for_client(profile_id, client, stored_intake, is_update=is_update)

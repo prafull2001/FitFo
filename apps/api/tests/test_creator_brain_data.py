@@ -71,5 +71,30 @@ class SeedFromBrainTests(unittest.TestCase):
         self.assertEqual(urls[next(iter(urls))]["source"], "brain")
 
 
+class AutoCronTests(unittest.TestCase):
+    def test_empty_blob_defaults_cron_on(self):
+        self.assertTrue(data._empty_blob()["autopilot"]["enabled"])
+
+    def test_enabled_cron_coaches_includes_disabled_with_handle(self):
+        rows = [
+            {
+                "coach_id": "jesse",
+                "source_handle": "jesse_wilson7",
+                "data_scrape": {
+                    "autopilot": {"enabled": False, "finished_reason": "stopped"}
+                },
+            }
+        ]
+        with mock.patch.object(data, "get_coaching_supabase") as supa, mock.patch.object(
+            data, "ensure_data_cron_enabled"
+        ) as ensure:
+            table = mock.Mock()
+            supa.return_value.table.return_value = table
+            table.select.return_value.execute.return_value = mock.Mock(data=rows)
+            out = data._enabled_cron_coaches()
+        self.assertEqual(out, [{"coach_id": "jesse", "handle": "jesse_wilson7"}])
+        ensure.assert_called_once_with(coach_id="jesse", handle="jesse_wilson7")
+
+
 if __name__ == "__main__":
     unittest.main()

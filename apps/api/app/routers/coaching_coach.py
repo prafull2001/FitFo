@@ -4141,28 +4141,24 @@ def toggle_creator_brain_data_cron(
 
     coach_id = str(coach["id"])
     handle = _creator_brain_scrape_handle(coach)
-    if body.enabled:
-        if not handle:
-            raise HTTPException(
-                status_code=400,
-                detail="Connect a TikTok handle on the Brain tab before enabling the scrape cron.",
-            )
-        status_payload = creator_brain_data.enable_data_cron(
-            handle=handle,
-            coach_id=coach_id,
+    if not handle:
+        raise HTTPException(
+            status_code=400,
+            detail="Connect a TikTok handle on the Brain tab before enabling the scrape cron.",
         )
-        # Kick an immediate cycle so "Cron on" doesn't wait for the next scheduler tick.
+    # Creator Data cron is always-on for connected handles. "Off" is ignored so
+    # coaches can't strand the 100/day scrape pipeline.
+    status_payload = creator_brain_data.enable_data_cron(
+        handle=handle,
+        coach_id=coach_id,
+    )
+    if body.enabled:
         background_tasks.add_task(
             creator_brain_data.run_data_cron_cycle,
             coach_id=coach_id,
             handle=handle,
         )
-        return status_payload
-    return creator_brain_data.disable_data_cron(
-        "stopped",
-        coach_id=coach_id,
-        handle=handle,
-    )
+    return status_payload
 
 
 @router.post("/creator-brain/data/run")

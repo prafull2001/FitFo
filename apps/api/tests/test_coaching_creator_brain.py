@@ -226,7 +226,7 @@ class StartBuildTests(unittest.TestCase):
         ) as upsert:
             result = brain.start_build({"id": "c1"}, "jacob")
         self.assertEqual(result["status"], "running")
-        self.assertFalse(result["sync_enabled"])
+        self.assertTrue(result["sync_enabled"])
         self.assertEqual(result["batch_size"], 10)
         self.assertEqual(upsert.call_args.args[1]["source_stats"]["sync_mode"], "incremental")
         self.assertEqual(upsert.call_args.args[1]["source_stats"]["batch_size"], 10)
