@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   InputAccessoryView,
   Keyboard,
   Platform,
+  ScrollView,
   View,
   Pressable,
   StyleSheet,
@@ -139,6 +140,40 @@ export default function WorkoutSetCard({
     targetReps: set.targetReps,
     targetDurationSec: set.targetDurationSec,
   });
+
+  /**
+   * Plate breakdown for straight-bar lifts once the load reaches the bar weight.
+   * Hoisted so the barbell row and the plate-calculator button can share it: the
+   * button rides along in that row when it exists, and falls back to its own line
+   * when it doesn't (dumbbell/machine lifts still need the calculator).
+   */
+  const plateLoad = useMemo(() => {
+    const unit: "lb" | "kg" = displayWeightUnit === "kg" ? "kg" : "lb";
+    const barWeight = getDefaultBarWeight(unit);
+    const totalWeight =
+      parseFloat(String(set.loggedWeight).replace(/[^0-9.]/g, "")) ||
+      parseFloat(
+        String(suggestedWeightPlaceholder ?? "").replace(/[^0-9.]/g, ""),
+      ) ||
+      0;
+    if (!isPlateLoadedExercise(exercise) || totalWeight < barWeight) {
+      return null;
+    }
+    const perSide =
+      calculatePlateLoadOptions({ totalWeight, barWeight, unit }).options[0]
+        ?.platesPerSide ?? [];
+    return {
+      unit,
+      perSide,
+      perSideText:
+        perSide.length > 0 ? formatPlatesPerSide(perSide) : "Just the bar",
+    };
+  }, [
+    displayWeightUnit,
+    exercise,
+    set.loggedWeight,
+    suggestedWeightPlaceholder,
+  ]);
 
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
@@ -315,7 +350,16 @@ export default function WorkoutSetCard({
             <Text style={styles.logHintText}>LOG</Text>
           </Animated.View>
 
-          <View style={styles.cardBody}>
+          {/* Scrollable so the form cue at the bottom is fully reachable on
+              short screens. The pan gesture already fails past 14px of vertical
+              travel (failOffsetY), so scrolling never fights swipe-to-log, and
+              flexGrow keeps the existing spacer layout when content fits. */}
+          <ScrollView
+            style={styles.cardBody}
+            contentContainerStyle={styles.cardBodyContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
             {/* Header */}
             <View style={styles.header}>
               <View style={styles.headerTopRow}>
@@ -610,56 +654,39 @@ export default function WorkoutSetCard({
                       </View>
                     </View>
                     {/* Barbell plate visual — shows plates per side for straight-bar
-                        lifts once the load reaches the bar weight (≥45 lb / 20 kg). */}
-                    {(() => {
-                      const pUnit = displayWeightUnit === "kg" ? "kg" : "lb";
-                      const barW = getDefaultBarWeight(pUnit);
-                      const totalW =
-                        parseFloat(
-                          String(set.loggedWeight).replace(/[^0-9.]/g, ""),
-                        ) ||
-                        parseFloat(
-                          String(suggestedWeightPlaceholder ?? "").replace(
-                            /[^0-9.]/g,
-                            "",
-                          ),
-                        ) ||
-                        0;
-                      if (!isPlateLoadedExercise(exercise) || totalW < barW) {
-                        return null;
-                      }
-                      const perSide =
-                        calculatePlateLoadOptions({
-                          totalWeight: totalW,
-                          barWeight: barW,
-                          unit: pUnit,
-                        }).options[0]?.platesPerSide ?? [];
-                      const perSideText =
-                        perSide.length > 0
-                          ? formatPlatesPerSide(perSide)
-                          : "Just the bar";
-                      return (
-                        <View style={styles.plateVisual}>
-                          <BarbellPlateVisual
-                            platesPerSide={perSide}
-                            unit={pUnit}
-                            height={34}
-                            width={124}
+                        lifts once the load reaches the bar weight (≥45 lb / 20 kg).
+                        The plate-calculator button rides on the right of this row. */}
+                    {plateLoad ? (
+                      <View style={styles.plateVisual}>
+                        <BarbellPlateVisual
+                          platesPerSide={plateLoad.perSide}
+                          unit={plateLoad.unit}
+                          height={34}
+                          width={124}
+                        />
+                        <Text
+                          style={styles.plateCaption}
+                          numberOfLines={2}
+                          translate={false}
+                        >
+                          {plateLoad.perSideText} per side
+                        </Text>
+                        {!isTimed && onOpenPlateCalculator ? (
+                          <PlateCalculatorFloatingButton
+                            compact
+                            embedded
+                            isPro={isPro}
+                            onPress={onOpenPlateCalculator}
                           />
-                          <Text
-                            style={styles.plateCaption}
-                            numberOfLines={2}
-                            translate={false}
-                          >
-                            {perSideText} per side
-                          </Text>
-                        </View>
-                      );
-                    })()}
+                        ) : null}
+                      </View>
+                    ) : null}
                   </View>
                 )}
                 <View style={styles.inputsSpacer} />
-                {!isTimed && onOpenPlateCalculator ? (
+                {/* Fallback slot — only when there's no barbell row to sit in
+                    (dumbbell/machine lifts, or a load under the bar weight). */}
+                {!isTimed && onOpenPlateCalculator && !plateLoad ? (
                   <View style={styles.plateCalcAnchor}>
                     <PlateCalculatorFloatingButton
                       compact
@@ -680,7 +707,7 @@ export default function WorkoutSetCard({
                 ) : null}
               </View>
             </GestureDetector>
-          </View>
+          </ScrollView>
 
           {/* Bottom buttons — the previous-set chevron only exists on Set 2+, but
               its slot is reserved on every set so Log Set is the exact same size
@@ -1021,6 +1048,11 @@ const styles = StyleSheet.create({
   cardBody: {
     flex: 1,
     minHeight: 0,
+  },
+  cardBodyContent: {
+    // flexGrow (not flex) so the inner spacers still fill the card when the
+    // content fits, but the whole thing scrolls once it doesn't.
+    flexGrow: 1,
     paddingHorizontal: 20,
     paddingTop: 18,
     paddingBottom: 4,
