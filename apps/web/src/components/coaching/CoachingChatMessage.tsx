@@ -4,10 +4,62 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Heart, Pencil, Reply } from "lucide-react";
 
 import type { CoachRoomChatMessage } from "@/lib/coachingApi";
-import { formatMessageTime, messageDayKey } from "@/lib/coachingChatFormat";
+import {
+  formatMessageTime,
+  isChatAudioAttachment,
+  isChatImageAttachment,
+  isChatVideoAttachment,
+  messageDayKey,
+} from "@/lib/coachingChatFormat";
 import { replyPreviewText, shouldStartMessageGroup } from "@/lib/coachingChatMessageLayout";
 import { toggleCoachChatMessageLike } from "@/lib/coachingApi";
 import { DASHBOARD } from "./dashboard/dashboardTheme";
+
+/** Shared image/video/audio render for inbox DMs and room chats. */
+export function ChatMessageAttachments({
+  attachments,
+  messageType,
+}: {
+  attachments: CoachRoomChatMessage["attachments"];
+  messageType?: string;
+}) {
+  return attachments.map((a) => {
+    if (isChatAudioAttachment(a, messageType)) {
+      return (
+        <audio
+          key={a.id}
+          src={a.url}
+          controls
+          preload="metadata"
+          className="mt-1.5 w-full max-w-[280px]"
+        />
+      );
+    }
+    if (isChatVideoAttachment(a, messageType)) {
+      return (
+        <video
+          key={a.id}
+          src={a.url}
+          controls
+          playsInline
+          className="mt-1.5 max-h-80 max-w-sm rounded-xl"
+        />
+      );
+    }
+    if (isChatImageAttachment(a, messageType)) {
+      return (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={a.id}
+          src={a.url}
+          alt={a.filename || "Photo"}
+          className="mt-1.5 max-h-80 max-w-sm rounded-xl object-cover"
+        />
+      );
+    }
+    return null;
+  });
+}
 
 /** Strip U+FFFC placeholders (Genmoji/stickers → [OBJ] in some UIs). */
 function displayChatContent(content: string | null | undefined): string {

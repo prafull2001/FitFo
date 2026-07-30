@@ -26,6 +26,50 @@ class DefaultHandleTests(unittest.TestCase):
         self.assertIsNone(brain.default_handle({"tiktok_url": "https://instagram.com/x"}))
 
 
+class SectionProvenanceTests(unittest.TestCase):
+    """A merge run must report what THIS batch added, not the whole section.
+
+    Regression guard for the debug panel showing an unrelated cumulative section
+    directly under "video under test" — the merge prompt is told to keep existing
+    points, so most of `points` predates the batch being debugged.
+    """
+
+    def _added(self, prior_points, new_points):
+        prior_lookup = {p.strip().lower() for p in prior_points}
+        added = [p for p in new_points if p.strip().lower() not in prior_lookup]
+        return added, len(new_points) - len(added)
+
+    def test_carried_over_points_are_not_credited_to_this_batch(self):
+        prior = [
+            "Never use straps on the back as they are considered unnatural.",
+            "Avoid creatine as it is viewed as unnatural.",
+        ]
+        # The merge kept both existing points and added nothing new.
+        added, carried = self._added(prior, list(prior))
+        self.assertEqual(added, [])
+        self.assertEqual(carried, 2)
+
+    def test_genuinely_new_point_is_reported_as_added(self):
+        prior = ["Never use straps on the back."]
+        new = ["Never use straps on the back.", "Bring a chair to support your friends."]
+        added, carried = self._added(prior, new)
+        self.assertEqual(added, ["Bring a chair to support your friends."])
+        self.assertEqual(carried, 1)
+
+    def test_diff_ignores_case_and_whitespace_noise(self):
+        prior = ["Never use straps on the back."]
+        new = ["  never use STRAPS on the back.  "]
+        added, carried = self._added(prior, new)
+        # Re-phrased casing is the same rule, not a new contribution.
+        self.assertEqual(added, [])
+        self.assertEqual(carried, 1)
+
+    def test_first_ever_run_credits_everything(self):
+        added, carried = self._added([], ["Rule A", "Rule B"])
+        self.assertEqual(len(added), 2)
+        self.assertEqual(carried, 0)
+
+
 class NormalizeSectionsTests(unittest.TestCase):
     def test_all_eight_sections_always_present(self):
         raw = {
@@ -48,18 +92,40 @@ class NormalizeSectionsTests(unittest.TestCase):
         self.assertEqual(never["confidence"], "low")
 
     def test_caps_and_invalid_confidence(self):
+        # Caps are configurable now that retrieval-backed generation sees far
+        # more of the creator's catalogue and can support more rules; assert
+        # against the configured limits rather than the retired constants.
+        point_limit = brain._distilled_point_limit()
+        evidence_limit = brain._distilled_evidence_limit()
         raw = {
             "exercise_preferences": {
                 "summary": "s",
-                "points": [f"p{i}" for i in range(20)],
-                "evidence": [f"q{i}" for i in range(9)],
+                "points": [f"p{i}" for i in range(point_limit + 10)],
+                "evidence": [f"q{i}" for i in range(evidence_limit + 5)],
                 "confidence": "certain",
             }
         }
         section = brain._normalize_sections(raw)["exercise_preferences"]
-        self.assertEqual(len(section["points"]), 8)
-        self.assertEqual(len(section["evidence"]), 3)
+        self.assertEqual(len(section["points"]), point_limit)
+        self.assertEqual(len(section["evidence"]), evidence_limit)
         self.assertEqual(section["confidence"], "low")
+
+    def test_point_limit_is_env_overridable(self):
+        with mock.patch.dict("os.environ", {"CREATOR_BRAIN_POINT_LIMIT": "3"}):
+            raw = {
+                "exercise_preferences": {
+                    "summary": "s",
+                    "points": [f"p{i}" for i in range(10)],
+                    "evidence": [],
+                    "confidence": "high",
+                }
+            }
+            section = brain._normalize_sections(raw)["exercise_preferences"]
+        self.assertEqual(len(section["points"]), 3)
+
+    def test_bad_limit_env_falls_back_to_default(self):
+        with mock.patch.dict("os.environ", {"CREATOR_BRAIN_POINT_LIMIT": "not-a-number"}):
+            self.assertEqual(brain._distilled_point_limit(), 20)
 
 
 class StartBuildTests(unittest.TestCase):

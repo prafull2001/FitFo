@@ -80,6 +80,9 @@ from app.services.program_agent_v2_split_selection import (
     initial_planning_blockers,
     select_initial_split,
 )
+from app.services.program_agent_v2_skeleton_builder import (
+    augmented_skeleton_for_context,
+)
 from app.services.program_agent_v2_splits import SplitSkeleton, get_split_skeleton
 
 _LOG = logging.getLogger(__name__)
@@ -462,6 +465,9 @@ def _run_program_agent_v2_preview_impl(
         try:
             split_selection = select_initial_split(context)
             split = get_split_skeleton(split_selection.split_id)
+            split, augmentation_reasons = augmented_skeleton_for_context(
+                context, split
+            )
         except Exception as exc:  # noqa: BLE001
             _LOG.exception("program_agent_v2 preview split failed")
             stages[1] = _stage(
@@ -487,6 +493,8 @@ def _run_program_agent_v2_preview_impl(
             PreviewStage.SPLIT,
             PreviewStageStatus.SUCCEEDED,
             f"selected {split_selection.split_id.value}",
+            # Coaches need to see which slots the volume ledger added and why.
+            issues=augmentation_reasons,
             duration_ms=_ms_since(t1),
         )
 

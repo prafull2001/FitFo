@@ -27,7 +27,7 @@ export function CoachingPageHeader({
 
   return (
     <View style={[s.header, style]}>
-      <View style={{ gap: 6 }}>
+      <View style={{ gap: 3 }}>
         <Text style={s.eyebrow}>{eyebrow}</Text>
         <View style={s.titleBlock}>
           <Text style={s.title} numberOfLines={2}>

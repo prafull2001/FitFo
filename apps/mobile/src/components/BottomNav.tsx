@@ -9,6 +9,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { CoachIcon } from "./icons/CoachIcon";
 import { getTheme, type ThemeMode } from "../theme";
 import type { AppTab } from "../types";
 
@@ -22,8 +23,10 @@ interface BottomNavProps {
 type TabConfig = {
   key: AppTab;
   label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  activeIcon: keyof typeof Ionicons.glyphMap;
+  icon?: keyof typeof Ionicons.glyphMap;
+  activeIcon?: keyof typeof Ionicons.glyphMap;
+  /** Custom mark (e.g. coach.svg) instead of an Ionicons glyph. */
+  customIcon?: "coach";
 };
 
 const tabs: TabConfig[] = [
@@ -36,8 +39,7 @@ const tabs: TabConfig[] = [
   {
     key: "coaching",
     label: "Coaching",
-    icon: "people-outline",
-    activeIcon: "people",
+    customIcon: "coach",
   },
 ];
 
@@ -84,11 +86,15 @@ export function BottomNav({
                 isActive ? styles.iconWrapActive : null,
               ]}
             >
-              <Ionicons
-                color={iconColor}
-                name={isActive ? tab.activeIcon : tab.icon}
-                size={isActive ? 25 : 23}
-              />
+              {tab.customIcon === "coach" ? (
+                <CoachIcon color={iconColor} size={isActive ? 28 : 26} />
+              ) : (
+                <Ionicons
+                  color={iconColor}
+                  name={(isActive ? tab.activeIcon : tab.icon) ?? "ellipse"}
+                  size={isActive ? 25 : 23}
+                />
+              )}
             </View>
           </Pressable>
         );

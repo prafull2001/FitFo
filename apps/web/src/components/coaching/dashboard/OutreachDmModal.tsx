@@ -14,6 +14,7 @@ import {
   type WebinarRecipient,
 } from "@/lib/coachingApi";
 import {
+  ChatMessageAttachments,
   chatMessageGroupStart,
   CoachingChatMessageRow,
 } from "../CoachingChatMessage";
@@ -235,6 +236,14 @@ export function OutreachDmModal({
                         prev.map((item) => (item.id === m.id ? { ...item, ...patch } : item)),
                       );
                     }}
+                    attachments={
+                      m.attachments.length > 0 ? (
+                        <ChatMessageAttachments
+                          attachments={m.attachments}
+                          messageType={m.message_type}
+                        />
+                      ) : null
+                    }
                   />
                 </div>
               ))

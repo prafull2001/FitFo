@@ -246,15 +246,25 @@ def upsert_content_source(
     original_url: str,
     caption: Optional[str] = None,
     apify_meta: Optional[dict[str, Any]] = None,
+    source_type: str = "tiktok_video",
+    published_at: Optional[str] = None,
+    author_handle: Optional[str] = None,
+    content_item_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """
-    Insert a source row, or fetch the existing one for (platform, video_id).
-    Re-running discovery is idempotent.
+    Insert a source row, or fetch the existing one for
+    (creator_id, platform, platform_video_id). Re-running discovery is idempotent.
+
+    The lookup is creator-scoped on purpose: the original key was global
+    (platform, video_id), which let a second creator inherit the first
+    creator's row when both referenced the same video. See migration
+    sql/210_creator_brain_ingestion.sql.
     """
     supa = get_supabase()
     existing = (
         supa.table("content_sources")
         .select("*")
+        .eq("creator_id", creator_id)
         .eq("platform", platform)
         .eq("platform_video_id", platform_video_id)
         .limit(1)
@@ -268,13 +278,38 @@ def upsert_content_source(
         "platform": platform,
         "platform_video_id": platform_video_id,
         "original_url": original_url,
+        "source_type": source_type,
     }
     if caption is not None:
         payload["caption"] = caption
     if apify_meta is not None:
         payload["apify_meta"] = apify_meta
+    if published_at is not None:
+        payload["published_at"] = published_at
+    if author_handle is not None:
+        payload["author_handle"] = author_handle
+    if content_item_id is not None:
+        payload["content_item_id"] = content_item_id
 
-    result = supa.table("content_sources").insert(payload).execute()
+    try:
+        result = supa.table("content_sources").insert(payload).execute()
+    except Exception as exc:  # noqa: BLE001
+        # Concurrent writer won the unique index; re-read rather than fail.
+        text = str(exc).lower()
+        if "23505" not in text and "duplicate key" not in text:
+            raise
+        again = (
+            supa.table("content_sources")
+            .select("*")
+            .eq("creator_id", creator_id)
+            .eq("platform", platform)
+            .eq("platform_video_id", platform_video_id)
+            .limit(1)
+            .execute()
+        )
+        if again.data:
+            return again.data[0]
+        raise
     if not result.data:
         raise RuntimeError("Supabase insert (content_sources) returned no data")
     return result.data[0]
@@ -316,6 +351,7 @@ def list_content_sources(
     *,
     creator_id: Optional[str] = None,
     processed_status: Optional[str] = None,
+    source_type: Optional[str] = None,
     limit: int = 200,
 ) -> list[dict[str, Any]]:
     supa = get_supabase()
@@ -324,6 +360,8 @@ def list_content_sources(
         query = query.eq("creator_id", creator_id)
     if processed_status is not None:
         query = query.eq("processed_status", processed_status)
+    if source_type is not None:
+        query = query.eq("source_type", source_type)
     result = query.order("created_at", desc=True).limit(limit).execute()
     return list(result.data or [])
 
@@ -352,19 +390,25 @@ def insert_chunks(
     supa = get_supabase()
     payload: list[dict[str, Any]] = []
     for chunk in chunks:
-        payload.append(
-            {
-                "source_id": source_id,
-                "chunk_index": chunk["chunk_index"],
-                "chunk_text": chunk["chunk_text"],
-                "chunk_type": chunk.get("chunk_type"),
-                "exercise": chunk.get("exercise") or [],
-                "muscle_group": chunk.get("muscle_group") or [],
-                "equipment": chunk.get("equipment") or [],
-                "goal": chunk.get("goal") or [],
-                "approval_status": chunk.get("approval_status") or "pending",
-            }
-        )
+        row: dict[str, Any] = {
+            "source_id": source_id,
+            "chunk_index": chunk["chunk_index"],
+            "chunk_text": chunk["chunk_text"],
+            "chunk_type": chunk.get("chunk_type"),
+            "exercise": chunk.get("exercise") or [],
+            "muscle_group": chunk.get("muscle_group") or [],
+            "equipment": chunk.get("equipment") or [],
+            "goal": chunk.get("goal") or [],
+            "approval_status": chunk.get("approval_status") or "pending",
+        }
+        # Creator Brain knowledge metadata (211). Omitted rather than sent as
+        # null when absent, so the admin chatbot's inserts are unchanged.
+        for key in ("topic", "posted_at", "engagement"):
+            if chunk.get(key) is not None:
+                row[key] = chunk[key]
+        if chunk.get("is_creator_authored") is not None:
+            row["is_creator_authored"] = bool(chunk["is_creator_authored"])
+        payload.append(row)
     if not payload:
         return []
     result = supa.table("content_chunks").insert(payload).execute()
@@ -410,6 +454,17 @@ def list_chunks_for_source(source_id: str) -> list[dict[str, Any]]:
         .execute()
     )
     return list(result.data or [])
+
+
+def delete_chunks_for_source(source_id: str) -> int:
+    """Drop every chunk for a source. Embeddings cascade.
+
+    Lets a re-index be idempotent: a retry replaces the source's chunks instead
+    of inserting a second copy alongside the first.
+    """
+    supa = get_supabase()
+    result = supa.table("content_chunks").delete().eq("source_id", source_id).execute()
+    return len(result.data or [])
 
 
 def list_chunks_by_status(

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2, Mic, Play, Square, Trash2, Upload } from "lucide-react";
 
 import {
@@ -15,7 +15,7 @@ import { DASHBOARD } from "./dashboard/dashboardTheme";
 
 /** Script the coach reads so the clone hears varied pitch and pacing. */
 const SAMPLE_SCRIPT =
-  "Hey, it's your coach. Great work this week — I looked through your logs and " +
+  "Hey, it's your coach. Great work this week. I looked through your logs and " +
   "your squat depth is looking much better. Let's keep the same weights on " +
   "Monday, then push a little heavier on Thursday. If anything feels off in " +
   "your knees, message me and we'll adjust the plan.";
@@ -32,7 +32,7 @@ const VOICE_ERRORS: Record<string, string> = {
     "Voice messages aren't enabled on this server yet. Ask an admin to set ELEVENLABS_API_KEY.",
   elevenlabs_unauthorized:
     "The ElevenLabs API key was rejected. Ask an admin to check the key.",
-  elevenlabs_rate_limited: "ElevenLabs is rate limiting right now — try again shortly.",
+  elevenlabs_rate_limited: "ElevenLabs is rate limiting right now. Try again shortly.",
   no_samples: "Record or upload at least one clip first.",
   too_many_samples: "Use 5 clips or fewer.",
   sample_too_large: "One of those clips is too big. Keep each under 10 MB.",
@@ -101,12 +101,6 @@ export function CoachVoiceSetupCard() {
     void load();
   }, [load]);
 
-  // Key lives on the API only — /me/voice.configured is the client-side signal.
-  useEffect(() => {
-    if (loading) return;
-    console.log({ elevenLabsConfigured: Boolean(status?.configured) });
-  }, [loading, status?.configured]);
-
   const stopTimer = useCallback(() => {
     if (timerRef.current != null) {
       window.clearInterval(timerRef.current);
@@ -114,8 +108,6 @@ export function CoachVoiceSetupCard() {
     }
   }, []);
 
-  // Release the mic, the tick timer, and any object URL if the card unmounts
-  // mid-recording (e.g. the coach closes the settings row).
   useEffect(() => {
     return () => {
       stopTimer();
@@ -164,7 +156,7 @@ export function CoachVoiceSetupCard() {
       });
       chunksRef.current = [];
       if (seconds < MIN_RECORD_SECONDS) {
-        setError(`That clip was too short — read for at least ${MIN_RECORD_SECONDS} seconds.`);
+        setError(`That clip was too short. Read for at least ${MIN_RECORD_SECONDS} seconds.`);
         return;
       }
       const extension = blob.type.includes("mp4") ? "mp4" : "webm";
@@ -189,16 +181,61 @@ export function CoachVoiceSetupCard() {
 
   const addFiles = useCallback(
     (fileList: FileList | null) => {
-      if (!fileList?.length) return;
+      if (!fileList?.length) {
+        setError("No files were selected. Pick an MP3, M4A, WAV, or MP4 clip.");
+        return;
+      }
       setError(null);
+      setNotice(null);
       const max = status?.max_samples ?? 5;
+      const picked = Array.from(fileList);
       setSamples((prev) => {
         const next = [...prev];
-        for (const file of Array.from(fileList)) {
-          if (next.length >= max) break;
-          next.push({ file, label: file.name, seconds: null });
+        const room = Math.max(0, max - next.length);
+        const accepted: Sample[] = [];
+        let skippedUnsupported = 0;
+        let skippedOversize = 0;
+        for (const file of picked) {
+          if (accepted.length >= room) break;
+          const name = (file.name || "").toLowerCase();
+          const type = (file.type || "").toLowerCase();
+          const looksAudio =
+            type.startsWith("audio/") ||
+            type === "video/mp4" ||
+            type === "video/quicktime" ||
+            type === "application/octet-stream" ||
+            type === "" ||
+            /\.(mp3|m4a|mp4|wav|webm|ogg|mov)$/i.test(name);
+          if (!looksAudio) {
+            skippedUnsupported += 1;
+            continue;
+          }
+          if (file.size > 10 * 1024 * 1024) {
+            skippedOversize += 1;
+            continue;
+          }
+          accepted.push({
+            file,
+            label: file.name || `Clip ${next.length + accepted.length + 1}`,
+            seconds: null,
+          });
         }
-        return next;
+        const added = accepted.length;
+        if (added === 0 && skippedUnsupported > 0) {
+          setError("Those files weren't audio. Use MP3, M4A, WAV, or MP4.");
+        } else if (added === 0 && skippedOversize > 0) {
+          setError("Those clips were over 10 MB. Keep each under 10 MB.");
+        } else if (skippedUnsupported > 0 || skippedOversize > 0) {
+          setError("Some clips were skipped (wrong type or over 10 MB).");
+          setNotice(added === 1 ? "1 clip added." : `${added} clips added.`);
+        } else if (added > 0) {
+          setNotice(
+            added === 1
+              ? "Clip added. Create your voice when you're ready."
+              : `${added} clips added. Create your voice when you're ready.`,
+          );
+        }
+        return added > 0 ? [...next, ...accepted] : next;
       });
       if (fileInputRef.current) fileInputRef.current.value = "";
     },
@@ -267,92 +304,125 @@ export function CoachVoiceSetupCard() {
 
   if (loading) {
     return (
-      <p className="text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
+      <p className="text-[13px]" style={{ color: DASHBOARD.textMuted }}>
         Loading voice settings…
       </p>
     );
   }
 
   if (status && !status.configured) {
+    const providerOk = status.provider_configured === true;
+    const schemaOk = status.schema_ready !== false;
+    const knowsProvider =
+      typeof status.provider_configured === "boolean" ||
+      typeof status.schema_ready === "boolean";
+    let message: ReactNode;
+    if (knowsProvider && providerOk && !schemaOk) {
+      message = (
+        <>
+          Your ElevenLabs key is set, but the database still needs migration{" "}
+          <code className="rounded bg-white/10 px-1 py-0.5">
+            sql/209_coaching_coach_voice.sql
+          </code>
+          . Apply that on the coaching Supabase, then refresh this page.
+        </>
+      );
+    } else if (knowsProvider && !providerOk && schemaOk) {
+      message = (
+        <>
+          Voice messages aren&apos;t enabled on this server yet. An admin needs to set{" "}
+          <code className="rounded bg-white/10 px-1 py-0.5">ELEVENLABS_API_KEY</code>{" "}
+          on the API host before you can clone your voice.
+        </>
+      );
+    } else {
+      message = (
+        <>
+          Voice messages aren&apos;t ready yet. An admin needs to set{" "}
+          <code className="rounded bg-white/10 px-1 py-0.5">ELEVENLABS_API_KEY</code>{" "}
+          and apply{" "}
+          <code className="rounded bg-white/10 px-1 py-0.5">
+            sql/209_coaching_coach_voice.sql
+          </code>
+          .
+        </>
+      );
+    }
     return (
-      <p className="text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
-        Voice messages aren&apos;t enabled on this server yet. An admin needs to set{" "}
-        <code className="rounded bg-white/10 px-1 py-0.5">ELEVENLABS_API_KEY</code> before
-        you can clone your voice.
+      <p className="text-[13px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+        {message}
       </p>
     );
   }
 
   const maxSamples = status?.max_samples ?? 5;
   const atSampleLimit = samples.length >= maxSamples;
+  const canCreate = samples.length > 0 && busy === null && !recording;
 
-  return (
-    <div className="space-y-4">
+  const body = (
+    <div className="space-y-5">
       {status?.has_voice ? (
         <div
-          className="rounded-lg border px-4 py-3.5"
-          style={{ borderColor: DASHBOARD.borderStrong, background: DASHBOARD.elevated }}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3.5"
+          style={{ background: DASHBOARD.elevated }}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[14px] font-bold" style={{ color: DASHBOARD.text }}>
-                {status.voice_name || "Your voice"}
-              </p>
-              <p className="mt-0.5 text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
-                {status.needs_verification
-                  ? "Pending verification at ElevenLabs"
-                  : "Ready — use the mic button in any client thread"}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={playPreview}
-                disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[12.5px] font-semibold transition hover:bg-white/5 disabled:opacity-50"
-                style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.text }}
-              >
-                {busy === "preview" ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Play size={14} />
-                )}
-                Preview
-              </button>
-              <button
-                type="button"
-                onClick={removeVoice}
-                disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[12.5px] font-semibold text-red-400 transition hover:bg-red-500/10 disabled:opacity-50"
-                style={{ borderColor: DASHBOARD.borderStrong }}
-              >
-                {busy === "delete" ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Trash2 size={14} />
-                )}
-                Delete
-              </button>
-            </div>
+          <div className="min-w-0">
+            <p className="text-[14px] font-bold" style={{ color: DASHBOARD.text }}>
+              {status.voice_name || "Your voice"}
+            </p>
+            <p className="mt-0.5 text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
+              {status.needs_verification
+                ? "Pending verification at ElevenLabs"
+                : "Ready. Use the mic in any client thread."}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={playPreview}
+              disabled={busy !== null}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[12.5px] font-semibold text-black transition hover:opacity-90 disabled:opacity-50"
+              style={{ background: DASHBOARD.accent }}
+            >
+              {busy === "preview" ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Play size={14} />
+              )}
+              Preview
+            </button>
+            <button
+              type="button"
+              onClick={removeVoice}
+              disabled={busy !== null}
+              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[12.5px] font-semibold transition hover:bg-white/5 disabled:opacity-50"
+              style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.textMuted }}
+            >
+              {busy === "delete" ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Trash2 size={14} />
+              )}
+              Delete
+            </button>
           </div>
         </div>
       ) : null}
 
       <div className="space-y-3">
         <div>
-          <p className="text-[13px] font-bold" style={{ color: DASHBOARD.text }}>
-            {status?.has_voice ? "Re-record your voice" : "Record your voice"}
+          <p className="text-[14px] font-bold" style={{ color: DASHBOARD.text }}>
+            {status?.has_voice ? "Replace your voice" : "Record your voice"}
           </p>
-          <p className="mt-1 text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
-            Read the script below in a quiet room, in the tone you&apos;d use with a
-            client. 30–90 seconds is plenty. One clean clip beats several noisy ones.
+          <p className="mt-1 text-[13px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+            Read the script in a quiet room, in the tone you&apos;d use with a client.
+            About 30 to 90 seconds is plenty.
           </p>
         </div>
 
         <p
-          className="rounded-lg border px-3.5 py-3 text-[13px] italic leading-relaxed"
+          className="rounded-xl px-4 py-3.5 text-[13px] leading-relaxed"
           style={{
-            borderColor: DASHBOARD.borderStrong,
             background: DASHBOARD.elevated,
             color: DASHBOARD.textSecondary,
           }}
@@ -365,34 +435,39 @@ export function CoachVoiceSetupCard() {
             type="button"
             onClick={recording ? stopRecording : startRecording}
             disabled={busy !== null || (atSampleLimit && !recording)}
-            className="inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-[13px] font-bold text-white transition disabled:opacity-50"
-            style={{ background: recording ? "#dc2626" : DASHBOARD.blue }}
+            className="inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-[13px] font-bold transition disabled:opacity-50"
+            style={{
+              background: recording ? DASHBOARD.red : DASHBOARD.accent,
+              color: recording ? "#fff" : "#000",
+            }}
           >
             {recording ? <Square size={15} /> : <Mic size={15} />}
             {recording ? `Stop (${formatSeconds(elapsed)})` : "Record"}
           </button>
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="audio/*,video/mp4,.m4a,.mp3,.wav"
-            multiple
-            className="hidden"
-            onChange={(event) => addFiles(event.target.files)}
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={busy !== null || recording || atSampleLimit}
-            className="inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-[13px] font-semibold transition hover:bg-white/5 disabled:opacity-50"
+          <label
+            className={`relative inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-[13px] font-semibold transition ${
+              busy !== null || recording || atSampleLimit
+                ? "cursor-not-allowed opacity-50"
+                : "cursor-pointer hover:bg-white/5"
+            }`}
             style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.text }}
           >
             <Upload size={15} />
             Upload clip
-          </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="audio/*,audio/mpeg,audio/mp4,audio/m4a,audio/wav,audio/webm,video/mp4,video/quicktime,.mp3,.m4a,.mp4,.wav,.webm,.ogg,.mov"
+              multiple
+              disabled={busy !== null || recording || atSampleLimit}
+              className="absolute inset-0 cursor-pointer opacity-0"
+              onChange={(event) => addFiles(event.target.files)}
+            />
+          </label>
 
-          <span className="text-[12px]" style={{ color: DASHBOARD.textMuted }}>
-            {samples.length}/{maxSamples} clips
+          <span className="ml-auto text-[12px]" style={{ color: DASHBOARD.textMuted }}>
+            {samples.length}/{maxSamples}
           </span>
         </div>
 
@@ -401,8 +476,8 @@ export function CoachVoiceSetupCard() {
             {samples.map((sample, index) => (
               <li
                 key={`${sample.label}-${index}`}
-                className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2"
-                style={{ borderColor: DASHBOARD.borderStrong }}
+                className="flex items-center justify-between gap-3 rounded-lg px-3 py-2"
+                style={{ background: DASHBOARD.elevated }}
               >
                 <span
                   className="min-w-0 truncate text-[12.5px]"
@@ -417,7 +492,8 @@ export function CoachVoiceSetupCard() {
                     setSamples((prev) => prev.filter((_, i) => i !== index))
                   }
                   disabled={busy !== null}
-                  className="shrink-0 text-[12px] font-semibold text-red-400 transition hover:underline disabled:opacity-50"
+                  className="shrink-0 text-[12px] font-semibold transition hover:underline disabled:opacity-50"
+                  style={{ color: DASHBOARD.accentSoft }}
                 >
                   Remove
                 </button>
@@ -429,9 +505,12 @@ export function CoachVoiceSetupCard() {
         <button
           type="button"
           onClick={submitClone}
-          disabled={busy !== null || recording || samples.length === 0}
-          className="inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-[13px] font-bold text-white transition disabled:opacity-50"
-          style={{ background: DASHBOARD.blue }}
+          disabled={!canCreate}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-[13px] font-bold transition disabled:opacity-40"
+          style={{
+            background: canCreate ? DASHBOARD.accent : DASHBOARD.elevated,
+            color: canCreate ? "#000" : DASHBOARD.textMuted,
+          }}
         >
           {busy === "clone" ? <Loader2 size={15} className="animate-spin" /> : null}
           {busy === "clone"
@@ -450,9 +529,11 @@ export function CoachVoiceSetupCard() {
       ) : null}
 
       <p className="text-[11.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
-        Only clone your own voice. Clips are sent to ElevenLabs to build the model and
-        aren&apos;t stored by FitFo.
+        Only clone your own voice. Clips go to ElevenLabs to build the model and aren&apos;t
+        stored by FitFo.
       </p>
     </div>
   );
+
+  return body;
 }

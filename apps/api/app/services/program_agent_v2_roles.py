@@ -635,6 +635,13 @@ CORE_ROLES: tuple[ProgramRoleId, ...] = (
     ProgramRoleId.CORE_ANTI_EXTENSION,
 )
 
+# Hip abduction/adduction. ROLE_COVERAGE_REQUIREMENTS forces the catalog to
+# carry candidates for both, so they must be reachable from some slot.
+HIP_ISOLATION_ROLES: tuple[ProgramRoleId, ...] = (
+    ProgramRoleId.HIP_ABDUCTION_ISOLATION,
+    ProgramRoleId.HIP_ADDUCTION_ISOLATION,
+)
+
 FULL_BODY_OPTIONAL_ROLES: tuple[ProgramRoleId, ...] = (
     ProgramRoleId.CHEST_ISOLATION,
     ProgramRoleId.LAT_ISOLATION,
@@ -642,6 +649,10 @@ FULL_BODY_OPTIONAL_ROLES: tuple[ProgramRoleId, ...] = (
     ProgramRoleId.BICEPS_SUPINATED_ISOLATION,
     ProgramRoleId.TRICEPS_PRESSDOWN_ISOLATION,
     ProgramRoleId.CALF_ISOLATION,
+    # Direct leg isolation: without these a full-body split can only reach
+    # hamstrings and quads through its compound hinge and squat slots.
+    ProgramRoleId.HAMSTRING_ISOLATION,
+    ProgramRoleId.QUAD_ISOLATION,
     ProgramRoleId.CORE_FLEXION,
     ProgramRoleId.CORE_ANTI_EXTENSION,
 )

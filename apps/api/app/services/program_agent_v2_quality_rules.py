@@ -58,6 +58,11 @@ from app.services.program_agent_v2_schedule import (
 from app.services.program_agent_v2_split_selection import SplitSelection
 from app.services.program_agent_v2_splits import SplitSkeleton
 from app.services.program_agent_v2_taxonomy import ProgramRoleId, SplitId, role_rep_range
+from app.services.program_agent_v2_volume_ledger import (
+    build_weekly_volume_targets,
+    compute_volume_deficits,
+    measure_weekly_volume,
+)
 
 PRESS_ROLES = frozenset(
     {
@@ -1621,6 +1626,54 @@ def collect_explainability_findings(
     return findings
 
 
+def collect_volume_ledger_findings(
+    *,
+    context: ProgramAgentV2Context,
+    assembled: AssembledInitialWeek,
+    enforced: bool,
+) -> list[QualityFinding]:
+    """One finding per enforced weekly volume floor the week fails to reach.
+
+    ``enforced`` only controls severity: the deficits themselves are always the
+    enforced-floor groups, so flipping the flag never changes which groups are
+    reported, just whether they reject the program.
+    """
+    targets = build_weekly_volume_targets(context)
+    actual = measure_weekly_volume(assembled)
+    deficits = compute_volume_deficits(targets, actual, enforced_only=True)
+
+    severity = (
+        QualityFindingSeverity.HARD_FAILURE
+        if enforced
+        else QualityFindingSeverity.INFO
+    )
+    findings: list[QualityFinding] = []
+    for deficit in deficits:
+        findings.append(
+            finding(
+                code=QualityFindingCode.WEEKLY_VOLUME_FLOOR_UNMET,
+                severity=severity,
+                category=QualityFindingCategory.MOVEMENT_BALANCE,
+                message=(
+                    f"{deficit.group.value} receives {deficit.actual_direct_sets} "
+                    f"direct sets/week, floor is {deficit.min_direct_sets}"
+                ),
+                # Findings are deduped and identity-checked on
+                # (code, workout_id, slot_id, exercise_id, role_id). A ledger
+                # deficit is week-wide, so the group is namespaced into slot_id
+                # to keep one finding per group instead of collapsing to one.
+                slot_id=f"volume_group:{deficit.group.value}",
+                evidence=(
+                    f"group:{deficit.group.value}",
+                    f"actual:{deficit.actual_direct_sets}",
+                    f"floor:{deficit.min_direct_sets}",
+                    f"shortfall:{deficit.shortfall_sets}",
+                ),
+            )
+        )
+    return findings
+
+
 def dedupe_findings(findings: Iterable[QualityFinding]) -> list[QualityFinding]:
     out: list[QualityFinding] = []
     seen: set[tuple] = set()
@@ -1763,8 +1816,20 @@ def score_dimensions(
     else:
         s2, r2 = 2, "all sets, reps, effort, and role mappings valid"
 
-    # 3 split/role
-    if hard_structure or QualityFindingCode.SPLIT_STRUCTURE_MISMATCH in by_code:
+    # 3 split/role — an unmet weekly volume floor is a coverage failure of the
+    # skeleton, so it scores here even though its category is movement balance.
+    # Only the enforced (hard-failure) variant moves the score; the advisory
+    # INFO variant is reported without penalising the program.
+    volume_floor_hard = any(
+        f.code == QualityFindingCode.WEEKLY_VOLUME_FLOOR_UNMET
+        and f.severity == QualityFindingSeverity.HARD_FAILURE
+        for f in findings
+    )
+    if (
+        hard_structure
+        or QualityFindingCode.SPLIT_STRUCTURE_MISMATCH in by_code
+        or volume_floor_hard
+    ):
         s3, r3 = 0, "structural hard failure present"
     elif any(
         f.code
@@ -1925,8 +1990,24 @@ def score_dimensions(
             dimension=QualityDimension.SPLIT_AND_ROLE_COVERAGE,
             score=s3,
             rationale=r3,
-            finding_codes=_codes_for(
-                QualityFindingCategory.STRUCTURE, QualityFindingCategory.SCHEDULE
+            finding_codes=tuple(
+                dict.fromkeys(
+                    (
+                        *_codes_for(
+                            QualityFindingCategory.STRUCTURE,
+                            QualityFindingCategory.SCHEDULE,
+                        ),
+                        *(
+                            (QualityFindingCode.WEEKLY_VOLUME_FLOOR_UNMET,)
+                            if any(
+                                f.code
+                                == QualityFindingCode.WEEKLY_VOLUME_FLOOR_UNMET
+                                for f in findings
+                            )
+                            else ()
+                        ),
+                    )
+                )
             ),
         ),
         QualityDimensionScore(

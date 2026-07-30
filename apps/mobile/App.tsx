@@ -427,9 +427,10 @@ import {
 } from "./src/lib/fitfo";
 import {
   coachingLogsFromSession,
-  coachingWorkoutNamesMatch,
+  coachingSessionAlreadyCoversPlanDay,
   coachingWorkoutToPlan,
   coachingWorkoutToRoutine,
+  findCoachingPlanDayByCompletedWorkout,
   findCoachingPlanDayByName,
   parseCoachingSessionNotes,
   sessionKeyForCoachingWorkout,
@@ -3994,6 +3995,9 @@ export default function App() {
   // row (library start, failed write, stale alreadyDone skip). Reconcile recent
   // matching titles so Training plan / Up next stay in sync — not just today
   // (users often notice yesterday’s Upper/Lower B still showing incomplete).
+  // Attribute each history title to the program week that contained its
+  // completed_at (via start_date), not always current_week — otherwise week-1
+  // Upper/Lower B can paint week-2 B done after rollover.
   const coachingSessionHealAttemptedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!accessToken || !coachingMe?.linked || !coachingMe.program) return;
@@ -4013,23 +4017,15 @@ export default function App() {
       ) {
         continue;
       }
-      const matched = findCoachingPlanDayByName(program, week, workout.title);
+      const matched = findCoachingPlanDayByCompletedWorkout(
+        program,
+        workout.title,
+        workout.completed_at,
+        week,
+      );
       if (!matched) continue;
       const key = sessionKeyForCoachingWorkout(matched.week, matched.day);
-      const already = sessions.some((s) => {
-        if (!s.completed_at) return false;
-        const meta = parseCoachingSessionNotes(s.notes);
-        const sessionWeek = meta.week ?? matched.week;
-        const sessionDay = meta.day ?? s.day;
-        if (
-          sessionDay != null &&
-          sessionKeyForCoachingWorkout(sessionWeek, sessionDay) === key
-        ) {
-          return true;
-        }
-        return coachingWorkoutNamesMatch(matched.name, meta.name);
-      });
-      if (already) continue;
+      if (coachingSessionAlreadyCoversPlanDay(sessions, matched)) continue;
       if (coachingSessionHealAttemptedRef.current.has(key)) continue;
       coachingSessionHealAttemptedRef.current.add(key);
 

@@ -33,6 +33,8 @@ function gatewayTimeoutMs(pathname: string): number {
     path.endsWith("/replay") ||
     path === "me/vsl" ||
     path.endsWith("/me/vsl") ||
+    path === "me/voice/clone" ||
+    path.endsWith("/me/voice/clone") ||
     path.endsWith("/process-notes") ||
     // PDF client imports run an LLM extraction pass server-side.
     path.startsWith("migrations")

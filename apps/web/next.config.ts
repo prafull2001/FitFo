@@ -2,6 +2,7 @@ import path from "path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: ["127.0.0.1"],
   // This app lives in a pnpm monorepo; pin Turbopack's root to the repo root so
   // the hoisted `next` package (in the root .pnpm store) is inside the root and
   // resolvable in dev.

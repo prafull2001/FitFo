@@ -42,6 +42,7 @@ from app.routers import (
     coaching_referral,
     coaching_voice,
     community_programming,
+    creator_brain_import,
     admin_user_recovery,
     admin_user_streak,
     admin_user_subscription,
@@ -210,6 +211,7 @@ app.include_router(coaching_coach.router)
 app.include_router(coaching_migrations.router)
 app.include_router(coaching_chat.router)
 app.include_router(coaching_voice.router)
+app.include_router(creator_brain_import.router)
 app.include_router(coaching_admin.router)
 app.include_router(coaching_client.router)
 app.include_router(coaching_client_chat.router)

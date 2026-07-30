@@ -933,9 +933,11 @@ class PreviewFixtureTests(unittest.TestCase):
                         )
                     elif inject == "size_reduce":
                         # Ceiling sits between the diagnostics-stripped size
-                        # (~26 KB for six 5-slot days) and the full response
-                        # (~65 KB) so truncation must occur without erroring.
-                        _patch(contracts_mod, "MAX_PREVIEW_RESPONSE_BYTES", 30_000)
+                        # (~77 KB for six 6-7 slot days) and the full response
+                        # (~84 KB) so truncation must occur without erroring.
+                        # Recalibrated when the volume ledger widened the
+                        # six-day skeletons from five slots per day.
+                        _patch(contracts_mod, "MAX_PREVIEW_RESPONSE_BYTES", 80_000)
                     elif inject == "size_too_large":
                         _patch(contracts_mod, "MAX_PREVIEW_RESPONSE_BYTES", 200)
 

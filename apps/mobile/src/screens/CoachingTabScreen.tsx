@@ -11,7 +11,10 @@ import {
   CardioTimerScreen,
   type CoachingCardioFinishArgs,
 } from "../components/coachhub/CardioTimerScreen";
-import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
+import {
+  PublicLiveBanner,
+  usePublicLiveSessions,
+} from "../components/coachhub/PublicLiveBanner";
 import {
   CoachingBottomNav,
   type CoachingSection,
@@ -202,14 +205,24 @@ export function CoachingTabScreen({
   // older /me roster row (e.g. Jesse) when the member just joined Gabe.
   const planCoach = planEntitlement?.coach ?? null;
   const sameCoachAsMe = Boolean(planCoach?.id && planCoach.id === me.coach?.id);
+  const planCommunityName =
+    hub?.communities?.find((community) => community.coachId === planCoach?.id)?.name ??
+    hub?.communities?.[0]?.name ??
+    null;
   const coachName = formatCoachDisplayName({
     coachName: planCoach?.name ?? me.coach?.name,
     brandName: sameCoachAsMe || !planCoach ? me.coach?.brand_name : null,
     handle: planCoach?.handle ?? me.coach?.handle,
-    communityName:
-      hub?.communities?.find((community) => community.coachId === planCoach?.id)?.name ??
-      hub?.communities?.[0]?.name,
+    communityName: planCommunityName,
   });
+  const directCoachCount = planEntitlement?.directCoaches?.length ?? 0;
+  const duoAvatarUrls = useMemo(() => {
+    const fromDirect = (planEntitlement?.directCoaches ?? [])
+      .map((coach) => coach.avatarUrl?.trim())
+      .filter((url): url is string => Boolean(url));
+    if (fromDirect.length >= 2) return fromDirect.slice(0, 2);
+    return null;
+  }, [planEntitlement?.directCoaches]);
   // Community join mints a roster row; only paid/coached entitlements need intake.
   const hubReady = !hubLoading && hub !== null;
   const needsIntakeGate =
@@ -324,6 +337,10 @@ export function CoachingTabScreen({
   }, [me.program, planDelivery, section, tabActive]);
 
   const showBottomBar = !hubImmersive;
+  // Prefetch while any coaching section is open so landing on Coach doesn't
+  // insert an empty banner slot (or pop one in after fetch) and shove content down.
+  const publicLiveSessions = usePublicLiveSessions(accessToken, tabActive);
+  const hasPublicLive = publicLiveSessions.length > 0;
 
   const primaryCoachId =
     hubEntitlements[0]?.coach?.id ?? me.coach?.id ?? null;
@@ -474,9 +491,14 @@ export function CoachingTabScreen({
         embedded
         themeMode={themeMode}
         coachName={coachName}
-        coachHandle={me.coach?.handle ?? null}
-        coachId={me.coach?.id ?? null}
-        coachPhotoUrl={me.coach?.photo_url ?? null}
+        coachHandle={planCoach?.handle ?? me.coach?.handle ?? null}
+        coachId={planCoach?.id ?? me.coach?.id ?? null}
+        coachPhotoUrl={
+          planCoach?.avatarUrl ?? me.coach?.photo_url ?? null
+        }
+        communityName={planCommunityName}
+        duoAvatarUrls={duoAvatarUrls}
+        directCoachCount={directCoachCount}
         program={me.program ?? null}
         currentWeek={me.current_week ?? null}
         planDelivery={planDelivery}
@@ -566,10 +588,10 @@ export function CoachingTabScreen({
           <BackToWorkoutsChip onPress={onBackToWorkouts} themeMode={themeMode} />
         </View>
       ) : null}
-      {section === "coach" && !hubImmersive ? (
+      {section === "coach" && !hubImmersive && hasPublicLive ? (
         <View style={styles.publicLiveBannerWrap}>
           <PublicLiveBanner
-            accessToken={accessToken}
+            sessions={publicLiveSessions}
             themeMode={themeMode}
             onOpen={openPublicLives}
           />

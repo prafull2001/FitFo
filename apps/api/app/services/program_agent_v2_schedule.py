@@ -260,13 +260,60 @@ def schedule_initial_week(
     )
 
 
+def max_slots_for_minutes(available_minutes: int | None) -> int:
+    """How many slots a session of this length can carry.
+
+    ``None`` keeps the historical default of seven, so a client with unknown
+    session length sees the same structure as before.
+    """
+    if available_minutes is None:
+        return 7
+    if available_minutes < 40:
+        return 5
+    if available_minutes < 55:
+        return 6
+    if available_minutes < 75:
+        return 7
+    if available_minutes < 95:
+        return 8
+    return 10
+
+
+def _split_slots_by_time(
+    workout: WorkoutRoleSkeleton,
+    available_minutes: int | None,
+) -> tuple[tuple[RoleSlotSpec, ...], tuple[RoleSlotSpec, ...]]:
+    slots = tuple(workout.slots)
+    limit = max_slots_for_minutes(available_minutes)
+
+    # Time pressure never removes required work. Every slot in the static
+    # skeletons is required, so this keeps their behaviour unchanged; the cap
+    # only bites on the optional slots the volume-ledger augmentation appends.
+    required_count = sum(1 for slot in slots if slot.required)
+    effective = max(limit, required_count)
+    if effective >= len(slots):
+        return slots, ()
+
+    kept, dropped = slots[:effective], slots[effective:]
+    # WorkoutRoleSkeleton enforces required-before-optional, and `effective`
+    # is at least the required count, so this can only fail if that invariant
+    # is broken upstream.
+    required_dropped = [s.slot_id for s in dropped if s.required]
+    if required_dropped:
+        raise ValueError(
+            f"time truncation would drop required slots in "
+            f"{workout.workout_id}: {', '.join(required_dropped)}"
+        )
+    return kept, dropped
+
+
 def eligible_slots_for_workout(
     workout: WorkoutRoleSkeleton,
     *,
     available_minutes: int | None,
 ) -> tuple[RoleSlotSpec, ...]:
-    """Session length never limits exercise count — every slot is eligible."""
-    return tuple(workout.slots)
+    """Slots that fit the session, taken in order from the front."""
+    return _split_slots_by_time(workout, available_minutes)[0]
 
 
 def omitted_by_time_slots_for_workout(
@@ -274,8 +321,8 @@ def omitted_by_time_slots_for_workout(
     *,
     available_minutes: int | None,
 ) -> tuple[RoleSlotSpec, ...]:
-    """Session length never limits exercise count — nothing is omitted."""
-    return ()
+    """Trailing optional slots that do not fit the session."""
+    return _split_slots_by_time(workout, available_minutes)[1]
 
 
 # Public re-exports for weekday mapping consumers.
@@ -284,6 +331,7 @@ __all__ = [
     "InitialWeekSchedule",
     "schedule_initial_week",
     "eligible_slots_for_workout",
+    "max_slots_for_minutes",
     "omitted_by_time_slots_for_workout",
     "WEEKDAY_SLUGS_ORDERED",
     "WEEKDAY_INDEX_TO_SLUG",
