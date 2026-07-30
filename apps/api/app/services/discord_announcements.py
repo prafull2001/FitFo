@@ -3,17 +3,23 @@
 Posts the founding team's daily numbers to a Discord channel three times a
 day via an incoming webhook — no gateway bot process, just HTTP:
 
-  * morning  — full recap of YESTERDAY (a complete UTC day): RevenueCat +
-    Stripe + community sales, user metrics, churn, community joins, alerts.
+  * morning  — full recap of YESTERDAY (a complete UTC day): revenue, growth,
+    the subscription/trial funnel, community, alerts, data quality.
   * midday   — short pulse on today-so-far.
   * evening  — end-of-day wrap for today (the UTC day is ~96% complete at
-    the default 23:00 UTC slot), with deltas vs the 7-day average.
+    the default 23:00 UTC slot).
 
 Every number comes from `board_daily.get_daily_board()` — the same service
 behind the admin data board's Daily Ledger — so Discord and the dashboard
 can never disagree. That module's two accuracy rules are preserved here:
 today is a partial, still-accumulating UTC day (labelled "so far"), and a
-RevenueCat day that wasn't fetched renders as "—", never "$0".
+metric that wasn't measured renders as "—", never "0".
+
+Presentation: fixed-width tables in code blocks, no decorative emoji. Every
+comparison column states its basis ("prior 7d" = the 7 complete days BEFORE
+the day being reported, so a day is never averaged against itself), and
+every metric whose definition is non-obvious carries a footnote rather than
+a bare number. See `_table` for the column model.
 
 Scheduling: `run_announcements_tick()` is called every few minutes from the
 notification scheduler (leader-elected to one systemd instance). Slots are
@@ -21,24 +27,30 @@ UTC hours (`DISCORD_ANNOUNCE_HOURS_UTC`, default "12,17,23" ≈ 8am/1pm/7pm
 ET in summer) — UTC on purpose, so the "today" row a post describes is
 always the same calendar day the stats are bucketed by. A slot missed by
 more than `_POST_WINDOW_HOURS` (deploy gap, outage) is skipped for the day
-rather than posted absurdly late. Exactly-once per (slot, UTC day) is
-enforced by claiming a row in `discord_announcement_log` (migration 229)
-BEFORE posting; the claim is deleted if the webhook call fails so a later
-tick retries.
+rather than posted absurdly late; note that a slot within
+`_POST_WINDOW_HOURS` of midnight UTC gets a correspondingly shorter window,
+because posting after the rollover would label the wrong day. Exactly-once
+per (slot, UTC day) is enforced by claiming a row in
+`discord_announcement_log` (migration 229) BEFORE posting; the claim is
+deleted if the webhook call fails so a later tick retries.
 
 Config:
   DISCORD_WEBHOOK_URL              required; absent = feature off.
   DISABLE_DISCORD_ANNOUNCEMENTS=1  kill switch.
   DISCORD_ANNOUNCE_HOURS_UTC       "morning,midday,evening" UTC hours.
   DISCORD_BOT_NAME / DISCORD_BOT_AVATAR_URL  webhook display overrides.
+  DISCORD_AI_RECOMMENDATIONS=0     disable the LLM recommendations block.
+  DISCORD_AI_MODEL                 overrides OPENAI_PARSE_MODEL for this bot.
 
 Never raises from public entry points.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -56,33 +68,16 @@ _POST_WINDOW_HOURS = 4
 # while keeping the live RevenueCat Charts calls small.
 _BOARD_WINDOW_DAYS = 8
 
-_EMBED_COLORS = {"morning": 0xFFB300, "midday": 0x00B0FF, "evening": 0x7C4DFF}
+# Status-derived, not time-of-day-derived: the colour carries information.
+_COLOR_OK = 0x2E7D32       # green  — nothing flagged
+_COLOR_WARN = 0xF9A825     # amber  — at least one warn alert
+_COLOR_BAD = 0xC62828      # red    — at least one bad alert
+_COLOR_NEUTRAL = 0x546E7A  # slate  — pulse posts / degraded
 
-# Rotating openers — picked deterministically by day-of-year so the bot has
-# personality without posting differently on a retry.
-_OPENERS = {
-    "morning": (
-        "GOOD MORNING FITFO 🫡 Yesterday's damage report:",
-        "Rise and grind 🌅 — yesterday's numbers just dropped:",
-        "The Daily Ledger, hot off the press 📰",
-        "Wakey wakey, stats and eggs 🍳 Here's yesterday:",
-        "Morning crew ☕ The scoreboard from yesterday:",
-    ),
-    "midday": (
-        "Halftime report 🏀 How today's going so far:",
-        "Midday pulse check 🩺 The day so far:",
-        "Quick vibe check on today's numbers ⚡",
-        "Lunch-break leaderboard 🥪 Today so far:",
-    ),
-    "evening": (
-        "Closing bell 🔔 Here's how today went:",
-        "That's a wrap 🎬 Today's (nearly) final numbers:",
-        "Lights out soon 🌙 End-of-day report:",
-        "Locking in today's stats 🔒 The wrap:",
-    ),
-}
-
-_SPARK_CHARS = "▁▂▃▄▅▆▇█"
+# Discord hard limits (leave headroom; the API rejects the whole payload).
+_FIELD_VALUE_MAX = 1024
+_EMBED_TOTAL_MAX = 5800
+_MAX_FIELDS = 25
 
 
 # ---------------------------------------------------------------------------
@@ -98,63 +93,61 @@ def _money(cents: Optional[float]) -> str:
     return f"${dollars:,.2f}"
 
 
-def _delta_vs_avg(value: Optional[float], avg: Optional[float]) -> str:
-    """" 🟢 +23% vs 7d avg" / " 🔴 −41% vs 7d avg"; empty when unknowable."""
-    if value is None or avg is None or avg <= 0:
-        return ""
-    pct = (value - avg) / avg * 100
-    if abs(pct) < 5:
-        return "  ⚪ flat vs 7d avg"
-    arrow = "🟢 +" if pct > 0 else "🔴 −"
-    return f"  {arrow}{abs(pct):.0f}% vs 7d avg"
+def _num(value: Optional[float]) -> str:
+    """Integer-ish count; None (not-measured) is "—"."""
+    if value is None:
+        return "—"
+    return f"{value:,.0f}"
 
 
-def _spark(values: Sequence[Optional[float]]) -> str:
-    """Tiny block-char sparkline; unmeasured days render as a space."""
-    real = [v for v in values if v is not None]
-    if not real:
-        return ""
-    top = max(real)
-    if top <= 0:
-        return _SPARK_CHARS[0] * len(values)
-    out = []
-    for v in values:
-        if v is None:
-            out.append(" ")
-        else:
-            idx = round(v / top * (len(_SPARK_CHARS) - 1))
-            out.append(_SPARK_CHARS[idx])
-    return "".join(out)
+def _signed(value: Optional[float]) -> str:
+    if value is None:
+        return "—"
+    return f"{value:+,.0f}"
 
 
-def _avg7(rows: List[Dict[str, Any]], key: str) -> Optional[float]:
-    """Trailing 7-complete-day average (today, the partial day, excluded)."""
-    completed = rows[:-1] if rows else []
-    vals = [r.get(key) for r in completed[-7:] if r.get(key) is not None]
-    return (sum(vals) / len(vals)) if vals else None
+def _delta(value: Optional[float], baseline: Optional[float]) -> str:
+    """"+23%" / "-41%" / "flat" / "—". Percent change vs a baseline.
 
-
-def _revenue_delta(
-    rows: List[Dict[str, Any]],
-    stripe_cents: Optional[int],
-    rc_cents: Optional[int],
-) -> str:
-    """Delta for the revenue block, shown after the Total line.
-
-    Compares total-vs-total when RevenueCat was measured for both sides;
-    otherwise degrades to a Stripe-only comparison, labelled as such, rather
-    than passing off a Stripe delta as a total delta.
+    "flat" for <5% movement, so a rounding wobble doesn't read as a trend.
+    Returns "—" whenever the comparison is not knowable (either side missing,
+    or a zero baseline that would make the percentage meaningless).
     """
-    completed = rows[:-1] if rows else []
-    totals = [
-        (r.get("stripe_gross_cents") or 0) + r["revenuecat_gross_cents"]
-        for r in completed[-7:]
-        if r.get("revenuecat_gross_cents") is not None
+    if value is None or baseline is None or baseline <= 0:
+        return "—"
+    pct = (value - baseline) / baseline * 100
+    if abs(pct) < 5:
+        return "flat"
+    return f"{pct:+.0f}%"
+
+
+def _prior_avg(
+    rows: List[Dict[str, Any]],
+    key: str,
+    *,
+    exclude_last: int,
+    window: int = 7,
+) -> Optional[float]:
+    """Average of `key` over the `window` complete days BEFORE the reported day.
+
+    `exclude_last` drops the tail of `rows` that must not enter the baseline:
+    1 when reporting on today (drop today), 2 when reporting on yesterday
+    (drop today AND yesterday). Dropping the reported day matters — averaging
+    a day against a window that contains it dampens every delta toward zero
+    and makes a genuine spike look ordinary.
+
+    Days where the metric is None (not measured) are excluded rather than
+    counted as 0. Returns None when nothing real remains to average.
+    """
+    if not rows or exclude_last < 0:
+        return None
+    baseline_rows = rows[:-exclude_last] if exclude_last else list(rows)
+    vals = [
+        float(r[key])
+        for r in baseline_rows[-window:]
+        if r.get(key) is not None
     ]
-    if rc_cents is not None and stripe_cents is not None and totals:
-        return _delta_vs_avg(stripe_cents + rc_cents, sum(totals) / len(totals))
-    delta = _delta_vs_avg(stripe_cents, _avg7(rows, "stripe_gross_cents"))
-    return f"{delta} (Stripe only)" if delta else ""
+    return (sum(vals) / len(vals)) if vals else None
 
 
 def _row_for(rows: List[Dict[str, Any]], day: date) -> Optional[Dict[str, Any]]:
@@ -165,260 +158,600 @@ def _row_for(rows: List[Dict[str, Any]], day: date) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _revenue_streak(rows: List[Dict[str, Any]]) -> int:
-    """Consecutive completed days (ending yesterday) with any revenue."""
-    streak = 0
-    for r in reversed(rows[:-1] if rows else []):
-        stripe = r.get("stripe_gross_cents") or 0
-        rc = r.get("revenuecat_gross_cents")
-        if stripe > 0 or (rc or 0) > 0:
-            streak += 1
-        else:
-            break
-    return streak
+def _day_total_cents(row: Dict[str, Any]) -> Optional[int]:
+    """Stripe + RevenueCat for one day, or None if RC wasn't measured."""
+    rc = row.get("revenuecat_gross_cents")
+    if rc is None:
+        return None
+    return (row.get("stripe_gross_cents") or 0) + rc
 
 
-def _pick(options: Sequence[str], day: date) -> str:
-    return options[day.toordinal() % len(options)]
+def _table(rows: Sequence[Sequence[str]], *, header: Optional[Sequence[str]] = None) -> str:
+    """Fixed-width table wrapped in a code block.
+
+    Column 0 is left-aligned (labels), every other column right-aligned
+    (numbers line up on their last digit, which is the whole point of using
+    a monospace block instead of bullets).
+    """
+    body = [list(header)] if header else []
+    body.extend(list(r) for r in rows)
+    if not body:
+        return ""
+    width = max(len(r) for r in body)
+    for r in body:
+        r.extend([""] * (width - len(r)))
+    cols = [max(len(r[i]) for r in body) for i in range(width)]
+
+    lines = []
+    for idx, r in enumerate(body):
+        cells = [r[0].ljust(cols[0])] + [r[i].rjust(cols[i]) for i in range(1, width)]
+        lines.append("  ".join(cells).rstrip())
+        if header and idx == 0:
+            lines.append("─" * min(len(lines[0]), 46))
+    return "```\n" + "\n".join(lines) + "\n```"
+
+
+def _fit(value: str, limit: int = _FIELD_VALUE_MAX) -> str:
+    """Truncate to a Discord field limit without orphaning a code fence."""
+    if len(value) <= limit:
+        return value
+    fenced = value.startswith("```")
+    budget = limit - (4 if fenced else 1) - 1
+    clipped = value[:budget].rsplit("\n", 1)[0]
+    return clipped + ("\n```" if fenced else "…")
+
+
+def _field(name: str, value: str, *, inline: bool = False) -> Dict[str, Any]:
+    return {"name": name, "value": _fit(value), "inline": inline}
+
+
+def _clamp_embed(embed: Dict[str, Any]) -> Dict[str, Any]:
+    """Drop trailing fields until the embed fits Discord's total budget.
+
+    Fields are ordered most-important-first, so trimming from the end sheds
+    the AI block before it sheds revenue.
+    """
+    fields = embed.get("fields") or []
+    if len(fields) > _MAX_FIELDS:
+        fields = fields[:_MAX_FIELDS]
+
+    def size(fs: List[Dict[str, Any]]) -> int:
+        return (
+            len(str(embed.get("title") or ""))
+            + len(str((embed.get("footer") or {}).get("text") or ""))
+            + sum(len(f["name"]) + len(f["value"]) for f in fs)
+        )
+
+    while fields and size(fields) > _EMBED_TOTAL_MAX:
+        fields.pop()
+    embed["fields"] = fields
+    return embed
+
+
+def _embed_color(payload: Dict[str, Any], *, neutral: bool = False) -> int:
+    if neutral or payload.get("degraded"):
+        return _COLOR_NEUTRAL
+    tones = {a.get("tone") for a in payload.get("alerts") or [] if isinstance(a, dict)}
+    if "bad" in tones:
+        return _COLOR_BAD
+    if "warn" in tones:
+        return _COLOR_WARN
+    return _COLOR_OK
+
+
+# ---------------------------------------------------------------------------
+# Section builders
+# ---------------------------------------------------------------------------
+def _revenue_field(
+    rows: List[Dict[str, Any]],
+    row: Dict[str, Any],
+    *,
+    label: str,
+    exclude_last: int,
+    rc_override: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Revenue table: each stream against its own prior-7-day average.
+
+    Stripe and RevenueCat get separate baselines so an unmeasured RC day
+    can't quietly drag the Stripe comparison with it. The Total row is only
+    compared when BOTH sides are real on both ends of the comparison.
+    """
+    stripe = row.get("stripe_gross_cents")
+    stripe_n = row.get("stripe_sales_count")
+    rc = rc_override if rc_override is not None else row.get("revenuecat_gross_cents")
+
+    stripe_avg = _prior_avg(rows, "stripe_gross_cents", exclude_last=exclude_last)
+    rc_avg = _prior_avg(rows, "revenuecat_gross_cents", exclude_last=exclude_last)
+
+    total = (stripe or 0) + rc if rc is not None else None
+    baseline_rows = rows[:-exclude_last] if exclude_last else list(rows)
+    totals = [
+        t for t in (_day_total_cents(r) for r in baseline_rows[-7:]) if t is not None
+    ]
+    total_avg = (sum(totals) / len(totals)) if totals else None
+
+    sales_note = f" ({stripe_n})" if stripe_n else ""
+    body = _table(
+        [
+            ["App subs (RevenueCat)", _money(rc), _money(rc_avg), _delta(rc, rc_avg)],
+            [f"Coaching (Stripe){sales_note}", _money(stripe), _money(stripe_avg), _delta(stripe, stripe_avg)],
+            ["Total", _money(total), _money(total_avg), _delta(total, total_avg)],
+        ],
+        header=["", label, "prior 7d", "Δ"],
+    )
+    return _field("Revenue", body)
+
+
+def _growth_field(
+    rows: List[Dict[str, Any]],
+    row: Dict[str, Any],
+    *,
+    label: str,
+    exclude_last: int,
+) -> Dict[str, Any]:
+    specs = [
+        ("New signups", "new_users"),
+        ("DAU", "dau"),
+        ("Workouts logged", "workouts"),
+        ("Activated (1st workout)", "activated"),
+    ]
+    body = _table(
+        [
+            [
+                name,
+                _num(row.get(key)),
+                _num(_prior_avg(rows, key, exclude_last=exclude_last)),
+                _delta(row.get(key), _prior_avg(rows, key, exclude_last=exclude_last)),
+            ]
+            for name, key in specs
+        ],
+        header=["", label, "prior 7d", "Δ"],
+    )
+    return _field("Growth & engagement", body)
+
+
+def _funnel_field(
+    payload: Dict[str, Any],
+    rows: List[Dict[str, Any]],
+    row: Dict[str, Any],
+    *,
+    label: str,
+    exclude_last: int,
+) -> Dict[str, Any]:
+    """Trial + subscription funnel.
+
+    `new_subs` is deliberately labelled "incl. trial starts": the RPC counts
+    every new `subscription_state` row, and a row is created when a trial
+    begins — while `churned_subs` excludes trials by design
+    (`period_type <> 'trial'`). Net is therefore NOT a like-for-like
+    difference, and saying so in the label is cheaper than everyone
+    rediscovering it from the SQL every quarter.
+    """
+    trials = payload.get("trials") or {}
+    specs = [
+        ("Trial starts (app)", "trials_started"),
+        ("New subs (incl. trials)", "new_subs"),
+        ("Churned subs (excl. trials)", "churned_subs"),
+        ("Cancellations", "cancellations"),
+        ("Failed payments", "failed_payments"),
+    ]
+    table_rows = [
+        [
+            name,
+            _num(row.get(key)),
+            _num(_prior_avg(rows, key, exclude_last=exclude_last)),
+            _delta(row.get(key), _prior_avg(rows, key, exclude_last=exclude_last)),
+        ]
+        for name, key in specs
+    ]
+    table_rows.append(["Net subs", _signed(row.get("net_subs")), "", ""])
+    table_rows.append(["Active trials (now)", _num(trials.get("active_trials")), "", ""])
+    table_rows.append(["Trials ending <48h", _num(trials.get("trials_ending_48h")), "", ""])
+
+    return _field(
+        "Subscriptions & trials",
+        _table(table_rows, header=["", label, "prior 7d", "Δ"]),
+    )
+
+
+def _community_field(
+    payload: Dict[str, Any],
+    row: Dict[str, Any],
+    *,
+    key: str,
+    breakdown_label: str,
+    total_label: str,
+) -> Dict[str, Any]:
+    """Joins headline + per-community breakdown, each labelled with ITS OWN
+    timeframe.
+
+    The RPC only exposes `joined_today` and `joined_7d` per community — there
+    is no per-community "yesterday". So the morning post headlines yesterday's
+    real total (from the daily series) and labels the breakdown column "last
+    7d", instead of the previous version's "N yesterday" header sitting on top
+    of an unlabelled 7-day table, where the rows never summed to the headline.
+    """
+    rows = [r for r in payload.get("community_join_rows") or [] if isinstance(r, dict)]
+    ranked = sorted(
+        (r for r in rows if (r.get(key) or 0) > 0),
+        key=lambda r: r.get(key) or 0,
+        reverse=True,
+    )
+    name = f"Community joins — {_num(row.get('community_joins'))} {total_label}"
+    if not ranked:
+        return _field(name, f"```\nNo community joins {breakdown_label}.\n```")
+
+    table_rows = []
+    for r in ranked[:6]:
+        members = r.get("members_total")
+        table_rows.append([
+            str(r.get("name") or "?")[:26],
+            f"+{r.get(key) or 0:,}",
+            f"{members:,} members" if members is not None else "",
+        ])
+    if len(ranked) > 6:
+        table_rows.append([f"+{len(ranked) - 6} more", "", ""])
+    return _field(name, _table(table_rows, header=["", breakdown_label, ""]))
+
+
+def _revenue_lead_field(payload: Dict[str, Any], *, yesterday: bool) -> Optional[Dict[str, Any]]:
+    rows = [r for r in payload.get("community_revenue_rows") or [] if isinstance(r, dict)]
+    key = "revenue_yesterday_cents" if yesterday else "revenue_window_cents"
+    ranked = sorted(
+        (r for r in rows if (r.get(key) or 0) > 0),
+        key=lambda r: r.get(key) or 0,
+        reverse=True,
+    )
+    if not ranked:
+        return None
+    table_rows = []
+    for r in ranked[:6]:
+        name = str(r.get("name") or "?")[:24]
+        coach = r.get("coach_handle") or r.get("coach_name")
+        suffix = f" @{coach}" if coach and name != "Unattributed" else ""
+        table_rows.append([f"{name}{suffix}"[:32], _money(r.get(key))])
+    if len(ranked) > 6:
+        table_rows.append([f"+{len(ranked) - 6} more", ""])
+    return _field("Community sales", _table(table_rows))
+
+
+def _alerts_field(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    alerts = [a for a in payload.get("alerts") or [] if isinstance(a, dict)]
+    if not alerts:
+        return None
+    lines = []
+    for a in alerts[:5]:
+        tag = "CRITICAL" if a.get("tone") == "bad" else "WARNING"
+        lines.append(f"`{tag}` **{a.get('title')}** — {a.get('body')}")
+    return _field("Alerts", "\n".join(lines))
+
+
+def _data_quality_field(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """What an on-call engineer needs to trust (or distrust) the numbers above.
+
+    Only renders when something is actually off — a clean pipeline stays
+    silent rather than adding a green-checkmark row to every post.
+    """
+    notes: List[str] = []
+
+    if payload.get("degraded"):
+        notes.append(f"Daily board DEGRADED — {payload.get('degraded_reason')}")
+
+    rc = payload.get("revenuecat") or {}
+    if rc.get("note"):
+        notes.append(f"RevenueCat: {rc['note']}")
+    measured = rc.get("days_with_data_last30")
+    if isinstance(measured, int) and measured < 30:
+        notes.append(
+            f"RevenueCat daily $ measured for {measured}/30 days; unmeasured "
+            "days are excluded from sums, not counted as $0."
+        )
+
+    trials = payload.get("trials") or {}
+    if trials.get("note"):
+        notes.append(f"Trials: {trials['note']}")
+
+    unattributed = payload.get("unattributed_window_cents") or 0
+    community = payload.get("community_window_cents") or 0
+    attributable = unattributed + community
+    if attributable > 0 and unattributed / attributable >= 0.2:
+        notes.append(
+            f"{_money(unattributed)} of {_money(attributable)} coaching revenue "
+            f"({unattributed / attributable * 100:.0f}%) is Unattributed — the "
+            "coach has no offer-linked or default community row."
+        )
+
+    if not notes:
+        return None
+    return _field("Data quality", "\n".join(f"- {n}" for n in notes))
+
+
+# ---------------------------------------------------------------------------
+# AI recommendations
+#
+# Two grounded, actionable recommendations. Advisory only — the LLM never
+# supplies a number that appears as a stat; it reads the same numbers the
+# post already shows and proposes what to do about them. Any failure
+# (no key, timeout, bad JSON, refusal) silently omits the block rather than
+# blocking a post that is useful without it.
+# ---------------------------------------------------------------------------
+_AI_SYSTEM_PROMPT = """\
+You advise the engineering team at FitFo, a fitness app (iOS/Android) with an \
+in-app subscription (RevenueCat) plus a coaching business (Stripe), a social \
+feed, and community challenges.
+
+You will receive one day of product metrics as JSON. Return EXACTLY two \
+recommendations for what the team should DO NEXT, as JSON:
+
+{"recommendations":[{"title":"...","action":"...","rationale":"..."},{...}]}
+
+Rules:
+- Ground every recommendation in a specific number from the input; cite it in \
+the rationale (e.g. "trial starts fell to 4 vs a prior-7d average of 11").
+- Prefer concrete, shippable engineering or product actions (instrument X, fix \
+the Y funnel step, add a retention hook, chase a data-quality gap) over vague \
+advice like "improve marketing" or "keep monitoring".
+- If a metric is null it was NOT measured — never treat null as zero, and \
+never claim a trend you cannot see in the data.
+- A data-quality problem (missing instrumentation, unattributed revenue) is a \
+legitimate and often the highest-value recommendation.
+- title: max 60 chars. action: one imperative sentence. rationale: one \
+sentence citing the number. Plain text, no markdown, no emoji."""
+
+_MENTION_RE = re.compile(r"@(everyone|here|[!&]?\d+)")
+
+
+def _sanitize_ai_text(text: Any, *, limit: int) -> str:
+    """LLM text is untrusted: strip mentions/markdown injection, clamp length.
+
+    `allowed_mentions` on the payload already stops a ping from resolving;
+    this also stops the literal "@everyone" from rendering as if the bot
+    tried. Backticks are stripped so a stray fence can't break the embed.
+    """
+    if not isinstance(text, str):
+        return ""
+    clean = _MENTION_RE.sub(lambda m: "@​" + m.group(0)[1:], text)
+    clean = clean.replace("```", "").replace("\n", " ").strip()
+    return clean[:limit]
+
+
+def _ai_enabled() -> bool:
+    if (os.environ.get("DISCORD_AI_RECOMMENDATIONS") or "").strip() == "0":
+        return False
+    return bool((os.environ.get("OPENAI_API_KEY") or "").strip())
+
+
+def _ai_model() -> str:
+    return (
+        (os.environ.get("DISCORD_AI_MODEL") or "").strip()
+        or (os.environ.get("OPENAI_PARSE_MODEL") or "").strip()
+        or "gpt-4.1-mini"
+    )
+
+
+def _ai_input(payload: Dict[str, Any], row: Dict[str, Any], rows: List[Dict[str, Any]], *, label: str, exclude_last: int) -> Dict[str, Any]:
+    """The exact numbers shown in the post, plus their baselines."""
+    keys = (
+        "new_users", "dau", "workouts", "activated", "trials_started",
+        "new_subs", "churned_subs", "net_subs", "cancellations",
+        "failed_payments", "community_joins", "stripe_gross_cents",
+        "revenuecat_gross_cents",
+    )
+    trials = payload.get("trials") or {}
+    return {
+        "period": label,
+        "metrics": {k: row.get(k) for k in keys},
+        "prior_7d_average": {
+            k: _prior_avg(rows, k, exclude_last=exclude_last) for k in keys
+        },
+        "active_trials_now": trials.get("active_trials"),
+        "trials_ending_within_48h": trials.get("trials_ending_48h"),
+        "alerts": [
+            {"tone": a.get("tone"), "title": a.get("title"), "body": a.get("body")}
+            for a in payload.get("alerts") or []
+            if isinstance(a, dict)
+        ],
+        "unmeasured_note": (
+            "null means the metric was not measured for this period; it does "
+            "not mean zero."
+        ),
+    }
+
+
+def _ai_recommendations_field(
+    payload: Dict[str, Any],
+    row: Dict[str, Any],
+    rows: List[Dict[str, Any]],
+    *,
+    label: str,
+    exclude_last: int,
+) -> Optional[Dict[str, Any]]:
+    if not _ai_enabled():
+        return None
+    try:
+        resp = httpx.post(
+            "https://api.openai.com/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {(os.environ.get('OPENAI_API_KEY') or '').strip()}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": _ai_model(),
+                "messages": [
+                    {"role": "system", "content": _AI_SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": json.dumps(
+                            _ai_input(payload, row, rows, label=label, exclude_last=exclude_last),
+                            ensure_ascii=False,
+                            default=str,
+                        ),
+                    },
+                ],
+                "response_format": {"type": "json_object"},
+                "temperature": 0.3,
+                "max_tokens": 500,
+            },
+            timeout=httpx.Timeout(25.0, connect=10.0),
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("discord AI recommendations request failed: %s", exc)
+        return None
+
+    if resp.status_code != 200:
+        logger.warning(
+            "discord AI recommendations rejected: HTTP %s %s",
+            resp.status_code,
+            resp.text[:200],
+        )
+        return None
+
+    try:
+        content = resp.json()["choices"][0]["message"]["content"]
+        recs = json.loads(content).get("recommendations")
+    except (KeyError, IndexError, ValueError, TypeError) as exc:
+        logger.warning("discord AI recommendations unparseable: %s", exc)
+        return None
+
+    if not isinstance(recs, list):
+        return None
+
+    lines: List[str] = []
+    for idx, rec in enumerate(recs[:2], start=1):
+        if not isinstance(rec, dict):
+            continue
+        title = _sanitize_ai_text(rec.get("title"), limit=80)
+        action = _sanitize_ai_text(rec.get("action"), limit=220)
+        rationale = _sanitize_ai_text(rec.get("rationale"), limit=220)
+        if not (title or action):
+            continue
+        lines.append(f"**{idx}. {title or 'Recommendation'}**")
+        if action:
+            lines.append(action)
+        if rationale:
+            lines.append(f"_{rationale}_")
+    if not lines:
+        return None
+    lines.append(f"-# Generated by {_ai_model()} from the numbers above — advisory, not measured.")
+    return _field("Recommended next steps", "\n".join(lines))
 
 
 # ---------------------------------------------------------------------------
 # Message builders — each returns a Discord webhook payload dict.
 # ---------------------------------------------------------------------------
-def _revenue_lines(
-    label: str,
-    stripe_cents: Optional[int],
-    stripe_count: Optional[int],
-    rc_cents: Optional[int],
-) -> str:
-    total = None
-    if stripe_cents is not None:
-        total = stripe_cents + rc_cents if rc_cents is not None else None
-    lines = [
-        f"📱 App subs (RevenueCat): **{_money(rc_cents)}**",
-        f"🏋️ Coaching (Stripe): **{_money(stripe_cents)}**"
-        + (f" ({stripe_count} sale{'s' if stripe_count != 1 else ''})" if stripe_count else ""),
-    ]
-    if total is not None:
-        lines.append(f"💵 Total {label}: **{_money(total)}**")
-    else:
-        lines.append(f"💵 Total {label}: **{_money(stripe_cents)}** + RC —")
-    return "\n".join(lines)
-
-
-def _community_revenue_field(payload: Dict[str, Any], *, yesterday: bool) -> Optional[str]:
-    rows = [r for r in payload.get("community_revenue_rows") or [] if isinstance(r, dict)]
-    key = "revenue_yesterday_cents" if yesterday else "revenue_window_cents"
-    ranked = [r for r in rows if (r.get(key) or 0) > 0]
-    ranked.sort(key=lambda r: r.get(key) or 0, reverse=True)
-    if not ranked:
-        return None
-    lines = []
-    for r in ranked[:5]:
-        name = r.get("name") or "?"
-        coach = r.get("coach_handle") or r.get("coach_name")
-        suffix = f" (@{coach})" if coach and name != "Unattributed" else ""
-        lines.append(f"• **{name}**{suffix}: {_money(r.get(key))}")
-    if len(ranked) > 5:
-        lines.append(f"…and {len(ranked) - 5} more")
-    return "\n".join(lines)
-
-
-def _community_joins_field(payload: Dict[str, Any], *, key: str, label: str) -> Optional[str]:
-    rows = [r for r in payload.get("community_join_rows") or [] if isinstance(r, dict)]
-    ranked = [r for r in rows if (r.get(key) or 0) > 0]
-    ranked.sort(key=lambda r: r.get(key) or 0, reverse=True)
-    if not ranked:
-        return None
-    lines = []
-    for r in ranked[:5]:
-        name = r.get("name") or "?"
-        joined = r.get(key) or 0
-        total = r.get("members_total")
-        total_txt = f" → {total} total" if total is not None else ""
-        lines.append(f"• **{name}**: +{joined} {label}{total_txt}")
-    if len(ranked) > 5:
-        lines.append(f"…and {len(ranked) - 5} more")
-    return "\n".join(lines)
-
-
-def _alerts_field(payload: Dict[str, Any]) -> Optional[str]:
-    alerts = [a for a in payload.get("alerts") or [] if isinstance(a, dict)]
-    if not alerts:
-        return None
-    lines = []
-    for a in alerts[:4]:
-        icon = "🚨" if a.get("tone") == "bad" else "⚠️"
-        lines.append(f"{icon} **{a.get('title')}** — {a.get('body')}")
-    return "\n".join(lines)
+def _envelope(embed: Dict[str, Any]) -> Dict[str, Any]:
+    """Wrap one embed. `allowed_mentions` empty: this bot never pings."""
+    return {"embeds": [_clamp_embed(embed)], "allowed_mentions": {"parse": []}}
 
 
 def _build_morning(payload: Dict[str, Any], today_utc: date) -> Dict[str, Any]:
     rows = payload.get("daily_rows") or []
     yday = today_utc - timedelta(days=1)
     y = _row_for(rows, yday) or {}
+    # Reporting on yesterday: the baseline must exclude today AND yesterday.
+    excl = 2
 
-    fields: List[Dict[str, Any]] = []
-
-    rc_y = y.get("revenuecat_gross_cents")
-    fields.append({
-        "name": "💰 Revenue — yesterday",
-        "value": _revenue_lines("yesterday", y.get("stripe_gross_cents"), y.get("stripe_sales_count"), rc_y)
-        + _revenue_delta(rows, y.get("stripe_gross_cents"), rc_y),
-        "inline": False,
-    })
-
-    comm = _community_revenue_field(payload, yesterday=True)
-    if comm:
-        fields.append({"name": "🏘️ Community sales — yesterday", "value": comm, "inline": False})
-
-    fields.append({
-        "name": "📈 Users — yesterday",
-        "value": (
-            f"🆕 New signups: **{y.get('new_users', 0)}**"
-            + _delta_vs_avg(y.get("new_users"), _avg7(rows, "new_users"))
-            + f"\n🔥 DAU: **{y.get('dau', 0)}**"
-            + _delta_vs_avg(y.get("dau"), _avg7(rows, "dau"))
-            + f"\n💪 Workouts logged: **{y.get('workouts', 0)}**"
-            + f"\n✅ Activated: **{y.get('activated', 0)}**"
-        ),
-        "inline": False,
-    })
-
-    net = y.get("net_subs", 0) or 0
-    net_icon = "🟢" if net > 0 else ("🔴" if net < 0 else "⚪")
-    fields.append({
-        "name": "📉 Churn — yesterday",
-        "value": (
-            f"🚪 Cancellations: **{y.get('cancellations', 0)}**"
-            f"\n💀 Churned subs: **{y.get('churned_subs', 0)}**  ·  "
-            f"🌱 New subs: **{y.get('new_subs', 0)}**  ·  "
-            f"{net_icon} Net: **{net:+d}**"
-            f"\n💳 Failed payments: **{y.get('failed_payments', 0)}**"
-        ),
-        "inline": False,
-    })
-
-    joins = _community_joins_field(payload, key="joined_7d", label="this week")
-    total_joins_y = y.get("community_joins", 0)
-    joins_header = f"🤝 Community joins — **{total_joins_y}** yesterday"
-    if joins:
-        fields.append({"name": joins_header, "value": joins, "inline": False})
-    else:
-        fields.append({"name": joins_header, "value": "No community joins this week yet.", "inline": False})
-
-    alerts = _alerts_field(payload)
-    if alerts:
-        fields.append({"name": "📢 Heads up", "value": alerts, "inline": False})
-
-    # Fun footer bits: revenue sparkline for the week + streak.
-    week = rows[-8:-1]
-    spark_vals = [
-        ((r.get("stripe_gross_cents") or 0) + (r.get("revenuecat_gross_cents") or 0))
-        if (r.get("stripe_gross_cents") is not None or r.get("revenuecat_gross_cents") is not None)
-        else None
-        for r in week
+    fields = [
+        _revenue_field(rows, y, label="yesterday", exclude_last=excl),
+        _growth_field(rows, y, label="yesterday", exclude_last=excl),
+        _funnel_field(payload, rows, y, label="yesterday", exclude_last=excl),
     ]
-    footer_bits = []
-    spark = _spark(spark_vals)
-    if spark.strip():
-        footer_bits.append(f"7d revenue {spark}")
-    streak = _revenue_streak(rows)
-    if streak >= 2:
-        footer_bits.append(f"💚 {streak} straight days with revenue")
-    footer_bits.append("Days are UTC · — means not measured, not $0")
+    lead = _revenue_lead_field(payload, yesterday=True)
+    if lead:
+        fields.append(lead)
+    fields.append(_community_field(payload, y, key="joined_yesterday", label="yesterday"))
+    for maybe in (
+        _alerts_field(payload),
+        _data_quality_field(payload),
+        _ai_recommendations_field(payload, y, rows, label="yesterday", exclude_last=excl),
+    ):
+        if maybe:
+            fields.append(maybe)
 
-    return {
-        "content": _pick(_OPENERS["morning"], today_utc),
-        "embeds": [{
-            "title": f"☀️ Morning Ledger — {yday.strftime('%A, %b %-d')}",
-            "color": _EMBED_COLORS["morning"],
-            "fields": fields,
-            "footer": {"text": "  ·  ".join(footer_bits)},
-        }],
-    }
+    return _envelope({
+        "title": f"Daily Ledger — {yday.strftime('%a, %b %-d')} (UTC)",
+        "color": _embed_color(payload),
+        "fields": fields,
+        "footer": {"text": _FOOTER_COMPLETE},
+    })
 
 
 def _build_midday(payload: Dict[str, Any], today_utc: date) -> Dict[str, Any]:
     rows = payload.get("daily_rows") or []
     t = _row_for(rows, today_utc) or {}
     rc_today = (payload.get("revenuecat") or {}).get("today_so_far_cents")
+    trials = payload.get("trials") or {}
 
-    value = (
-        _revenue_lines("so far", t.get("stripe_gross_cents"), t.get("stripe_sales_count"), rc_today)
-        + f"\n🆕 New signups: **{t.get('new_users', 0)}**"
-        + f"\n🔥 DAU so far: **{t.get('dau', 0)}**"
-        + f"\n💪 Workouts: **{t.get('workouts', 0)}**"
-        + f"\n🤝 Community joins: **{t.get('community_joins', 0)}**"
-    )
-    fields = [{"name": "⚡ Today so far (UTC)", "value": value, "inline": False}]
+    stripe = t.get("stripe_gross_cents")
+    total = (stripe or 0) + rc_today if rc_today is not None else None
+    body = _table([
+        ["App subs (RevenueCat)", _money(rc_today)],
+        ["Coaching (Stripe)", _money(stripe)],
+        ["Total", _money(total)],
+        ["New signups", _num(t.get("new_users"))],
+        ["DAU", _num(t.get("dau"))],
+        ["Workouts logged", _num(t.get("workouts"))],
+        ["Trial starts (app)", _num(t.get("trials_started"))],
+        ["Community joins", _num(t.get("community_joins"))],
+        ["Active trials (now)", _num(trials.get("active_trials"))],
+        ["Trials ending <48h", _num(trials.get("trials_ending_48h"))],
+    ], header=["", "today so far"])
 
-    joins = _community_joins_field(payload, key="joined_today", label="today")
+    fields = [_field("Today so far (UTC)", body)]
+    joins = _community_field(payload, t, key="joined_today", label="today")
     if joins:
-        fields.append({"name": "🤝 Joining today", "value": joins, "inline": False})
+        fields.append(joins)
+    alerts = _alerts_field(payload)
+    if alerts:
+        fields.append(alerts)
 
-    return {
-        "content": _pick(_OPENERS["midday"], today_utc),
-        "embeds": [{
-            "title": f"⚡ Midday Pulse — {today_utc.strftime('%A, %b %-d')}",
-            "color": _EMBED_COLORS["midday"],
-            "fields": fields,
-            "footer": {"text": "Partial day — numbers still accumulating · — means not measured"},
-        }],
-    }
+    return _envelope({
+        "title": f"Midday Pulse — {today_utc.strftime('%a, %b %-d')} (UTC)",
+        "color": _embed_color(payload, neutral=True),
+        "fields": fields,
+        "footer": {
+            "text": "Partial UTC day, still accumulating — no baseline shown, a "
+            "part-day against a full-day average would mislead. — = not measured."
+        },
+    })
 
 
 def _build_evening(payload: Dict[str, Any], today_utc: date) -> Dict[str, Any]:
     rows = payload.get("daily_rows") or []
     t = _row_for(rows, today_utc) or {}
     rc_today = (payload.get("revenuecat") or {}).get("today_so_far_cents")
+    # Reporting on today: baseline excludes today only.
+    excl = 1
 
-    fields: List[Dict[str, Any]] = [{
-        "name": "💰 Revenue — today",
-        "value": _revenue_lines("today", t.get("stripe_gross_cents"), t.get("stripe_sales_count"), rc_today)
-        + _revenue_delta(rows, t.get("stripe_gross_cents"), rc_today),
-        "inline": False,
-    }]
+    fields = [
+        _revenue_field(rows, t, label="today", exclude_last=excl, rc_override=rc_today),
+        _growth_field(rows, t, label="today", exclude_last=excl),
+        _funnel_field(payload, rows, t, label="today", exclude_last=excl),
+    ]
+    fields.append(_community_field(payload, t, key="joined_today", label="today"))
+    for maybe in (
+        _alerts_field(payload),
+        _data_quality_field(payload),
+        _ai_recommendations_field(payload, t, rows, label="today (near-final)", exclude_last=excl),
+    ):
+        if maybe:
+            fields.append(maybe)
 
-    net = t.get("net_subs", 0) or 0
-    net_icon = "🟢" if net > 0 else ("🔴" if net < 0 else "⚪")
-    fields.append({
-        "name": "📊 The day in numbers",
-        "value": (
-            f"🆕 New signups: **{t.get('new_users', 0)}**"
-            + _delta_vs_avg(t.get("new_users"), _avg7(rows, "new_users"))
-            + f"\n🔥 DAU: **{t.get('dau', 0)}**"
-            + _delta_vs_avg(t.get("dau"), _avg7(rows, "dau"))
-            + f"\n💪 Workouts logged: **{t.get('workouts', 0)}**"
-            + f"\n🤝 Community joins: **{t.get('community_joins', 0)}**"
-            + f"\n🚪 Cancellations: **{t.get('cancellations', 0)}**  ·  {net_icon} Net subs: **{net:+d}**"
-        ),
-        "inline": False,
+    return _envelope({
+        "title": f"Evening Wrap — {today_utc.strftime('%a, %b %-d')} (UTC)",
+        "color": _embed_color(payload),
+        "fields": fields,
+        "footer": {
+            "text": "UTC day ~96% complete — today is still a partial day "
+            "compared against complete prior days. — = not measured, not zero."
+        },
     })
 
-    joins = _community_joins_field(payload, key="joined_today", label="today")
-    if joins:
-        fields.append({"name": "🤝 Community joins today", "value": joins, "inline": False})
 
-    streak = _revenue_streak(rows)
-    stripe_today = t.get("stripe_gross_cents") or 0
-    if stripe_today > 0 or (rc_today or 0) > 0:
-        closer = "Revenue day locked in 💪 See everyone tomorrow."
-        if streak >= 2:
-            closer = f"That's {streak + 1} revenue days in a row 💚 See everyone tomorrow."
-    else:
-        closer = "Quiet one on revenue — tomorrow's a new day 🌅"
-
-    return {
-        "content": _pick(_OPENERS["evening"], today_utc),
-        "embeds": [{
-            "title": f"🌙 Evening Wrap — {today_utc.strftime('%A, %b %-d')}",
-            "color": _EMBED_COLORS["evening"],
-            "fields": fields,
-            "footer": {"text": closer + " · UTC day, ~1h still to run · — means not measured"},
-        }],
-    }
-
+_FOOTER_COMPLETE = (
+    "Complete UTC day. 'prior 7d' = the 7 complete days before it, so a day is "
+    "never averaged against itself. — = not measured, not zero."
+)
 
 _BUILDERS = {
     "morning": _build_morning,
@@ -437,7 +770,7 @@ def build_announcement(kind: str, *, board: Optional[Dict[str, Any]] = None) -> 
         board = get_daily_board(days=_BOARD_WINDOW_DAYS)
     today_utc = datetime.now(timezone.utc).date()
     payload = _BUILDERS[kind](board, today_utc)
-    payload["username"] = (os.environ.get("DISCORD_BOT_NAME") or "FitFo Stats Bot").strip()
+    payload["username"] = (os.environ.get("DISCORD_BOT_NAME") or "FitFo Stats").strip()
     avatar = (os.environ.get("DISCORD_BOT_AVATAR_URL") or "").strip()
     if avatar:
         payload["avatar_url"] = avatar

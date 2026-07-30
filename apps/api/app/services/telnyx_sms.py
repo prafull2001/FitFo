@@ -105,12 +105,36 @@ def sms_configured() -> bool:
         return False
 
 
+def _normalize_destination(to: str) -> str:
+    """Coerce a typed number to E.164 — Telnyx 40310 rejects anything else.
+
+    Admins type numbers the way they read them ("+1 914-520-7210", "(914)
+    520-7210"), so every send path normalizes here rather than expecting each
+    caller to remember the format.
+    """
+    raw = (to or "").strip()
+    if not raw:
+        raise TelnyxSendError("A destination phone number is required.")
+
+    from app.services.supabase_db import normalize_phone_number
+
+    try:
+        return normalize_phone_number(raw)
+    except ValueError as exc:
+        raise TelnyxSendError(
+            f"{raw!r} is not a valid phone number — enter a 10-digit US number "
+            "or a full +country number."
+        ) from exc
+
+
 def send_sms(*, to: str, body: str) -> Dict[str, Any]:
     """Send a single SMS. Returns the Telnyx message payload (incl. ``id``).
 
-    Raises ``TelnyxNotConfiguredError`` / ``httpx.HTTPStatusError`` on failure
+    ``to`` is normalized to E.164 first, so any human-typed format works.
+    Raises ``TelnyxNotConfiguredError`` / ``TelnyxSendError`` on failure
     (caller decides retry/skip).
     """
+    to = _normalize_destination(to)
     payload: Dict[str, Any] = {
         "from": _from_number(),
         "to": to,
