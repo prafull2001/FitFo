@@ -3,6 +3,7 @@ import {
   InputAccessoryView,
   Keyboard,
   Platform,
+  ScrollView,
   View,
   Pressable,
   StyleSheet,
@@ -28,12 +29,17 @@ import { hasMeaningfulSuggestedNextSet } from "../../lib/suggestedNextSet";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import type { SuggestedNextSet } from "../../lib/suggestedNextSet";
-import { PlateCalculatorFloatingButton } from "./PlateCalculatorFloatingButton";
 const C = darkColors;
 const SWIPE_THRESHOLD = 110;
 const CARD_BG = "#1c1815";
 /** Shared iOS toolbar so number-pad / decimal-pad have a stable Done action. */
 const SET_INPUT_ACCESSORY_ID = "fitfo.workoutSetNumericDone";
+
+/** Weight nudge buttons as a 2×2 grid: adds on the top row, subtracts below. */
+const WEIGHT_NUDGE_ROWS = [
+  [5, 10],
+  [-5, -10],
+] as const;
 
 interface WorkoutSetCardProps {
   exercise: ActiveExercisePreview;
@@ -62,9 +68,6 @@ interface WorkoutSetCardProps {
   suggestedNextSet?: SuggestedNextSet | null;
   /** Tap the weight unit label to flip lb ↔ kg for this set only. */
   onToggleWeightUnit?: () => void;
-  /** Opens the plate calculator sheet. */
-  onOpenPlateCalculator?: () => void;
-  isPro?: boolean;
   /**
    * Fallback unit when the set has no explicit `weightUnit` (user settings).
    */
@@ -100,8 +103,6 @@ export default function WorkoutSetCard({
   personalRecordLabel,
   suggestedNextSet,
   onToggleWeightUnit,
-  onOpenPlateCalculator,
-  isPro = false,
   weightUnit = "lb",
   onAddSet,
   onRemoveSet,
@@ -302,7 +303,16 @@ export default function WorkoutSetCard({
             <Text style={styles.logHintText}>LOG</Text>
           </Animated.View>
 
-          <View style={styles.cardBody}>
+          {/* Scrollable so the form cue at the bottom is fully reachable on
+              short screens. The pan gesture already fails past 14px of vertical
+              travel (failOffsetY), so scrolling never fights swipe-to-log, and
+              flexGrow keeps the existing spacer layout when content fits. */}
+          <ScrollView
+            style={styles.cardBody}
+            contentContainerStyle={styles.cardBodyContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
             {/* Header */}
             <View style={styles.header}>
               <View style={styles.headerTopRow}>
@@ -486,19 +496,119 @@ export default function WorkoutSetCard({
                         onFocusChange={setInputsFocused}
                       />
                     </View>
+                    {/* Fast-entry controls under each field: weight nudges under
+                        WEIGHT, rep quick-picks under REPS. Tap instead of type. */}
+                    <View style={styles.controlsRow}>
+                      {/* 2×2 grid — adds on top, subtracts on bottom — so the
+                          weight column fills the same height as the rep column
+                          and each button gets a full-size tap target. */}
+                      <View style={styles.controlsCol}>
+                        {WEIGHT_NUDGE_ROWS.map((row) => (
+                          <View key={row.join()} style={styles.pillRow}>
+                            {row.map((delta) => (
+                              <Pressable
+                                key={delta}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${delta > 0 ? "Add" : "Subtract"} ${Math.abs(delta)} ${displayWeightUnit}`}
+                                hitSlop={4}
+                                onPress={() => {
+                                  const cur = parseFloat(
+                                    String(set.loggedWeight).replace(
+                                      /[^0-9.]/g,
+                                      "",
+                                    ),
+                                  );
+                                  const fallback = parseFloat(
+                                    String(
+                                      suggestedWeightPlaceholder ?? "",
+                                    ).replace(/[^0-9.]/g, ""),
+                                  );
+                                  const base = Number.isFinite(cur)
+                                    ? cur
+                                    : Number.isFinite(fallback)
+                                      ? fallback
+                                      : 0;
+                                  const nextVal = Math.max(
+                                    0,
+                                    Math.round((base + delta) * 100) / 100,
+                                  );
+                                  onWeightChange(
+                                    sanitizeWeightInput(String(nextVal)),
+                                  );
+                                }}
+                                style={styles.adjPill}
+                              >
+                                <Text
+                                  style={styles.adjPillText}
+                                  translate={false}
+                                >
+                                  {delta > 0 ? `+${delta}` : `${delta}`}
+                                </Text>
+                              </Pressable>
+                            ))}
+                          </View>
+                        ))}
+                      </View>
+                      <View style={styles.controlsCol}>
+                        <View style={styles.pillRow}>
+                          {[6, 8, 10, 12].map((rep) => {
+                            const active =
+                              String(set.loggedReps).trim() === String(rep);
+                            return (
+                              <Pressable
+                                key={rep}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${rep} reps`}
+                                hitSlop={4}
+                                onPress={() => onRepsChange(String(rep))}
+                                style={[
+                                  styles.adjPill,
+                                  active && styles.adjPillActive,
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.adjPillText,
+                                    active && styles.adjPillTextActive,
+                                  ]}
+                                  translate={false}
+                                >
+                                  {rep}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                        <View style={styles.pillRow}>
+                          {[-1, 1].map((delta) => (
+                            <Pressable
+                              key={delta}
+                              accessibilityRole="button"
+                              accessibilityLabel={`${delta > 0 ? "Add" : "Subtract"} ${Math.abs(delta)} rep`}
+                              hitSlop={4}
+                              onPress={() => {
+                                const cur = parseInt(
+                                  String(set.loggedReps).replace(/\D/g, ""),
+                                  10,
+                                );
+                                const base = Number.isFinite(cur) ? cur : 0;
+                                onRepsChange(
+                                  String(Math.max(0, base + delta)),
+                                );
+                              }}
+                              style={styles.adjPill}
+                            >
+                              <Text style={styles.adjPillText} translate={false}>
+                                {delta > 0 ? `+${delta}` : `${delta}`}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
+                    </View>
                   </View>
                 )}
                 <View style={styles.inputsSpacer} />
-                {!isTimed && onOpenPlateCalculator ? (
-                  <View style={styles.plateCalcAnchor}>
-                    <PlateCalculatorFloatingButton
-                      compact
-                      embedded
-                      isPro={isPro}
-                      onPress={onOpenPlateCalculator}
-                    />
-                  </View>
-                ) : null}
                 {formCueLines.length > 0 ? (
                   <FormCueRow
                     lines={formCueLines}
@@ -510,11 +620,11 @@ export default function WorkoutSetCard({
                 ) : null}
               </View>
             </GestureDetector>
-          </View>
+          </ScrollView>
 
-          {/* Bottom buttons — Log Set is the primary action and takes the full
-              width on Set 1. A compact previous-set chevron appears only on
-              Set 2+ so it never competes with logging. */}
+          {/* Bottom buttons — the previous-set chevron only exists on Set 2+, but
+              its slot is reserved on every set so Log Set is the exact same size
+              throughout the workout instead of resizing as you move between sets. */}
           <View style={styles.bottomRow}>
             {showBackButton ? (
               <Pressable
@@ -526,7 +636,9 @@ export default function WorkoutSetCard({
               >
                 <Ionicons name="chevron-back" size={22} color={C.textPrimary} />
               </Pressable>
-            ) : null}
+            ) : (
+              <View style={styles.bottomSpacer} />
+            )}
             <Pressable
               onPress={handleLogPress}
               disabled={!canCommit}
@@ -849,6 +961,11 @@ const styles = StyleSheet.create({
   cardBody: {
     flex: 1,
     minHeight: 0,
+  },
+  cardBodyContent: {
+    // flexGrow (not flex) so the inner spacers still fill the card when the
+    // content fits, but the whole thing scrolls once it doesn't.
+    flexGrow: 1,
     paddingHorizontal: 20,
     paddingTop: 18,
     paddingBottom: 4,
@@ -1079,9 +1196,6 @@ const styles = StyleSheet.create({
   inputBlock: {
     gap: 6,
     marginTop: 4,
-  },
-  plateCalcAnchor: {
-    alignSelf: "flex-start",
   },
   recommendedLabel: {
     fontFamily: F.bold,
@@ -1438,13 +1552,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     marginTop: 0,
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 20,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 32,
     backgroundColor: CARD_BG,
   },
   backChevronBtn: {
-    width: 52,
+    width: 44,
     height: 56,
     borderRadius: 14,
     borderWidth: 1,
@@ -1454,10 +1568,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
+  bottomSpacer: {
+    width: 44,
+    flexShrink: 0,
+  },
   logBtn: {
     flex: 1,
-    height: 56,
-    borderRadius: 16,
+    height: 86,
+    borderRadius: 20,
     backgroundColor: C.primary,
     alignItems: "center",
     justifyContent: "center",
@@ -1474,9 +1592,44 @@ const styles = StyleSheet.create({
   },
   logBtnText: {
     fontFamily: F.bold,
-    fontSize: 17,
-    letterSpacing: 0.4,
+    fontSize: 23,
+    letterSpacing: 0.5,
     color: "#fff",
+  },
+  controlsRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 10,
+  },
+  controlsCol: {
+    flex: 1,
+    gap: 6,
+  },
+  pillRow: {
+    flexDirection: "row",
+    gap: 7,
+  },
+  adjPill: {
+    flex: 1,
+    height: 54,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    backgroundColor: C.surfaceMuted,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  adjPillActive: {
+    borderColor: "rgba(255, 111, 34, 0.55)",
+    backgroundColor: "rgba(255, 111, 34, 0.16)",
+  },
+  adjPillText: {
+    fontFamily: F.bold,
+    fontSize: 17,
+    color: C.textPrimary,
+  },
+  adjPillTextActive: {
+    color: C.primary,
   },
   logBtnTextDisabled: {
     color: "#5b524b",

@@ -605,7 +605,6 @@ import { SavedLibraryScreen } from "./src/screens/SavedLibraryScreen";
 import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
 import { LeaderboardScreen } from "./src/screens/LeaderboardScreen";
 import { CommunityScreen } from "./src/screens/CommunityScreen";
-import { CommunityFab } from "./src/components/CommunityFab";
 import {
   fetchCommunityUnreadCount,
   markCommunityFeedSeen,
@@ -1487,7 +1486,7 @@ export default function App() {
   } | null>(null);
   const [isUnschedulingWorkout, setIsUnschedulingWorkout] = useState(false);
   const [isUpgradePaywallVisible, setIsUpgradePaywallVisible] = useState(false);
-  // Free community (home FAB → community feed overlay).
+  // Free community (Home → community feed overlay).
   const [isCommunityVisible, setIsCommunityVisible] = useState(false);
   const [communityInitialTab, setCommunityInitialTab] =
     useState<CommunityTab | null>(null);
@@ -1498,7 +1497,6 @@ export default function App() {
   const [pendingCommunityDmUserId, setPendingCommunityDmUserId] = useState<
     string | null
   >(null);
-  const [communityFabExpanded, setCommunityFabExpanded] = useState(false);
   const [communityUnreadCount, setCommunityUnreadCount] = useState(0);
   /** Post to focus/highlight when Community mounts on the Feed tab (deep link). */
   const [pendingCommunityFocusPostId, setPendingCommunityFocusPostId] =
@@ -1776,6 +1774,14 @@ export default function App() {
     setCoachingSection("today");
     setActiveTab("coaching");
   }, []);
+
+  const openCoachingSectionFromHome = useCallback(
+    (section: "today" | "plan" | "fuel") => {
+      setCoachingSection(section);
+      setActiveTab("coaching");
+    },
+    [],
+  );
   const [latestLiftSnapshots, setLatestLiftSnapshots] = useState<LiftLatestSetSnapshot[]>(
     [],
   );
@@ -2208,6 +2214,7 @@ export default function App() {
   // daily check-in yet gets the check-in auto-opened as a reminder. They can
   // back out; we stamp the day either way so it only fires once per day.
   const [showDailyCheckin, setShowDailyCheckin] = useState(false);
+  const [dailyCheckinRefreshKey, setDailyCheckinRefreshKey] = useState(0);
   const dailyCheckinAutoAttempted = useRef(false);
 
   // Restore the post-onboarding community join and review steps if relaunched mid-flow.
@@ -2524,18 +2531,6 @@ export default function App() {
     });
   }, [posthog, upgradePromptKey]);
 
-  // Community FAB shows an expanded label until the user has opened community once.
-  useEffect(() => {
-    let alive = true;
-    void AsyncStorage.getItem("fitfo.communityFabSeen").then((seen) => {
-      if (!alive) return;
-      setCommunityFabExpanded(!seen);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
   const refreshCommunityUnread = useCallback(async () => {
     if (!accessToken || !currentUser?.id) {
       setCommunityUnreadCount(0);
@@ -2644,11 +2639,6 @@ export default function App() {
   }, [coachingHubPayload, communityUnreadCount, unreadCoachDm]);
 
   const handleOpenCommunity = useCallback(() => {
-    if (communityFabExpanded) {
-      setCommunityFabExpanded(false);
-      void AsyncStorage.setItem("fitfo.communityFabSeen", "1").catch(() => undefined);
-    }
-
     // Outreach / external unread DM → Community Messages (never Coaching tab).
     if (
       unreadCoachDm &&
@@ -2670,7 +2660,6 @@ export default function App() {
     void markCommunityFeedSeen().catch(() => undefined);
   }, [
     coachingHubPayload,
-    communityFabExpanded,
     openCoachChatThread,
     unreadCoachDm,
   ]);
@@ -11185,6 +11174,10 @@ export default function App() {
         <View style={{ flex: 1 }}>
         <SavedWorkoutsScreen
           activeWorkout={activeSession}
+          coachingMe={coachingMe}
+          coachingCoachId={hubPlanCoach?.id ?? null}
+          coachingHomeActive={activeTab === "saved"}
+          dailyCheckinRefreshKey={dailyCheckinRefreshKey}
           completedWorkouts={completedWorkouts}
           completedWorkoutsError={completedWorkoutsError}
           completedWorkoutsLoading={completedWorkoutsLoading}
@@ -11193,11 +11186,16 @@ export default function App() {
           isScheduleLoading={scheduledWorkoutsLoading}
           onAddWorkout={handleOpenAddWorkout}
           onBuildCustomProgram={handleOpenCustomProgramBuilder}
+          onOpenCardio={() => setIsLogCardioVisible(true)}
           onOpenProgress={() => setHubSubpage("progress")}
           onOpenCoach={handleOpenCoachChat}
+          onOpenCoachingSection={openCoachingSectionFromHome}
+          onOpenCommunity={handleOpenCommunity}
+          communityUnreadCount={communityFabUnreadCount}
           onOpenRecovery={() => setHubSubpage("recovery")}
           onOpenNutrition={handleOpenNutritionFromHub}
           onOpenNotifications={handleOpenNotifications}
+          onOpenDailyCheckin={() => setShowDailyCheckin(true)}
           notificationUnreadCount={inboxUnreadCount}
           onOpenSavedList={() => setIsSavedLibraryVisible(true)}
           onOpenScheduleWorkout={handleOpenScheduleWorkoutModal}
@@ -12465,28 +12463,6 @@ export default function App() {
             <>
               <View style={styles.screenArea}>
                 {mainTabScreen}
-                {/*
-                  Feed is now a first-class BottomNav tab (see BottomNav.tsx
-                  "feed"), which carries its own unread badge — the quiet FAB
-                  is a duplicate entry point now, so it's retired here via the
-                  `false &&` gate instead of deleting the block. The FitFoModal
-                  + handleOpenCommunity/isCommunityVisible wiring right below
-                  stays fully intact: openCoachChatThread still deep-links a
-                  coach DM through this same modal from any tab.
-                */}
-                {false &&
-                activeTab === "saved" &&
-                currentUser &&
-                !hubSubpage &&
-                !isCommunityVisible &&
-                !isActiveWorkoutVisible ? (
-                  <CommunityFab
-                    onPress={handleOpenCommunity}
-                    showLabel={communityFabExpanded}
-                    themeMode={themeMode}
-                    unreadCount={communityFabUnreadCount}
-                  />
-                ) : null}
                 <FitFoModal
                   animationType="slide"
                   onRequestClose={handleCloseCommunity}
@@ -13535,7 +13511,10 @@ export default function App() {
             themeMode={themeMode}
             coaching={isCoachingMember}
             onBack={() => setShowDailyCheckin(false)}
-            onSubmitted={() => setShowDailyCheckin(false)}
+            onSubmitted={() => {
+              setShowDailyCheckin(false);
+              setDailyCheckinRefreshKey((current) => current + 1);
+            }}
           />
         ) : null}
       </FitFoModal>
