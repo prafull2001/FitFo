@@ -273,7 +273,10 @@
     .jn-site .form-done p { color:rgba(255,255,255,.65); margin:0; font-size:16px; }
 
     /* ================= FOOTER ================= */
-    .jn-site footer { background:var(--black); color:var(--white); border-top:1px solid var(--hairline-inv); padding:30px 0 38px; }
+    .jn-site footer {
+      background:var(--black); color:var(--white); border-top:1px solid var(--hairline-inv);
+      padding:30px 0 max(38px, calc(24px + env(safe-area-inset-bottom)));
+    }
     .jn-site .foot-in { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
     .jn-site .foot-in .wm { font-family:var(--font-jn-black), sans-serif; font-size:14px; text-transform:uppercase; letter-spacing:.02em; }
     .jn-site .foot-in p { color:rgba(255,255,255,.4); font-size:12.5px; margin:0; }

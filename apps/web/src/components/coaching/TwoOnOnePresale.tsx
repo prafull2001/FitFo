@@ -580,10 +580,22 @@ export function TwoOnOnePresale({
   }, [source]);
 
   useEffect(() => {
-    const onScroll = () => setStickyVisible(window.scrollY > 420);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    const bottomCta = document.getElementById("apply");
+    const update = () => {
+      // Hide once the final CTA / footer is in view so the sticky bar
+      // doesn't cover the page footer.
+      const nearBottom =
+        !!bottomCta &&
+        bottomCta.getBoundingClientRect().top < window.innerHeight - 24;
+      setStickyVisible(window.scrollY > 420 && !nearBottom);
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
   }, []);
 
   // Autoplay can be blocked (battery saver, background tab); keep kicking the
