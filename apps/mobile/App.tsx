@@ -1487,6 +1487,10 @@ export default function App() {
   const [pendingCommunityCoachDmId, setPendingCommunityCoachDmId] = useState<
     string | null
   >(null);
+  /** Member to open a friend DM with when Community mounts. */
+  const [pendingCommunityDmUserId, setPendingCommunityDmUserId] = useState<
+    string | null
+  >(null);
   const [communityFabExpanded, setCommunityFabExpanded] = useState(false);
   const [communityUnreadCount, setCommunityUnreadCount] = useState(0);
   const communityImpressionRef = useRef(false);
@@ -2550,6 +2554,33 @@ export default function App() {
     setIsCommunityVisible(false);
     setCommunityInitialTab(null);
     setPendingCommunityCoachDmId(null);
+    setPendingCommunityDmUserId(null);
+  }, []);
+
+  /**
+   * Community → empty DM inbox → "Find friends". Friend discovery lives in the
+   * Leaderboard hub page, so close Community and route there; the leaderboard
+   * only renders on the Workouts tab, so switch tabs first.
+   */
+  const handleOpenFriendsFromCommunity = useCallback(() => {
+    setIsCommunityVisible(false);
+    setCommunityInitialTab(null);
+    setPendingCommunityCoachDmId(null);
+    setPendingCommunityDmUserId(null);
+    setActiveTab("saved");
+    setHubSubpage("leaderboard");
+  }, []);
+
+  /**
+   * Leaderboard → member profile → "Message". Friend DMs live in Community →
+   * Chat → Friends, so close the hub page and overlay Community there.
+   */
+  const handleMessageMember = useCallback((memberId: string) => {
+    setHubSubpage(null);
+    setPendingCommunityCoachDmId(null);
+    setPendingCommunityDmUserId(memberId);
+    setCommunityInitialTab("chat");
+    setIsCommunityVisible(true);
   }, []);
 
   const openCoachChatThread = useCallback(
@@ -12347,10 +12378,12 @@ export default function App() {
                     accessToken={accessToken}
                     coachInbox={communityCoachInbox}
                     initialCoachDmId={pendingCommunityCoachDmId}
+                    initialDmUserId={pendingCommunityDmUserId}
                     initialTab={communityInitialTab}
                     themeMode={themeMode}
                     viewerUserId={currentUser.id}
                     onClose={handleCloseCommunity}
+                    onOpenFriends={handleOpenFriendsFromCommunity}
                     onOpenPaywall={handleOpenCommunityUpgrade}
                     onStartWorkout={handleStartCommunityWorkout}
                   />
@@ -13028,6 +13061,7 @@ export default function App() {
           completedWorkouts={completedWorkouts}
           onClose={() => setHubSubpage(null)}
           onHopInWorkout={handleHopInFromLive}
+          onMessageMember={handleMessageMember}
           themeMode={themeMode}
           userId={currentUser?.id ?? null}
         />

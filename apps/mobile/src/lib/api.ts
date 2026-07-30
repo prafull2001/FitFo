@@ -104,6 +104,8 @@ import type {
   ChallengeMessage,
   ChallengeVerificationPost,
   ChallengeVoteValue,
+  PublicChallengeDetail,
+  PublicChallengeListResponse,
 } from "../types";
 
 import Constants from "expo-constants";
@@ -3313,6 +3315,47 @@ export async function declineChallenge(
     method: "PUT",
     accessToken,
   });
+}
+
+// --- Open public challenges (Strava-style) ---
+
+export async function fetchPublicChallenges(
+  accessToken: string,
+): Promise<PublicChallengeListResponse> {
+  return request<PublicChallengeListResponse>("/challenges/public", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function fetchPublicChallengeDetail(
+  accessToken: string,
+  challengeId: string,
+): Promise<PublicChallengeDetail> {
+  return request<PublicChallengeDetail>(
+    `/challenges/public/${encodeURIComponent(challengeId)}`,
+    { method: "GET", accessToken },
+  );
+}
+
+export async function joinPublicChallenge(
+  accessToken: string,
+  challengeId: string,
+): Promise<PublicChallengeDetail> {
+  return request<PublicChallengeDetail>(
+    `/challenges/public/${encodeURIComponent(challengeId)}/join`,
+    { method: "PUT", accessToken },
+  );
+}
+
+export async function leavePublicChallenge(
+  accessToken: string,
+  challengeId: string,
+): Promise<PublicChallengeDetail> {
+  return request<PublicChallengeDetail>(
+    `/challenges/public/${encodeURIComponent(challengeId)}/leave`,
+    { method: "PUT", accessToken },
+  );
 }
 
 export async function voteOnChallengeProof(

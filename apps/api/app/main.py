@@ -60,6 +60,7 @@ from app.routers import (
     exercises,
     challenges,
     community,
+    direct_messages,
     feedback,
     friends,
     friend_challenges,
@@ -227,6 +228,7 @@ app.include_router(friend_challenges.router)
 app.include_router(workout_groups.router)
 app.include_router(challenges.router)
 app.include_router(community.router)
+app.include_router(direct_messages.router)
 app.include_router(referrals.router)
 app.include_router(body_weight.router)
 app.include_router(cardio_logs.router)

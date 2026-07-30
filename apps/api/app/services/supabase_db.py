@@ -5307,6 +5307,43 @@ def total_volume_since(
     return total
 
 
+def total_reps_since(
+    user_id: str,
+    *,
+    since_iso: str,
+    exercise_names: Optional[List[str]] = None,
+) -> float:
+    """Sum of logged reps since ``since_iso``, optionally scoped to exercises.
+
+    The rep-count analogue of :func:`total_volume_since` — powers "100 bench
+    reps"-style public challenges, where the weight on the bar is irrelevant.
+    Bodyweight sets count, so unlike volume this does not require weight_lbs.
+    """
+    supa = get_supabase()
+    result = (
+        supa.table("lift_set_logs")
+        .select("reps, exercise_name")
+        .eq("user_id", user_id)
+        .gte("recorded_at", since_iso)
+        .not_.is_("reps", "null")
+        .execute()
+    )
+    needles = [n.strip().lower() for n in (exercise_names or []) if n and n.strip()]
+    total = 0.0
+    for row in result.data or []:
+        if not isinstance(row, dict):
+            continue
+        if needles:
+            name = str(row.get("exercise_name") or "").strip().lower()
+            if not any(needle in name or name in needle for needle in needles):
+                continue
+        reps = row.get("reps")
+        if reps is None:
+            continue
+        total += float(reps)
+    return total
+
+
 def max_lift_weight_for_exercises(
     user_id: str, exercise_names: Optional[List[str]]
 ) -> Optional[float]:
@@ -5449,14 +5486,31 @@ def count_challenges_hosted(user_id: str) -> int:
 
 
 def count_challenges_joined(user_id: str) -> int:
-    """Challenges this user accepted an invite to (not hosted) — the 'join' cap."""
+    """Private friend challenges this user accepted — the freemium 'join' cap.
+
+    Open public challenges (scope='macro_public') are excluded on purpose: the
+    cap bounds invite-based friend challenges, and metering the public discovery
+    shelf would throttle the growth surface. See routers/challenges.py.
+    """
     supa = get_supabase()
-    result = (
+    joined = (
         supa.table("challenge_participants")
-        .select("id", count="exact")
+        .select("challenge_id")
         .eq("user_id", user_id)
         .eq("role", "member")
         .eq("invite_status", "accepted")
+        .execute()
+    )
+    ids = [
+        str(r["challenge_id"]) for r in (joined.data or []) if r.get("challenge_id")
+    ]
+    if not ids:
+        return 0
+    result = (
+        supa.table("challenges")
+        .select("id", count="exact")
+        .in_("id", ids)
+        .neq("scope", "macro_public")
         .execute()
     )
     return int(result.count or 0)

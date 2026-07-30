@@ -3,12 +3,14 @@ import type {
   ChallengeMetricType,
   ChallengeRecord,
   ChallengeStatus,
+  PublicChallengeSummary,
 } from "../types";
 
 export const CHALLENGE_METRIC_LABELS: Record<ChallengeMetricType, string> = {
   workout_count: "Workouts",
   exercise_pr: "PR weight",
   total_volume: "Volume",
+  total_reps: "Reps",
 };
 
 export interface ChallengeMetricPreset {
@@ -98,9 +100,103 @@ export function formatMetricValue(
   if (metric === "workout_count") {
     return `${Math.round(value)}`;
   }
+  if (metric === "total_reps") {
+    return `${Math.round(value).toLocaleString()} reps`;
+  }
   // weights / volume
   const rounded = Math.round(value);
   return `${rounded.toLocaleString()} lb`;
+}
+
+/** Compact form for leaderboard rows and progress captions (12.4k lb). */
+export function formatMetricValueCompact(
+  value: number,
+  metric: ChallengeMetricType,
+): string {
+  const abs = Math.abs(value);
+  if (metric === "workout_count") {
+    return `${Math.round(value)}`;
+  }
+  const unit = metric === "total_reps" ? "" : " lb";
+  if (abs >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M${unit}`;
+  }
+  if (abs >= 10_000) {
+    return `${(value / 1000).toFixed(0)}k${unit}`;
+  }
+  return `${Math.round(value).toLocaleString()}${unit}`;
+}
+
+// --- Public challenges ------------------------------------------------------
+
+/** 0..1 progress toward the goal for a public challenge card. */
+export function publicChallengeProgress(
+  challenge: PublicChallengeSummary,
+): number {
+  const target = challenge.target_value ?? 0;
+  if (target <= 0) return 0;
+  const value =
+    challenge.logic_mode === "collaborative_coop"
+      ? challenge.group_progress
+      : challenge.my_value;
+  return clamp01(value / target);
+}
+
+/**
+ * "3 days left" / "Ends today" / "Ended". Returns null when the challenge has
+ * no deadline, so the caller can omit the chip entirely.
+ */
+export function challengeTimeRemaining(
+  endAt: string | null | undefined,
+  now: number = Date.now(),
+): string | null {
+  if (!endAt) return null;
+  const end = Date.parse(endAt);
+  if (!Number.isFinite(end)) return null;
+  const ms = end - now;
+  if (ms <= 0) return "Ended";
+  const hours = ms / 3_600_000;
+  if (hours < 1) return "Ends within the hour";
+  if (hours < 24) return `${Math.floor(hours)}h left`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "1 day left";
+  if (days < 14) return `${days} days left`;
+  return `${Math.floor(days / 7)} weeks left`;
+}
+
+/** One-line goal statement for a public challenge card. */
+export function publicChallengeGoalLine(
+  challenge: PublicChallengeSummary,
+): string {
+  const target =
+    challenge.target_value != null
+      ? formatMetricValue(challenge.target_value, challenge.metric_type)
+      : null;
+  const exercise = challenge.target_exercises[0];
+  const scope =
+    challenge.logic_mode === "collaborative_coop" ? "Together" : "Race";
+  if (!target) {
+    return exercise ? `${scope} · ${exercise}` : scope;
+  }
+  switch (challenge.metric_type) {
+    case "workout_count":
+      return `${scope} to ${Math.round(challenge.target_value!)} workouts`;
+    case "exercise_pr":
+      return `${scope} to a ${target} ${exercise ?? "lift"}`;
+    case "total_reps":
+      return `${scope} to ${target}${exercise ? ` of ${exercise}` : ""}`;
+    default:
+      return `${scope} to ${target} of volume`;
+  }
+}
+
+/** Compact "1.2k in" style participant count for a browse card. */
+export function participantCountLabel(count: number): string {
+  if (count >= 1000) {
+    return `${(count / 1000).toFixed(count >= 10_000 ? 0 : 1).replace(/\.0$/, "")}k in`;
+  }
+  if (count === 1) return "1 in";
+  return `${count} in`;
 }
 
 export function challengeUserLabel(user?: {

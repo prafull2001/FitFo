@@ -9,6 +9,8 @@ Metric semantics (creator-selectable):
 - workout_count : completed workouts since the challenge started.
 - exercise_pr   : best single logged weight on the target exercise (absolute).
 - total_volume  : sum of weight x reps since start (optionally one exercise).
+- total_reps    : sum of reps since start (optionally scoped) — bodyweight-safe,
+                  the lifting analogue of a distance challenge.
 
 Logic modes:
 - competitive_race  : each participant races their own value to target_value;
@@ -77,6 +79,13 @@ def participant_value(challenge: Dict[str, Any], user_id: str) -> float:
     if metric == "total_volume":
         # Summed volume across the scoped set (empty = all lifts).
         return supabase_db.total_volume_since(
+            user_id,
+            since_iso=_since_iso(challenge),
+            exercise_names=target_exercises(challenge) or None,
+        )
+    if metric == "total_reps":
+        # Summed reps across the scoped set (empty = all lifts).
+        return supabase_db.total_reps_since(
             user_id,
             since_iso=_since_iso(challenge),
             exercise_names=target_exercises(challenge) or None,
