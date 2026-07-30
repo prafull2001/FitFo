@@ -197,6 +197,33 @@ export function challengeTimeRemaining(
   return `${Math.floor(days / 7)} weeks left`;
 }
 
+/**
+ * "Starts Monday"-style label for a scheduled challenge (pending with a
+ * future start). Null for anything already running — callers show the usual
+ * time-remaining line instead.
+ */
+export function challengeStartsLabel(
+  challenge: Pick<PublicChallengeSummary, "status" | "start_at">,
+  now: number = Date.now(),
+): string | null {
+  if (challenge.status !== "pending" || !challenge.start_at) return null;
+  const start = Date.parse(challenge.start_at);
+  if (!Number.isFinite(start) || start <= now) return null;
+  const startDate = new Date(start);
+  const nowDate = new Date(now);
+  const dayDiff = Math.round(
+    (new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate()).getTime() -
+      new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime()) /
+      86_400_000,
+  );
+  if (dayDiff <= 0) return "Starts today";
+  if (dayDiff === 1) return "Starts tomorrow";
+  if (dayDiff <= 6) {
+    return `Starts ${startDate.toLocaleDateString(undefined, { weekday: "long" })}`;
+  }
+  return `Starts ${startDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+}
+
 /** One-line goal statement for a public challenge card. */
 export function publicChallengeGoalLine(
   challenge: PublicChallengeSummary,

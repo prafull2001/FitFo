@@ -27,4 +27,16 @@ describe("rest notification helpers", () => {
       buildRestCompleteNotificationCopy({ nextExerciseName: "Workout complete" }),
     ).toBeNull();
   });
+
+  it("falls back to generic copy when the next exercise name is blank", () => {
+    // A blank name must not silently drop the ping (mid-swap races).
+    expect(buildRestCompleteNotificationCopy({ nextExerciseName: "" })).toEqual({
+      title: "Rest's up",
+      body: "Ready for your next set.",
+    });
+    expect(buildRestCompleteNotificationCopy({ nextExerciseName: null })).toEqual({
+      title: "Rest's up",
+      body: "Ready for your next set.",
+    });
+  });
 });

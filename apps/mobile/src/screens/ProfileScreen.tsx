@@ -17,6 +17,7 @@ import { FollowedCoachesSection } from "../components/profile/FollowedCoachesSec
 import { FriendsSection } from "../components/profile/FriendsSection";
 import { ProfileSection } from "../components/profile/ProfileSection";
 import { ProfileStatsRow } from "../components/profile/ProfileStatsRow";
+import { StreakFreezeSheet } from "../components/profile/StreakFreezeSheet";
 import { DailyProfileUpdateCard } from "../components/profile/DailyProfileUpdateCard";
 import { CoachDiscoverCard } from "../components/coaching/CoachDiscoverCard";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
@@ -24,6 +25,7 @@ import { FeedbackCard } from "../components/WorkoutCard";
 import { buildContributionWeeks } from "../lib/stats";
 import { buildDailyProfileUpdate, formatDailyProfileDayLabel } from "../lib/dailyProfileUpdate";
 import { useCurrentUserStreak } from "../hooks/useCurrentUserStreak";
+import { refreshLeaderboardCaches } from "../hooks/useLeaderboard";
 import { USE_DEV_MOCK_DATA } from "../lib/devMockData";
 import { getMockCompletedWorkouts } from "../lib/profileMockData";
 import { getTheme, type ThemeMode } from "../theme";
@@ -93,6 +95,7 @@ export function ProfileScreen({
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(8);
   const [activeViewTab, setActiveViewTab] = useState<ProfileViewTab>("activity");
+  const [showStreakFreezes, setShowStreakFreezes] = useState(false);
 
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -255,7 +258,16 @@ export function ProfileScreen({
           </View>
 
           <View style={styles.statsWrap}>
-            <ProfileStatsRow stats={profileStats} themeMode={themeMode} variant="hero" />
+            <Pressable
+              accessibilityHint="View your streak freezes and repair missed days."
+              accessibilityLabel="Streak"
+              accessibilityRole="button"
+              disabled={!accessToken}
+              hitSlop={8}
+              onPress={() => setShowStreakFreezes(true)}
+            >
+              <ProfileStatsRow stats={profileStats} themeMode={themeMode} variant="hero" />
+            </Pressable>
           </View>
         </View>
 
@@ -391,6 +403,20 @@ export function ProfileScreen({
           </View>
         ) : null}
       </ScrollView>
+
+      <StreakFreezeSheet
+        accessToken={accessToken}
+        onConsumed={() => {
+          // A consumed freeze adds a synthetic workout row on the missed day —
+          // refresh the streak leaderboard and history so the flame updates.
+          refreshLeaderboardCaches(accessToken);
+          onRetryWorkoutHistory?.();
+        }}
+        onDismiss={() => setShowStreakFreezes(false)}
+        streakDays={streakDays}
+        themeMode={themeMode}
+        visible={showStreakFreezes}
+      />
     </>
   );
 }

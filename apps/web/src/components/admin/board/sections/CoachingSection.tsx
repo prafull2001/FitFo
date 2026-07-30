@@ -2,7 +2,7 @@
 import { formatBoardWindowPhrase } from "@/components/admin/board/boardWindow";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import {
@@ -146,6 +146,60 @@ interface CoachingBoardPayload {
   }>;
   excludes_platform_coach?: boolean;
   at_risk_clients?: AtRiskRow[];
+}
+
+interface CoachOfferRow {
+  id: string;
+  slug: string | null;
+  offer_type: string | null;
+  amount_cents: number;
+  currency: string | null;
+  billing_interval: string | null;
+  active: boolean;
+  tier: string | null;
+  active_subscribers: number;
+}
+
+interface CoachTransactionRow {
+  id: string;
+  kind: string | null;
+  status: string | null;
+  gross_cents: number;
+  platform_fee_cents: number;
+  net_cents: number;
+  refunded_cents: number;
+  payment_provider: string;
+  created_at: string | null;
+}
+
+interface CoachDrilldownPayload {
+  available: boolean;
+  unavailable_reason?: string;
+  coach?: {
+    id: string;
+    name: string | null;
+    handle: string | null;
+    brand_name: string | null;
+    platform_fee_bps: number;
+  };
+  subscriptions?: {
+    active_total?: number;
+    mrr_cents?: number;
+    by_status?: Record<string, number>;
+    by_provider?: Record<string, number>;
+    by_tier?: Record<string, number>;
+    new_in_window?: number;
+    churned_in_window?: number;
+    error?: string;
+  };
+  offers?: CoachOfferRow[];
+  escrow?: Record<string, { count: number; cents: number }>;
+  recent_transactions?: CoachTransactionRow[];
+}
+
+interface LandingFunnelStep {
+  label: string;
+  people: number;
 }
 
 /* ──────────────────────────────── constants & helpers ───────────────────────────── */
@@ -365,6 +419,300 @@ const AT_RISK_COLUMNS: Array<Column<AtRiskRow>> = [
   },
 ];
 
+/* ──────────────────────────── coach drilldown ───────────────────────── */
+
+const OFFER_COLUMNS: Array<Column<CoachOfferRow>> = [
+  {
+    key: "offer",
+    header: "Offer",
+    render: (r) => (
+      <div className="min-w-[140px]">
+        <p className="font-medium text-text-primary">{r.slug ?? r.id.slice(0, 8)}</p>
+        <p className="text-xs text-text-muted">
+          {(r.offer_type ?? "—") + (r.tier ? ` · ${r.tier}` : "")}
+        </p>
+      </div>
+    ),
+    sortValue: (r) => r.slug ?? "",
+  },
+  {
+    key: "price",
+    header: "Price",
+    align: "right",
+    render: (r) =>
+      `${fmtMoney(r.amount_cents, { cents: true })}${
+        r.billing_interval ? ` / ${r.billing_interval}` : ""
+      }`,
+    sortValue: (r) => r.amount_cents,
+  },
+  {
+    key: "state",
+    header: "State",
+    align: "right",
+    render: (r) => <Badge tone={r.active ? "good" : "neutral"}>{r.active ? "live" : "off"}</Badge>,
+    sortValue: (r) => (r.active ? 1 : 0),
+  },
+  {
+    key: "subs",
+    header: "Live subscribers",
+    align: "right",
+    render: (r) => fmtNum(r.active_subscribers),
+    sortValue: (r) => r.active_subscribers,
+  },
+];
+
+const TXN_COLUMNS: Array<Column<CoachTransactionRow>> = [
+  {
+    key: "when",
+    header: "When",
+    render: (r) => (r.created_at ? new Date(r.created_at).toLocaleDateString() : "—"),
+    sortValue: (r) => r.created_at ?? "",
+  },
+  {
+    key: "kind",
+    header: "Kind",
+    render: (r) => `${r.kind ?? "—"} · ${r.payment_provider}`,
+    sortValue: (r) => r.kind ?? "",
+  },
+  {
+    key: "gross",
+    header: "Gross",
+    align: "right",
+    render: (r) => fmtMoney(r.gross_cents, { cents: true }),
+    sortValue: (r) => r.gross_cents,
+  },
+  {
+    key: "fee",
+    header: "FitFo fee",
+    align: "right",
+    render: (r) => fmtMoney(r.platform_fee_cents, { cents: true }),
+    sortValue: (r) => r.platform_fee_cents,
+  },
+  {
+    key: "net",
+    header: "Coach net",
+    align: "right",
+    render: (r) => fmtMoney(r.net_cents, { cents: true }),
+    sortValue: (r) => r.net_cents,
+  },
+  {
+    key: "status",
+    header: "Status",
+    align: "right",
+    render: (r) => <Badge tone={r.status === "succeeded" ? "good" : "neutral"}>{r.status ?? "—"}</Badge>,
+    sortValue: (r) => r.status ?? "",
+  },
+];
+
+function breakdownLine(record: Record<string, number> | undefined): string | undefined {
+  const entries = Object.entries(record ?? {});
+  if (!entries.length) return undefined;
+  return entries
+    .sort((a, b) => b[1] - a[1])
+    .map(([key, count]) => `${key}: ${count}`)
+    .join(" · ");
+}
+
+/**
+ * Live subscription + landing-funnel drilldown for one selected coach.
+ * Subscriptions come from /admin/board/coaching/coach/{id} (entitlements ×
+ * offers — the same MRR formula as the monetization board, so numbers
+ * reconcile); the landing funnel reuses the per-source PostHog endpoint that
+ * already powers /admin/2on1-funnel.
+ */
+function CoachDrilldownPanels({
+  coachId,
+  handle,
+  days,
+}: {
+  coachId: string;
+  handle: string | null;
+  days: number;
+}) {
+  const { data, loading, error, reload } = useBoardSection<CoachDrilldownPayload>(
+    `coaching/coach/${coachId}`,
+    { days },
+  );
+
+  const [funnelSteps, setFunnelSteps] = useState<LandingFunnelStep[] | null>(null);
+  const [funnelError, setFunnelError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!handle) {
+      setFunnelSteps(null);
+      return;
+    }
+    const controller = new AbortController();
+    setFunnelSteps(null);
+    setFunnelError(null);
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/admin/posthog/2on1-funnel?days=${encodeURIComponent(String(days || 30))}&source=${encodeURIComponent(handle)}`,
+          { credentials: "include", signal: controller.signal },
+        );
+        if (!res.ok) {
+          throw new Error(`Funnel fetch failed (${res.status})`);
+        }
+        const payload = (await res.json()) as {
+          configured?: boolean;
+          steps?: Array<{ label?: string; people?: number }>;
+        };
+        if (payload.configured === false) {
+          setFunnelError("PostHog is not configured on this API deploy.");
+          return;
+        }
+        setFunnelSteps(
+          (payload.steps ?? []).map((step) => ({
+            label: step.label ?? "Step",
+            people: Math.max(0, Math.round(step.people ?? 0)),
+          })),
+        );
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setFunnelError(err instanceof Error ? err.message : "Funnel fetch failed.");
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [days, handle]);
+
+  const subs = data?.subscriptions;
+  const feePct =
+    data?.coach?.platform_fee_bps != null ? data.coach.platform_fee_bps / 100 : null;
+
+  return (
+    <SectionBody
+      loading={loading}
+      error={error}
+      available={data?.available}
+      onRetry={reload}
+      unavailableLabel={data?.unavailable_reason ?? "Coach drilldown unavailable."}
+    >
+      <div>
+        <SubHead
+          title="Subscription business (live)"
+          hint="coaching_entitlements × coaching_offers — same formula as the monetization board, so per-coach MRR reconciles with company MRR."
+        />
+        {subs?.error ? (
+          <Callout tone="warn" title="Subscriptions unavailable">
+            {subs.error}
+          </Callout>
+        ) : (
+          <TileGrid cols={3}>
+            <Kpi
+              label="Live subscribers"
+              value={fmtNum(subs?.active_total)}
+              sub={breakdownLine(subs?.by_provider)}
+              definition="coaching_entitlements with access_active = true. NULL payment_provider means Stripe."
+            />
+            <Kpi
+              label="Live MRR"
+              value={fmtMoney(subs?.mrr_cents, { cents: true })}
+              sub={breakdownLine(subs?.by_tier)}
+              definition="Active entitlements priced by their offer: month → amount, year → amount / 12. One-time offers contribute no MRR."
+            />
+            <Kpi
+              label="Platform fee"
+              value={feePct != null ? `${feePct.toFixed(0)}%` : "—"}
+              sub={feePct != null ? `Coach keeps ${(100 - feePct).toFixed(0)}%` : undefined}
+              definition="coaching_coaches.platform_fee_bps (default 3000 = 30%)."
+            />
+            <Kpi
+              label="New subscriptions"
+              value={fmtNum(subs?.new_in_window)}
+              definition="Entitlements granted_at inside the selected window."
+            />
+            <Kpi
+              label="Churned subscriptions"
+              value={fmtNum(subs?.churned_in_window)}
+              higherIsBetter={false}
+              definition="Entitlements revoked_at inside the selected window."
+            />
+            <Kpi
+              label="Status mix"
+              value={fmtNum(
+                Object.values(subs?.by_status ?? {}).reduce((sum, n) => sum + n, 0),
+              )}
+              sub={breakdownLine(subs?.by_status)}
+              definition="Every entitlement ever issued for this coach, by status."
+            />
+          </TileGrid>
+        )}
+      </div>
+
+      {(data?.offers ?? []).length > 0 ? (
+        <div>
+          <SubHead title="Offers" hint="The coach's live price book with real subscriber counts." />
+          <DataTable
+            columns={OFFER_COLUMNS}
+            rows={data?.offers ?? []}
+            rowKey={(r) => r.id}
+            initialSort={{ key: "subs", dir: "desc" }}
+            emptyLabel="No offers configured."
+          />
+        </div>
+      ) : null}
+
+      {Object.keys(data?.escrow ?? {}).length > 0 ? (
+        <div>
+          <SubHead title="Escrow position" hint="coaching_payment_allocations by escrow status." />
+          <TileGrid cols={3}>
+            {Object.entries(data?.escrow ?? {}).map(([status, bucket]) => (
+              <Kpi
+                key={status}
+                label={`Escrow · ${status}`}
+                value={fmtMoney(bucket.cents, { cents: true })}
+                sub={`${fmtNum(bucket.count)} allocations`}
+              />
+            ))}
+          </TileGrid>
+        </div>
+      ) : null}
+
+      <div>
+        <SubHead
+          title="Landing page funnel"
+          hint={
+            handle
+              ? `PostHog events tagged source=@${handle} — views → intent → application → checkout → trial.`
+              : "No handle on file for this coach, so landing events can't be attributed."
+          }
+        />
+        {funnelError ? (
+          <Callout tone="warn" title="Landing funnel unavailable">
+            {funnelError}
+          </Callout>
+        ) : funnelSteps == null && handle ? (
+          <p className="text-sm text-text-muted">Loading landing funnel…</p>
+        ) : funnelSteps && funnelSteps.length > 0 ? (
+          <Funnel
+            steps={funnelSteps.map((step) => ({ label: step.label, value: step.people }))}
+            unit="people"
+          />
+        ) : (
+          <p className="text-sm text-text-muted">
+            No landing-page events recorded for this coach in the window.
+          </p>
+        )}
+      </div>
+
+      {(data?.recent_transactions ?? []).length > 0 ? (
+        <div>
+          <SubHead title="Recent money movements" hint="Last 10 transactions, any provider." />
+          <DataTable
+            columns={TXN_COLUMNS}
+            rows={data?.recent_transactions ?? []}
+            rowKey={(r) => r.id}
+            initialSort={{ key: "when", dir: "desc" }}
+            emptyLabel="No transactions yet."
+          />
+        </div>
+      ) : null}
+    </SectionBody>
+  );
+}
+
 /* ──────────────────────────────── component ───────────────────────────── */
 
 export function CoachingSection({ days }: { days: number }) {
@@ -529,6 +877,14 @@ export function CoachingSection({ days }: { days: number }) {
               <Kpi label="Workout completion" value={fmtPct(selectedCoach.workout_completion_rate_pct)} />
             </TileGrid>
           </div>
+        ) : null}
+
+        {selectedCoachId ? (
+          <CoachDrilldownPanels
+            coachId={selectedCoachId}
+            days={days}
+            handle={selectedCoach?.handle ?? null}
+          />
         ) : null}
 
         {!selectedCoachId ? (

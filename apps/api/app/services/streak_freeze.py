@@ -37,6 +37,7 @@ from app.services.rest_day_streak import (
 )
 from app.services.supabase_db import (
     create_completed_workout,
+    fetch_streak_leaderboard,
     get_profile_timezone,
     get_supabase,
     list_completed_workouts,
@@ -286,3 +287,85 @@ def consume_freeze(profile_id: str, *, local_date: date | None = None) -> dict[s
             "workout_insert_failed",
             f"Could not save the streak freeze workout: {exc}",
         ) from exc
+
+
+def _current_streak_days(profile_id: str) -> int:
+    """Same read community_wins uses: the caller's row from the streak RPC."""
+    try:
+        rows = fetch_streak_leaderboard(profile_id, limit=5)
+    except Exception:  # noqa: BLE001
+        return 0
+    for row in rows or []:
+        if str(row.get("user_id") or "") == str(profile_id):
+            try:
+                return max(0, int(row.get("current_streak_days") or 0))
+            except (TypeError, ValueError):
+                return 0
+    return 0
+
+
+def _milestone_already_earned_today(profile_id: str, tz) -> bool:
+    """True when a streak_milestone freeze was already earned on the profile's
+    current local day. A milestone only lasts one day (the streak count moves
+    at most once per day), so a per-local-day dedupe is exactly one-per-
+    milestone — it only guards the two-workouts-same-day case.
+    """
+    supa = get_supabase()
+    result = (
+        supa.table(_TABLE)
+        .select("earned_at")
+        .eq("profile_id", profile_id)
+        .eq("earned_reason", "streak_milestone")
+        .order("earned_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    if not rows:
+        return False
+    raw = rows[0].get("earned_at")
+    try:
+        earned = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return False
+    return earned.astimezone(tz).date() == _local_today(tz)
+
+
+def maybe_earn_freeze(profile_id: str) -> dict[str, Any] | None:
+    """Earn-side hook, fired after every saved workout / rest day.
+
+    Two ways to earn, both capped by MAX_BALANCE inside grant_freeze:
+    - a one-time starter freeze the first time the ledger is touched, so
+      forgiveness exists from day one rather than after the first 7-day run;
+    - one freeze at every 7-day streak milestone (7, 14, 21, ...).
+
+    Runs as a fire-and-forget background task: never raises.
+    """
+    try:
+        streak = _current_streak_days(profile_id)
+        if streak <= 0:
+            return None
+
+        # Starter grant: ledger rows persist after consumption, so an empty
+        # ledger means this profile has never earned one before.
+        supa = get_supabase()
+        any_row = (
+            supa.table(_TABLE)
+            .select("id")
+            .eq("profile_id", profile_id)
+            .limit(1)
+            .execute()
+        )
+        if not (any_row.data or []):
+            return grant_freeze(profile_id, reason="signup")
+
+        if streak < EARN_EVERY_STREAK_DAYS or streak % EARN_EVERY_STREAK_DAYS != 0:
+            return None
+        tz = _resolve_zone(get_profile_timezone(profile_id))
+        if _milestone_already_earned_today(profile_id, tz):
+            return None
+        return grant_freeze(profile_id, reason="streak_milestone")
+    except Exception:  # noqa: BLE001
+        # Background-task context (see completed_workouts router): earning a
+        # freeze must never break or delay the workout save path.
+        return None

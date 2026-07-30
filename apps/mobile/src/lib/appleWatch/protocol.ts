@@ -138,8 +138,35 @@ function nextSetId(exercise: ActiveExercisePreview, messageId: string): string {
 export function applyAppleWatchCommand(
   session: ActiveSessionPreview,
   command: AppleWatchWorkoutCommand,
+  options?: {
+    /**
+     * Phone-side "now" (the session's monotonic clock) at command receipt.
+     * Watch timestamps live on the WATCH's wall clock — a third time domain.
+     * When provided, forward-looking rest deadlines are re-based onto the
+     * phone clock (discounted by how stale the command is, per wallNowMs) so
+     * they agree with every other in-session timer. Pause/resume deltas stay
+     * in the watch's own domain — occurredAtMs pairs are internally
+     * consistent and stay correct even when a queued command replays hours
+     * later. Without options (tests, replays) watch stamps pass through
+     * unchanged.
+     */
+    nowMs?: number;
+    /** Phone wall-clock at receipt; used to estimate command staleness. */
+    wallNowMs?: number;
+  },
 ): ApplyAppleWatchCommandResult {
   const next = cloneSession(session);
+  const receivedAtMs = options?.nowMs ?? command.sentAtMs;
+  // How long ago the watch sent this (cross-clock, so only trustworthy at
+  // minute granularity — exactly what stale-replay detection needs).
+  const stalenessMs =
+    options?.nowMs != null
+      ? Math.max(0, (options.wallNowMs ?? command.sentAtMs) - command.sentAtMs)
+      : 0;
+  const rebasedRestEndAtMs = (remainingMs: number): number | null => {
+    const left = remainingMs - stalenessMs;
+    return left > 0 ? receivedAtMs + left : null;
+  };
   let applied = false;
   let finishRequested = false;
   let discardRequested = false;
@@ -167,7 +194,7 @@ export function applyAppleWatchCommand(
         exercise?.restSeconds ?? next.averageRestSeconds ?? 90,
       );
       restEndAtMs = restSeconds > 0
-        ? command.sentAtMs + restSeconds * 1_000
+        ? rebasedRestEndAtMs(restSeconds * 1_000)
         : null;
       next.restEndAtMs = restEndAtMs;
       applied = true;
@@ -184,7 +211,7 @@ export function applyAppleWatchCommand(
         exercise?.restSeconds ?? next.averageRestSeconds ?? 90,
       );
       restEndAtMs = restSeconds > 0
-        ? command.sentAtMs + restSeconds * 1_000
+        ? rebasedRestEndAtMs(restSeconds * 1_000)
         : null;
       next.restEndAtMs = restEndAtMs;
       applied = true;
@@ -224,6 +251,10 @@ export function applyAppleWatchCommand(
     }
     case "workout_paused": {
       if (next.workoutPausedAtWallMs == null) {
+        // Deliberately the WATCH's stamp: pause/resume deltas are computed
+        // occurredAt-vs-occurredAt, which stays correct even when a queued
+        // pair replays hours later (receipt-time stamps would collapse the
+        // real pause duration to ~0).
         next.workoutPausedAtWallMs = command.payload.occurredAtMs;
       }
       applied = true;
@@ -245,11 +276,20 @@ export function applyAppleWatchCommand(
       applied = true;
       break;
     }
-    case "rest_adjusted":
-      restEndAtMs = command.payload.restEndAtMs ?? null;
+    case "rest_adjusted": {
+      const watchEndAtMs = command.payload.restEndAtMs ?? null;
+      // The watch computed this deadline on ITS clock. Carry the remaining
+      // duration (watch end − watch send, skew-free) over to the phone clock,
+      // discounted by staleness, so watch↔phone skew never stretches the rest
+      // and a stale replay never resurrects an expired one.
+      restEndAtMs =
+        watchEndAtMs != null
+          ? rebasedRestEndAtMs(Math.max(0, watchEndAtMs - command.sentAtMs))
+          : null;
       next.restEndAtMs = restEndAtMs;
       applied = true;
       break;
+    }
     case "workout_finished":
       // Preserve the watch's sensor summary so the finish flow can use real
       // measurements instead of estimates.

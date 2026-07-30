@@ -11,6 +11,7 @@ export const COMMUNITY_GROWTH_EVENTS = {
   REACTION_GIVEN: "community_reaction_given",
   COMMENT_POSTED: "community_comment_posted",
   POST_CREATED: "community_post_created",
+  POST_SHARED: "community_post_shared",
 } as const;
 
 type AnalyticsProperties = Record<
@@ -72,6 +73,18 @@ export function trackFeedCommentPosted(props: {
   capture(COMMUNITY_GROWTH_EVENTS.COMMENT_POSTED, {
     post_id: props.postId,
     is_reply: props.isReply,
+  });
+}
+
+export function trackFeedPostShared(props: {
+  postId: string;
+  kind: string;
+  isOwnPost: boolean;
+}): void {
+  capture(COMMUNITY_GROWTH_EVENTS.POST_SHARED, {
+    post_id: props.postId,
+    kind: props.kind,
+    is_own_post: props.isOwnPost,
   });
 }
 

@@ -1,3 +1,5 @@
+import { NextResponse } from "next/server";
+
 import {
   adminUnauthorizedResponse,
   isAdminAuthenticated,
@@ -6,6 +8,8 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const BOARD_ALL_TIME_RPC_DAYS = "9999";
 
 /**
  * Catch-all proxy for every data-board section.
@@ -32,6 +36,46 @@ export async function GET(
     return Response.json({ detail: "Invalid board section." }, { status: 400 });
   }
 
-  const query = new URL(request.url).searchParams.toString();
-  return proxyAdminApi(`/admin/board/${segments.join("/")}${query ? `?${query}` : ""}`);
+  const searchParams = new URL(request.url).searchParams;
+  const wantsAllTime = searchParams.get("days") === "0";
+  const upstreamParams = new URLSearchParams(searchParams);
+  if (wantsAllTime) {
+    // Older API builds rejected `days=0` at validation time; the RPC window
+    // still treats 9999 as effectively all product history.
+    upstreamParams.set("days", BOARD_ALL_TIME_RPC_DAYS);
+  }
+
+  const query = upstreamParams.toString();
+  const upstream = await proxyAdminApi(
+    `/admin/board/${segments.join("/")}${query ? `?${query}` : ""}`,
+  );
+
+  if (!wantsAllTime || upstream.status < 200 || upstream.status >= 300) {
+    return upstream;
+  }
+
+  const body = await upstream.text();
+  if (!body) {
+    return upstream;
+  }
+
+  try {
+    const payload = JSON.parse(body) as Record<string, unknown>;
+    payload.days = 0;
+    payload.all_time = true;
+    return NextResponse.json(payload, {
+      status: upstream.status,
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch {
+    return new NextResponse(body, {
+      status: upstream.status,
+      headers: {
+        "Cache-Control": "no-store",
+        "Content-Type": upstream.headers.get("content-type") || "application/json",
+      },
+    });
+  }
 }

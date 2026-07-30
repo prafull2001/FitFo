@@ -174,6 +174,109 @@ export function deriveRevenueSimulatorFromDraft(
   };
 }
 
+/**
+ * The platform economics every sandbox surface must agree on. Matches the
+ * real product default: platform_fee_bps = 3000 (sql/172), i.e. coaches keep
+ * 70% of every sale.
+ */
+export const SANDBOX_PLATFORM_FEE_PCT = 30;
+
+/** Mirror of sandboxData's slider bounds — the derived seed must fit them. */
+const SEED_LIMITS = {
+  clients: { min: 0, max: 200 },
+  priceDollars: { min: 19, max: 999 },
+};
+
+function clampSeedToLimits(seed: RevenueSimulatorSeed): RevenueSimulatorSeed {
+  const clampClients = (n: number) =>
+    Math.min(SEED_LIMITS.clients.max, Math.max(SEED_LIMITS.clients.min, Math.round(n)));
+  const clampPrice = (n: number) =>
+    Math.min(SEED_LIMITS.priceDollars.max, Math.max(SEED_LIMITS.priceDollars.min, Math.round(n)));
+  return {
+    ...seed,
+    tier1Clients: clampClients(seed.tier1Clients),
+    tier2Clients: clampClients(seed.tier2Clients),
+    tier1PriceDollars: clampPrice(seed.tier1PriceDollars),
+    tier2PriceDollars: clampPrice(seed.tier2PriceDollars),
+  };
+}
+
+export type SandboxEconomics = {
+  seed: RevenueSimulatorSeed;
+  /** Primary tier price, cents — powers price labels + profile defaults. */
+  monthlyPriceCents: number;
+  /** Everyone from the estimate paying: launch.projected_mrr_cents. */
+  projectedMrrCents: number;
+  /** The "collected so far" story: launch.collected_mrr_cents. */
+  collectedMrrCents: number;
+  platformFeePct: number;
+  /** 30% of collected — what FitFo keeps. */
+  platformFeeCents: number;
+  /** 70% of collected — what the coach keeps each month. */
+  takeHomeMonthlyCents: number;
+  /** One week of take-home — the next-payout figure. */
+  nextPayoutCents: number;
+  launch: { total: number; paid: number; joined: number };
+  /** Six months ramping up to collected MRR (oldest first). */
+  revenueHistoryCents: number[];
+  /** Four most recent weekly deposits (newest first), take-home basis. */
+  payoutHistoryCents: number[];
+};
+
+/**
+ * Every revenue number in the sandbox, derived from what the applicant typed
+ * (falling back to the Jordan Blake defaults). One derivation so the Today
+ * card, growth panel, payouts table, and simulator can never disagree.
+ */
+export function deriveSandboxEconomicsFromDraft(
+  draft: CoachApplicationDraft | null,
+): SandboxEconomics {
+  const seed = clampSeedToLimits(deriveRevenueSimulatorFromDraft(draft));
+
+  const grossCents = Math.round(
+    (seed.tier1Clients * seed.tier1PriceDollars +
+      seed.tier2Clients * seed.tier2PriceDollars) * 100,
+  );
+  const projectedMrrCents = grossCents;
+
+  const total = seed.tier1Clients + seed.tier2Clients;
+  // The launch story the real dashboard tells: most signups have paid, most
+  // paid members have joined the app.
+  const paid = Math.max(1, Math.round(total * 0.8));
+  const joined = Math.max(1, Math.round(paid * 0.85));
+  const collectedMrrCents = Math.round(projectedMrrCents * (total > 0 ? paid / total : 0.8));
+
+  const platformFeeCents = Math.round(
+    collectedMrrCents * (SANDBOX_PLATFORM_FEE_PCT / 100),
+  );
+  const takeHomeMonthlyCents = collectedMrrCents - platformFeeCents;
+  const nextPayoutCents = Math.round(takeHomeMonthlyCents / 4);
+
+  // Six-month ramp ending at collected MRR — the shape of a launch that
+  // compounds (~29% → 100%).
+  const ramp = [0.29, 0.4, 0.5, 0.65, 0.83, 1];
+  const revenueHistoryCents = ramp.map((f) => Math.round(collectedMrrCents * f));
+
+  // Recent weekly deposits drift upward toward the current run-rate.
+  const payoutHistoryCents = [1, 0.94, 0.9, 0.86].map((f) =>
+    Math.round((takeHomeMonthlyCents / 4) * f),
+  );
+
+  return {
+    seed,
+    monthlyPriceCents: seed.tier1PriceDollars * 100,
+    projectedMrrCents,
+    collectedMrrCents,
+    platformFeePct: SANDBOX_PLATFORM_FEE_PCT,
+    platformFeeCents,
+    takeHomeMonthlyCents,
+    nextPayoutCents,
+    launch: { total, paid, joined },
+    revenueHistoryCents,
+    payoutHistoryCents,
+  };
+}
+
 export function deriveSandboxPersonaFromDraft(draft: CoachApplicationDraft | null): {
   name: string;
   first_name: string;

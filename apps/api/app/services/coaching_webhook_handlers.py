@@ -171,7 +171,12 @@ def _mark_event(event_id: str, event_type: str) -> None:
 
 
 def _coach_fee_bps(coach_id: str) -> int:
-    """Platform fee rate (basis points) for a coach; default 20% if unset."""
+    """Platform fee rate (basis points) for a coach; default 30% if unset.
+
+    The 3000 fallback matches the DB column default (sql/172) and
+    coaching_payouts.py — a Supabase read failure must not silently charge a
+    different rate than the rest of the money path.
+    """
     try:
         row = (
             get_coaching_supabase()
@@ -186,7 +191,7 @@ def _coach_fee_bps(coach_id: str) -> int:
             return int(row[0]["platform_fee_bps"])
     except Exception:
         pass
-    return 2000
+    return 3000
 
 
 def _record_transaction(

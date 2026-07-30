@@ -68,13 +68,29 @@ def _f(value: Any) -> float:
 
 # --- rotation --------------------------------------------------------------
 
+def next_wave_start(now) -> "Any":
+    """The upcoming Monday 00:00 UTC (today, if it is Monday).
+
+    Official challenges rotate onto a fixed weekly calendar rather than
+    restarting the moment they lapse: a visible shared start day ("starts
+    Monday") turns the shelf into scheduled cohort moments people can see
+    coming — the anchor mechanic from the community-feed research — instead
+    of a rolling window nobody can anticipate.
+    """
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return today + timedelta(days=(7 - today.weekday()) % 7)
+
+
 def _rotate_if_lapsed(challenge: Dict[str, Any]) -> Dict[str, Any]:
     """Roll an official challenge's window forward once it has ended.
 
     Official challenges are evergreen: "100 Bench Reps" should always be
     joinable. Rather than seeding a new row every month, an ended official
     challenge gets a fresh window and its participants' baselines reset by the
-    engine on the next recompute.
+    engine on the next recompute. The fresh window opens on the next weekly
+    wave start (see next_wave_start); until then the challenge sits in
+    `pending` as a browsable, joinable upcoming challenge, and the engine
+    promotes it to active once the start passes.
 
     Member-created public challenges are left alone — they end when they end.
     """
@@ -88,9 +104,9 @@ def _rotate_if_lapsed(challenge: Dict[str, Any]) -> Dict[str, Any]:
     if end_dt is not None and now < end_dt:
         return challenge
 
-    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    start = next_wave_start(now)
     patch = {
-        "status": "active",
+        "status": "active" if start <= now else "pending",
         "start_at": start.isoformat(),
         "end_at": (start + timedelta(days=_ROTATION_DAYS)).isoformat(),
         "winner_user_id": None,

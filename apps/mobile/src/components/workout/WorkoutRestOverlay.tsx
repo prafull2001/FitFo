@@ -16,7 +16,6 @@ import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
 import {
-  computeRestElapsedSeconds,
   computeRestRemainingSeconds,
   resolveRestTimerNowMs,
 } from "./workoutRestTimer";
@@ -96,18 +95,22 @@ export default function WorkoutRestOverlay({
         : undefined,
   });
   const restNowMs = sharedNowMs ?? internalNowMs;
-  const { remaining, elapsed } = useMemo(() => {
+  const { remaining, progressFraction } = useMemo(() => {
     const effectiveNow = resolveRestTimerNowMs(restNowMs, {
       isPaused: isRestTimerPaused,
       pausedAtWallMs,
     });
+    // The ring sweeps on raw milliseconds (the 250ms tick), not on whole
+    // seconds — second-quantized fill steps in visible jumps and reads as an
+    // inaccurate timer even when the countdown digits are right.
+    const totalMs = Math.max(1, targetSeconds * 1000);
+    const elapsedMs = Math.min(
+      totalMs,
+      Math.max(0, totalMs - (endAtMs - effectiveNow)),
+    );
     return {
       remaining: computeRestRemainingSeconds(endAtMs, effectiveNow),
-      elapsed: computeRestElapsedSeconds(
-        targetSeconds,
-        endAtMs,
-        effectiveNow,
-      ),
+      progressFraction: elapsedMs / totalMs,
     };
   }, [
     endAtMs,
@@ -135,7 +138,7 @@ export default function WorkoutRestOverlay({
     onDoneRef.current();
   }, [remaining]);
 
-  const pct = Math.min(1, elapsed / Math.max(1, targetSeconds));
+  const pct = Math.min(1, progressFraction);
   const dashOffset = CIRCUMFERENCE * (1 - pct);
   const isReady = remaining <= 0 || pct >= 1;
 

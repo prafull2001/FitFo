@@ -34,8 +34,19 @@ import logging
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.services import expo_push, subscription_state, user_activity
-from app.services.push_send_window import is_local_streak_risk_window
+from app.services import (
+    expo_push,
+    habitual_training_time,
+    streak_freeze,
+    subscription_state,
+    user_activity,
+)
+from app.services.push_send_window import (
+    STREAK_RISK_END_HOUR,
+    STREAK_RISK_PERSONAL_MIN_START_HOUR,
+    is_local_streak_risk_window,
+    local_hour,
+)
 from app.services.supabase_db import (
     fetch_streak_leaderboard,
     get_profile_timezone,
@@ -61,8 +72,21 @@ def streak_risk_kind_for_local_date(local_date: date) -> str:
     return f"{KIND_PREFIX}{local_date.isoformat()}"
 
 
-def build_message(streak_days: int) -> Tuple[str, str]:
-    """Loss-aversion copy; the register escalates with what's actually at stake."""
+def build_message(
+    streak_days: int,
+    *,
+    evening: bool = True,
+    freeze_balance: int = 0,
+) -> Tuple[str, str]:
+    """Loss-aversion copy; the register escalates with what's actually at stake.
+
+    ``evening=False`` is the behaviorally-timed variant: the member's usual
+    training time has passed, but "tonight/midnight" urgency would read wrong
+    at 9am, so the copy leans on the broken routine instead. A banked streak
+    freeze gets one soft mention — knowing the safety net exists is itself a
+    retention lever (Duolingo's freeze data), and it advertises the mechanic.
+    """
+    when = "tonight" if evening else "today"
     if streak_days >= 30:
         title = f"{streak_days} days on the line"
         body = (
@@ -73,10 +97,15 @@ def build_message(streak_days: int) -> Tuple[str, str]:
         weeks = streak_days // 7
         week_word = "week" if weeks == 1 else "weeks"
         title = f"Your {streak_days}-day streak ends at midnight"
-        body = f"You're {weeks} {week_word} deep — one more workout tonight keeps it alive."
-    else:
+        body = f"You're {weeks} {week_word} deep — one more workout {when} keeps it alive."
+    elif evening:
         title = f"Your {streak_days}-day streak ends at midnight"
         body = "You haven't trained today yet. A quick session tonight keeps it going."
+    else:
+        title = f"Don't drop your {streak_days}-day streak"
+        body = "Your usual training time came and went. A quick session keeps it going."
+    if freeze_balance > 0 and streak_days >= 7:
+        body += " (A streak freeze is banked if today truly can't happen.)"
     return title, body
 
 
@@ -121,7 +150,22 @@ def _maybe_notify(
         return False
 
     timezone_name = get_profile_timezone(user_id)
-    if not is_local_streak_risk_window(moment=moment, timezone_name=timezone_name):
+
+    # Cheap pre-gate on the widest possible personal window before any
+    # per-user queries: nothing ever fires before the earliest personal
+    # start or after the shared end.
+    hour_now = local_hour(moment=moment, timezone_name=timezone_name)
+    if not (STREAK_RISK_PERSONAL_MIN_START_HOUR <= hour_now < STREAK_RISK_END_HOUR):
+        return False
+
+    # Behavioral timing: open the window shortly after this member's usual
+    # training hour (falls back to the fixed evening window when unknown).
+    habitual_hour = habitual_training_time.fetch_habitual_local_hour(
+        user_id, timezone_name=timezone_name, now=moment
+    )
+    if not is_local_streak_risk_window(
+        moment=moment, timezone_name=timezone_name, habitual_hour=habitual_hour
+    ):
         return False
 
     local_day = user_activity.local_calendar_date(moment=moment, timezone_name=timezone_name)
@@ -138,7 +182,15 @@ def _maybe_notify(
     if _already_sent(user_id=user_id, kind=kind):
         return False
 
-    title, body = build_message(streak_days)
+    try:
+        freeze_balance = streak_freeze.get_balance(user_id)
+    except Exception:  # noqa: BLE001
+        freeze_balance = 0
+    title, body = build_message(
+        streak_days,
+        evening=hour_now >= 17,
+        freeze_balance=freeze_balance,
+    )
     data: Dict[str, Any] = {"kind": PUSH_KIND, "streakDays": streak_days}
     response = expo_push.send_push(
         expo_push_tokens=[token],

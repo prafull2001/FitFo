@@ -109,10 +109,13 @@ async def compute_fitfo_workout_score(
 
 @router.post("/rest-day", response_model=CompletedWorkoutResponse)
 def create_rest_day_workout(
+    background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
 ) -> CompletedWorkoutResponse:
     try:
         row = rest_day_streak.log_rest_day(profile_id)
+        # Rest days extend the streak, so milestones can land here too.
+        background_tasks.add_task(streak_freeze.maybe_earn_freeze, profile_id)
         return CompletedWorkoutResponse(**row)
     except rest_day_streak.RestDayError as exc:
         if exc.code == "real_workout_exists":
@@ -237,6 +240,9 @@ def create_completed_workout(
         background_tasks.add_task(
             community_wins.maybe_post_community_wins, profile_id, row
         )
+        # Duolingo-style forgiveness: bank a streak freeze at 7-day milestones
+        # (plus a one-time starter) so a missed day doesn't end the habit.
+        background_tasks.add_task(streak_freeze.maybe_earn_freeze, profile_id)
         background_tasks.add_task(
             posthog_server.capture,
             "workout_saved_server",

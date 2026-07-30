@@ -375,6 +375,118 @@ class FreezableDaysTests(unittest.TestCase):
         self.assertNotIn(today - timedelta(days=8), days)
 
 
+def _earn_supa(*, any_rows, milestone_rows) -> MagicMock:
+    """get_supabase() double for maybe_earn_freeze: the has-any-row probe is
+    select().eq().limit().execute(), the latest-milestone probe is
+    select().eq().eq().order().limit().execute().
+    """
+    supa = MagicMock()
+    table = supa.table.return_value
+    table.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = (
+        any_rows
+    )
+    table.select.return_value.eq.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = (
+        milestone_rows
+    )
+    return supa
+
+
+class MaybeEarnFreezeTests(unittest.TestCase):
+    @patch("app.services.streak_freeze.grant_freeze")
+    @patch("app.services.streak_freeze.fetch_streak_leaderboard")
+    def test_no_streak_earns_nothing(self, fetch_lb, grant) -> None:
+        fetch_lb.return_value = [{"user_id": "user-1", "current_streak_days": 0}]
+
+        self.assertIsNone(streak_freeze.maybe_earn_freeze("user-1"))
+        grant.assert_not_called()
+
+    @patch("app.services.streak_freeze.grant_freeze")
+    @patch("app.services.streak_freeze.get_supabase")
+    @patch("app.services.streak_freeze.fetch_streak_leaderboard")
+    def test_first_ever_earn_is_the_signup_starter(
+        self, fetch_lb, get_supa, grant
+    ) -> None:
+        fetch_lb.return_value = [{"user_id": "user-1", "current_streak_days": 1}]
+        get_supa.return_value = _earn_supa(any_rows=[], milestone_rows=[])
+        grant.return_value = {"id": "f1", "earned_reason": "signup"}
+
+        row = streak_freeze.maybe_earn_freeze("user-1")
+
+        self.assertEqual(row["earned_reason"], "signup")
+        grant.assert_called_once_with("user-1", reason="signup")
+
+    @patch("app.services.streak_freeze.get_profile_timezone", return_value="UTC")
+    @patch("app.services.streak_freeze.grant_freeze")
+    @patch("app.services.streak_freeze.get_supabase")
+    @patch("app.services.streak_freeze.fetch_streak_leaderboard")
+    def test_seven_day_milestone_earns_one(
+        self, fetch_lb, get_supa, grant, _tz
+    ) -> None:
+        fetch_lb.return_value = [{"user_id": "user-1", "current_streak_days": 7}]
+        get_supa.return_value = _earn_supa(
+            any_rows=[{"id": "old"}], milestone_rows=[]
+        )
+        grant.return_value = {"id": "f2", "earned_reason": "streak_milestone"}
+
+        row = streak_freeze.maybe_earn_freeze("user-1")
+
+        self.assertEqual(row["earned_reason"], "streak_milestone")
+        grant.assert_called_once_with("user-1", reason="streak_milestone")
+
+    @patch("app.services.streak_freeze.grant_freeze")
+    @patch("app.services.streak_freeze.get_supabase")
+    @patch("app.services.streak_freeze.fetch_streak_leaderboard")
+    def test_non_milestone_day_earns_nothing(self, fetch_lb, get_supa, grant) -> None:
+        fetch_lb.return_value = [{"user_id": "user-1", "current_streak_days": 8}]
+        get_supa.return_value = _earn_supa(any_rows=[{"id": "old"}], milestone_rows=[])
+
+        self.assertIsNone(streak_freeze.maybe_earn_freeze("user-1"))
+        grant.assert_not_called()
+
+    @patch("app.services.streak_freeze.get_profile_timezone", return_value="UTC")
+    @patch("app.services.streak_freeze.grant_freeze")
+    @patch("app.services.streak_freeze.get_supabase")
+    @patch("app.services.streak_freeze.fetch_streak_leaderboard")
+    def test_milestone_already_earned_today_is_deduped(
+        self, fetch_lb, get_supa, grant, _tz
+    ) -> None:
+        fetch_lb.return_value = [{"user_id": "user-1", "current_streak_days": 14}]
+        get_supa.return_value = _earn_supa(
+            any_rows=[{"id": "old"}],
+            milestone_rows=[
+                {"earned_at": datetime.now(timezone.utc).isoformat()}
+            ],
+        )
+
+        self.assertIsNone(streak_freeze.maybe_earn_freeze("user-1"))
+        grant.assert_not_called()
+
+    @patch("app.services.streak_freeze.get_profile_timezone", return_value="UTC")
+    @patch("app.services.streak_freeze.grant_freeze")
+    @patch("app.services.streak_freeze.get_supabase")
+    @patch("app.services.streak_freeze.fetch_streak_leaderboard")
+    def test_milestone_earned_on_a_prior_day_does_not_block(
+        self, fetch_lb, get_supa, grant, _tz
+    ) -> None:
+        fetch_lb.return_value = [{"user_id": "user-1", "current_streak_days": 14}]
+        last_week = datetime.now(timezone.utc) - timedelta(days=7)
+        get_supa.return_value = _earn_supa(
+            any_rows=[{"id": "old"}],
+            milestone_rows=[{"earned_at": last_week.isoformat()}],
+        )
+        grant.return_value = {"id": "f3", "earned_reason": "streak_milestone"}
+
+        row = streak_freeze.maybe_earn_freeze("user-1")
+
+        self.assertEqual(row["earned_reason"], "streak_milestone")
+
+    @patch("app.services.streak_freeze.fetch_streak_leaderboard")
+    def test_never_raises_from_background_context(self, fetch_lb) -> None:
+        fetch_lb.side_effect = RuntimeError("db down")
+        # Must swallow, not propagate — it runs as a fire-and-forget task.
+        self.assertIsNone(streak_freeze.maybe_earn_freeze("user-1"))
+
+
 class StreakFreezeRowClassificationTests(unittest.TestCase):
     def test_freeze_row_is_not_a_real_workout(self) -> None:
         from app.services import rest_day_streak
