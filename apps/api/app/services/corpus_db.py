@@ -390,19 +390,25 @@ def insert_chunks(
     supa = get_supabase()
     payload: list[dict[str, Any]] = []
     for chunk in chunks:
-        payload.append(
-            {
-                "source_id": source_id,
-                "chunk_index": chunk["chunk_index"],
-                "chunk_text": chunk["chunk_text"],
-                "chunk_type": chunk.get("chunk_type"),
-                "exercise": chunk.get("exercise") or [],
-                "muscle_group": chunk.get("muscle_group") or [],
-                "equipment": chunk.get("equipment") or [],
-                "goal": chunk.get("goal") or [],
-                "approval_status": chunk.get("approval_status") or "pending",
-            }
-        )
+        row: dict[str, Any] = {
+            "source_id": source_id,
+            "chunk_index": chunk["chunk_index"],
+            "chunk_text": chunk["chunk_text"],
+            "chunk_type": chunk.get("chunk_type"),
+            "exercise": chunk.get("exercise") or [],
+            "muscle_group": chunk.get("muscle_group") or [],
+            "equipment": chunk.get("equipment") or [],
+            "goal": chunk.get("goal") or [],
+            "approval_status": chunk.get("approval_status") or "pending",
+        }
+        # Creator Brain knowledge metadata (211). Omitted rather than sent as
+        # null when absent, so the admin chatbot's inserts are unchanged.
+        for key in ("topic", "posted_at", "engagement"):
+            if chunk.get(key) is not None:
+                row[key] = chunk[key]
+        if chunk.get("is_creator_authored") is not None:
+            row["is_creator_authored"] = bool(chunk["is_creator_authored"])
+        payload.append(row)
     if not payload:
         return []
     result = supa.table("content_chunks").insert(payload).execute()

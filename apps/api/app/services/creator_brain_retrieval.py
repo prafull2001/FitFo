@@ -50,6 +50,9 @@ class BrainChunk:
     external_video_id: Optional[str]
     source_url: Optional[str]
     similarity: float
+    topic: Optional[str] = None
+    engagement: Optional[int] = None
+    is_creator_authored: bool = True
 
 
 # Probes per section. Deliberately phrased the way a creator talks on camera,
@@ -146,6 +149,11 @@ def _rows_to_chunks(rows: list[dict[str, Any]]) -> list[BrainChunk]:
                 ),
                 source_url=(str(row["source_url"]) if row.get("source_url") else None),
                 similarity=float(row.get("similarity") or 0.0),
+                topic=(str(row["topic"]) if row.get("topic") else None),
+                engagement=(
+                    int(row["engagement"]) if row.get("engagement") is not None else None
+                ),
+                is_creator_authored=bool(row.get("is_creator_authored", True)),
             )
         )
     return out
@@ -157,9 +165,16 @@ async def search(
     creator_id: str,
     top_k: int = DEFAULT_TOP_K,
     source_types: Optional[list[str]] = None,
+    topics: Optional[list[str]] = None,
+    creator_authored_only: bool = True,
     min_similarity: float = DEFAULT_MIN_SIMILARITY,
 ) -> list[BrainChunk]:
-    """One creator-scoped semantic search."""
+    """One creator-scoped semantic search.
+
+    ``creator_authored_only`` defaults True: audience comments must never be
+    returned as evidence of what the creator believes. Audience-facing callers
+    pass False explicitly.
+    """
     cleaned = (query or "").strip()
     if not cleaned:
         raise CreatorBrainRetrievalError("empty_query")
@@ -174,19 +189,21 @@ async def search(
         "filter_creator_id": creator_id,
         "match_count": max(1, min(int(top_k), 100)),
         "filter_source_types": source_types or [SOURCE_TYPE_VIDEO],
+        "filter_topics": topics or None,
+        "creator_authored_only": bool(creator_authored_only),
         "min_similarity": float(min_similarity),
     }
 
     def _call_rpc() -> list[dict[str, Any]]:
         supa = get_supabase()
-        result = supa.rpc("match_creator_brain_chunks", payload).execute()
+        result = supa.rpc("match_creator_knowledge", payload).execute()
         return list(result.data or [])
 
     try:
         rows = await asyncio.to_thread(_call_rpc)
     except Exception as exc:  # noqa: BLE001
         raise CreatorBrainRetrievalError(
-            f"match_creator_brain_chunks RPC failed: {exc}"
+            f"match_creator_knowledge RPC failed: {exc}"
         ) from exc
     return _rows_to_chunks(rows)
 
@@ -273,6 +290,9 @@ async def retrieve_audience_signal(
                 creator_id=creator_id,
                 top_k=DEFAULT_TOP_K,
                 source_types=[SOURCE_TYPE_COMMENT],
+                # Audience material by definition — opt out of the
+                # creator-authored default rather than returning nothing.
+                creator_authored_only=False,
             )
             for query in AUDIENCE_QUERIES
         ],

@@ -283,6 +283,16 @@ def _creator_brain_sync_tick() -> None:
         _LOG.exception("creator brain sync tick failed")
 
 
+def _creator_brain_data_tick() -> None:
+    """VC-style 100/day TikTok scrape cron (URL history + resume cursor)."""
+    try:
+        from app.services import creator_brain_data
+
+        creator_brain_data.data_cron_tick()
+    except Exception:
+        _LOG.exception("creator brain data cron tick failed")
+
+
 def start_scheduler() -> None:
     """Start the APScheduler background scheduler. Idempotent."""
     global _scheduler
@@ -394,6 +404,15 @@ def start_scheduler() -> None:
         misfire_grace_time=900,
     )
     sched.add_job(
+        _creator_brain_data_tick,
+        trigger="interval",
+        minutes=30,
+        id="creator_brain_data",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=600,
+    )
+    sched.add_job(
         _coaching_escrow_release_tick,
         trigger="interval",
         hours=1,
@@ -409,7 +428,7 @@ def start_scheduler() -> None:
         "(pre_charge=15m, converted=5m, plans=5m, engagement=30m, "
         "coaching_stream_followup=30m, sms_nudge=30m, launch_calendar=15m, "
         "coaching_next_task=30m, vc_outreach_autopilot=30m, "
-        "creator_brain_sync=6h, escrow_release=1h)"
+        "creator_brain_sync=6h, creator_brain_data=30m, escrow_release=1h)"
     )
 
 

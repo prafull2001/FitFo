@@ -692,10 +692,12 @@ class IsolationTests(unittest.TestCase):
         ):
             asyncio.run(retrieval.search("squat depth", creator_id=CREATOR_A))
 
-        self.assertEqual(captured["name"], "match_creator_brain_chunks")
+        self.assertEqual(captured["name"], "match_creator_knowledge")
         self.assertEqual(captured["payload"]["filter_creator_id"], CREATOR_A)
         # Creator-authored lane only, by default.
         self.assertEqual(captured["payload"]["filter_source_types"], ["tiktok_video"])
+        # Audience comments must be excluded unless a caller opts in.
+        self.assertTrue(captured["payload"]["creator_authored_only"])
 
     def test_comments_are_excluded_from_creator_authored_retrieval(self):
         """Creator A's philosophy search must not see comment chunks."""

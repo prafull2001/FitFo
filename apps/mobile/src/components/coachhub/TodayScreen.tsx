@@ -61,8 +61,11 @@ function greetingForNow(): string {
   return "Good evening";
 }
 
-const RING_R = 31;
+const RING_SIZE = 82;
+const RING_STROKE = 8;
+const RING_R = (RING_SIZE - RING_STROKE) / 2;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_R;
+const RING_CENTER = RING_SIZE / 2;
 
 const TARGET_ORDER: DailyDashboardTarget["key"][] = ["calories", "protein", "steps"];
 
@@ -414,7 +417,7 @@ export function TodayScreen({
           style={({ pressed }) => [s.checkinCard, pressed ? s.pressed : null]}
         >
           <View style={s.checkinIcon}>
-            <Ionicons name="checkmark-done" size={18} color={theme.colors.primary} />
+            <Ionicons name="checkmark-done" size={17} color={theme.colors.primary} />
           </View>
           <View style={s.checkinCopy}>
             <Text style={s.checkinTitle}>Check-in</Text>
@@ -591,26 +594,26 @@ function Ring({
   const offset = RING_CIRCUMFERENCE * (1 - clamped);
   return (
     <View style={s.ring}>
-      <Svg width={74} height={74} viewBox="0 0 74 74">
+      <Svg width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}>
         <Circle
-          cx={37}
-          cy={37}
+          cx={RING_CENTER}
+          cy={RING_CENTER}
           r={RING_R}
           fill="none"
           stroke={theme.colors.track}
-          strokeWidth={7}
+          strokeWidth={RING_STROKE}
         />
         <Circle
-          cx={37}
-          cy={37}
+          cx={RING_CENTER}
+          cy={RING_CENTER}
           r={RING_R}
           fill="none"
           stroke={color}
-          strokeWidth={7}
+          strokeWidth={RING_STROKE}
           strokeLinecap="round"
           strokeDasharray={RING_CIRCUMFERENCE}
           strokeDashoffset={offset}
-          transform="rotate(-90 37 37)"
+          transform={`rotate(-90 ${RING_CENTER} ${RING_CENTER})`}
         />
       </Svg>
       <View style={s.ringCenter} pointerEvents="none">
@@ -670,9 +673,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     container: { flex: 1, backgroundColor: c.background },
     content: {
       paddingHorizontal: COACHING_PAGE.padH,
-      paddingTop: COACHING_PAGE.padTop,
+      paddingTop: COACHING_PAGE.padTop + 2,
       paddingBottom: COACHING_PAGE.scrollBottom,
-      gap: COACHING_PAGE.gap,
+      gap: 14,
     },
     greetingRow: {
       flexDirection: "row",
@@ -682,22 +685,22 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     greetingCopy: { flex: 1, minWidth: 0, paddingTop: 2 },
     greeting: {
       fontFamily: F.bold,
-      fontSize: 24,
-      lineHeight: 30,
+      fontSize: 26,
+      lineHeight: 32,
       letterSpacing: -0.6,
       color: c.textPrimary,
     },
     greetingSub: {
       fontFamily: F.medium,
-      fontSize: 13,
-      lineHeight: 18,
+      fontSize: 14,
+      lineHeight: 19,
       color: c.textMuted,
-      marginTop: 2,
+      marginTop: 3,
     },
     // Hero
     hero: {
-      borderRadius: 20,
-      padding: 18,
+      borderRadius: 22,
+      padding: 20,
       overflow: "hidden",
     },
     heroLocked: {
@@ -707,9 +710,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       position: "absolute",
       right: -30,
       top: -30,
-      width: 150,
-      height: 150,
-      borderRadius: 75,
+      width: 160,
+      height: 160,
+      borderRadius: 80,
       backgroundColor: "rgba(255,255,255,0.10)",
     },
     heroEyebrow: {
@@ -721,24 +724,24 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     heroTitle: {
       fontFamily: F.black,
-      fontSize: 27,
+      fontSize: 28,
       letterSpacing: -0.6,
       color: "#FFFFFF",
-      marginTop: 6,
-      marginBottom: 3,
+      marginTop: 7,
+      marginBottom: 4,
     },
     heroSub: {
       fontFamily: F.medium,
-      fontSize: 13,
+      fontSize: 14,
       color: "rgba(255,255,255,0.9)",
-      marginBottom: 12,
+      marginBottom: 14,
     },
     heroActions: { flexDirection: "row", alignItems: "center", gap: 10 },
     heroPrimary: {
       flex: 1,
       backgroundColor: "#FFFFFF",
-      borderRadius: 12,
-      paddingVertical: 13,
+      borderRadius: 14,
+      paddingVertical: 14,
       alignItems: "center",
     },
     heroPrimaryLocked: {
@@ -746,16 +749,16 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     heroPrimaryText: {
       fontFamily: F.bold,
-      fontSize: 15,
+      fontSize: 16,
       color: theme.mode === "dark" ? "#DD5310" : "#3A48D6",
     },
     heroPrimaryTextLocked: {
       color: "#FFFFFF",
     },
     heroArrow: {
-      width: 48,
-      height: 48,
-      borderRadius: 12,
+      width: 50,
+      height: 50,
+      borderRadius: 14,
       backgroundColor: "rgba(255,255,255,0.2)",
       alignItems: "center",
       justifyContent: "center",
@@ -768,7 +771,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     heroDoneText: {
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 15,
       color: "#FFFFFF",
     },
     // Rings
@@ -776,20 +779,20 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     ringRowLoading: {
       alignItems: "center",
       justifyContent: "center",
-      paddingVertical: 24,
+      paddingVertical: 28,
     },
     ringCard: {
       flex: 1,
       backgroundColor: c.surface,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
-      borderRadius: 16,
-      paddingVertical: 14,
+      borderRadius: 18,
+      paddingVertical: 16,
       paddingHorizontal: 8,
       alignItems: "center",
-      gap: 8,
+      gap: 9,
     },
-    ring: { width: 74, height: 74 },
+    ring: { width: RING_SIZE, height: RING_SIZE },
     ringCenter: {
       ...StyleSheet.absoluteFillObject,
       alignItems: "center",
@@ -797,34 +800,34 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     ringPct: {
       fontFamily: F.bold,
-      fontSize: 16,
+      fontSize: 17,
       color: c.textPrimary,
     },
-    ringCopy: { alignItems: "center" },
+    ringCopy: { alignItems: "center", gap: 1 },
     ringLabel: {
       fontFamily: F.bold,
-      fontSize: 12,
+      fontSize: 13,
       color: c.textPrimary,
     },
     ringValue: {
       fontFamily: F.medium,
-      fontSize: 11,
+      fontSize: 12,
       color: c.textMuted,
     },
     // Bottom row
-    bottomRow: { flexDirection: "row", gap: 10 },
+    bottomRow: { flexDirection: "row", gap: 8 },
     weekCard: {
       flex: 1.4,
       backgroundColor: c.surface,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
-      borderRadius: 16,
-      padding: 14,
-      gap: 12,
+      borderRadius: 14,
+      padding: 12,
+      gap: 8,
     },
     weekTitle: {
       fontFamily: F.bold,
-      fontSize: 13,
+      fontSize: 12,
       color: c.textPrimary,
     },
     weekStat: {
@@ -834,34 +837,35 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     weekStatLabel: {
       fontFamily: F.medium,
-      fontSize: 12,
+      fontSize: 11,
       color: c.textMuted,
     },
     weekStatValue: {
       fontFamily: F.bold,
-      fontSize: 13,
+      fontSize: 12,
       color: c.textPrimary,
     },
     weekStatValueEmpty: {
       fontFamily: F.medium,
-      fontSize: 12,
+      fontSize: 11,
       color: c.textMuted,
     },
     checkinCard: {
       flex: 1,
       backgroundColor:
         theme.mode === "dark" ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor:
         theme.mode === "dark" ? "rgba(255,111,34,0.42)" : "rgba(71,88,240,0.28)",
-      borderRadius: 16,
-      padding: 14,
+      borderRadius: 14,
+      padding: 12,
       justifyContent: "space-between",
+      gap: 10,
     },
     checkinIcon: {
-      width: 34,
-      height: 34,
-      borderRadius: 10,
+      width: 30,
+      height: 30,
+      borderRadius: 9,
       backgroundColor:
         theme.mode === "dark" ? "rgba(255,111,34,0.2)" : "rgba(71,88,240,0.14)",
       alignItems: "center",
@@ -870,12 +874,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     checkinCopy: { gap: 2 },
     checkinTitle: {
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 13,
       color: c.textPrimary,
     },
     checkinMeta: {
       fontFamily: F.bold,
-      fontSize: 12,
+      fontSize: 11,
       color: c.primaryBright,
     },
     pressed: { opacity: 0.85 },

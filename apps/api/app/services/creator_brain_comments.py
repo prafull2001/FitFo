@@ -204,6 +204,109 @@ async def _index_comment_batch(
     return len(rows)
 
 
+_FAQ_PROMPT = """You are clustering real audience comments from a fitness creator's videos into
+the questions people keep asking.
+
+Group comments that ask the same thing, even when worded differently. Write each
+cluster's question in plain, neutral phrasing — the audience's words, not the
+creator's.
+
+Return JSON:
+{
+  "faqs": [
+    {
+      "question": string,
+      "ask_count": int,        // how many of the supplied comments belong here
+      "topic": "training_principles"|"exercise_technique"|"nutrition_beliefs"|"progression_rules"|"common_mistakes"|"motivation"|"injury_advice"|"opinions"|"faq",
+      "examples": [string]     // up to 3 verbatim comments from this cluster
+    }
+  ]
+}
+
+Rules:
+- Only include clusters with at least 2 comments. A one-off is not an FAQ.
+- Ignore compliments, spam, tags, and emoji-only comments.
+- Up to 20 clusters, most-asked first.
+"""
+
+
+async def discover_faqs(*, creator_id: str, comment_limit: int = 400) -> Dict[str, int]:
+    """Mine recurring audience questions from stored comments.
+
+    Audience material only. These are questions the audience asks, never claims
+    about what the creator believes — they drive FAQ coverage and content ideas,
+    and give the agent a head start on common questions.
+    """
+    from app.services import llm_json
+
+    supa = get_supabase()
+    rows = (
+        supa.table("creator_audience_comments")
+        .select("comment_text, like_count")
+        .eq("creator_id", creator_id)
+        .eq("is_creator_reply", False)
+        .order("like_count", desc=True)
+        .limit(comment_limit)
+        .execute()
+        .data
+        or []
+    )
+    # Questions only — a statement isn't an FAQ.
+    questions = [
+        str(r.get("comment_text") or "").strip()
+        for r in rows
+        if "?" in str(r.get("comment_text") or "")
+    ]
+    if len(questions) < 2:
+        return {"clusters": 0, "stored": 0}
+
+    try:
+        raw = await llm_json.chat_json(
+            _FAQ_PROMPT,
+            {"comments": questions[:300]},
+            label="creator_brain_faq_discovery",
+            temperature=0.1,
+            max_tokens=2400,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("faq discovery failed creator=%s: %s", creator_id, exc)
+        return {"clusters": 0, "stored": 0}
+
+    faqs = (raw or {}).get("faqs") if isinstance(raw, dict) else None
+    if not isinstance(faqs, list):
+        return {"clusters": 0, "stored": 0}
+
+    stored = 0
+    for faq in faqs:
+        if not isinstance(faq, dict):
+            continue
+        question = str(faq.get("question") or "").strip()
+        if not question:
+            continue
+        payload = {
+            "creator_id": creator_id,
+            "question": question[:600],
+            "ask_count": max(1, int(faq.get("ask_count") or 1)),
+            "topic": str(faq.get("topic") or "") or None,
+            "examples": [str(e)[:300] for e in (faq.get("examples") or [])][:3],
+        }
+        try:
+            supa.table("creator_audience_faqs").upsert(
+                payload, on_conflict="creator_id,question"
+            ).execute()
+            stored += 1
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("faq upsert failed: %s", exc)
+
+    _log.info(
+        "creator_brain faq discovery creator=%s clusters=%s stored=%s",
+        creator_id,
+        len(faqs),
+        stored,
+    )
+    return {"clusters": len(faqs), "stored": stored}
+
+
 async def run_comment_import(
     job_id: str,
     *,
@@ -342,12 +445,30 @@ async def run_comment_import(
                     exc,
                 )
 
+    # Mine recurring questions + real creator replies now that comments landed.
+    faq_result = {"clusters": 0, "stored": 0}
+    examples_result = {"stored": 0}
+    try:
+        faq_result = await discover_faqs(creator_id=creator_id)
+    except Exception as exc:  # noqa: BLE001 — enrichment, not load-bearing
+        _log.warning("faq discovery skipped creator=%s: %s", creator_id, exc)
+    try:
+        from app.services import creator_brain_profile
+
+        examples_result = await creator_brain_profile.mine_examples_from_creator_replies(
+            creator_id=creator_id
+        )
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("tone example mining skipped creator=%s: %s", creator_id, exc)
+
     jobs_db.merge_job_stats(
         job_id,
         {
             "comments_stored": stored,
             "comment_chunks": chunks,
             "videos_with_comments": len(buckets),
+            "faq_clusters": faq_result.get("stored", 0),
+            "tone_examples_mined": examples_result.get("stored", 0),
         },
     )
     jobs_db.update_job(job_id, videos_processed=len(buckets), videos_failed=failed)

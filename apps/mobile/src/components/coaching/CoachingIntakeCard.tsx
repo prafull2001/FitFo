@@ -1074,6 +1074,12 @@ interface CoachingIntakeCardProps {
   themeMode?: ThemeMode;
   /** When set, copy targets clients updating an existing plan rather than first-time intake. */
   variant?: "default" | "plan-update";
+  /**
+   * How the completed trigger renders.
+   * - card: full “Change direction?” / brief-received card (default)
+   * - link: text-only control for empty states (keeps the modal flow)
+   */
+  appearance?: "card" | "link";
   /** Welcome screen only - leave intake and open the Workouts hub. */
   onGoToHub?: () => void;
 }
@@ -1097,6 +1103,7 @@ export function CoachingIntakeCard({
   onboardingPrefill: _onboardingPrefill = null,
   themeMode = "dark",
   variant = "default",
+  appearance = "card",
   onGoToHub,
 }: CoachingIntakeCardProps) {
   const theme = getTheme(themeMode);
@@ -2696,9 +2703,38 @@ export function CoachingIntakeCard({
 
   const isPlanUpdate = variant === "plan-update";
 
-  // Completed (and not currently editing): the "brief received" card.
-  if (completed && !isOpen) {
-    return (
+  const modalContent = (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={styles.modalRoot}
+    >
+      {isLoadingIntake ? (
+        <View style={styles.loadingWrap}>
+          <ActivityIndicator color={theme.colors.primary} size="large" />
+        </View>
+      ) : (
+        renderFlow()
+      )}
+    </KeyboardAvoidingView>
+  );
+
+  // Completed: brief-received / plan-update trigger (+ modal when editing).
+  if (completed) {
+    const linkTrigger = (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={isPlanUpdate ? "Edit questionnaire" : "Update my brief"}
+        onPress={() => void openIntake(true)}
+        style={({ pressed }) => [styles.linkTrigger, pressed ? styles.editButtonPressed : null]}
+      >
+        <Ionicons color={theme.colors.primary} name="create-outline" size={16} />
+        <Text style={styles.linkTriggerText}>
+          {isPlanUpdate ? "Need a change? Edit questionnaire" : "Update my brief"}
+        </Text>
+      </Pressable>
+    );
+
+    const cardTrigger = (
       <View style={styles.completeCard}>
         {isPlanUpdate ? null : (
           <View style={styles.completeIcon}>
@@ -2726,28 +2762,29 @@ export function CoachingIntakeCard({
             onPress={() => void openIntake(true)}
             style={({ pressed }) => [styles.editButton, pressed ? styles.editButtonPressed : null]}
           >
-            <Ionicons color={theme.colors.primary} name="create-outline" size={16} />
-            <Text style={styles.editButtonText}>{isPlanUpdate ? "Edit questionnaire" : "Update my brief"}</Text>
+            <Ionicons color={theme.colors.primary} name="create-outline" size={14} />
+            <Text style={styles.editButtonText}>
+              {isPlanUpdate ? "Edit questionnaire" : "Update my brief"}
+            </Text>
           </Pressable>
         </View>
       </View>
     );
-  }
 
-  const modalContent = (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={styles.modalRoot}
-    >
-      {isLoadingIntake ? (
-        <View style={styles.loadingWrap}>
-          <ActivityIndicator color={theme.colors.primary} size="large" />
-        </View>
-      ) : (
-        renderFlow()
-      )}
-    </KeyboardAvoidingView>
-  );
+    return (
+      <>
+        {appearance === "link" ? linkTrigger : cardTrigger}
+        <FitFoModal
+          animationType="slide"
+          presentationStyle="fullScreen"
+          visible={isOpen}
+          onRequestClose={close}
+        >
+          {modalContent}
+        </FitFoModal>
+      </>
+    );
+  }
 
   // Blocking (mandatory first-time intake): full-screen View, not a Modal.
   // A Modal here races with CoachProUnlockedModal after join and can leave a
@@ -3236,53 +3273,70 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     // ── completed card (unchanged behavior) ──
     completeCard: {
       flexDirection: "row",
-      gap: 13,
-      borderRadius: 16,
-      padding: 18,
-      borderWidth: 1,
+      gap: 10,
+      borderRadius: 14,
+      padding: 14,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
     },
-    completeIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: c.primary, alignItems: "center", justifyContent: "center", ...theme.shadows.primary },
-    completeCopy: { flex: 1, gap: 6 },
+    completeIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: c.primary, alignItems: "center", justifyContent: "center" },
+    completeCopy: { flex: 1, gap: 3 },
     cardEyebrowRow: {
-      minHeight: 22,
+      minHeight: 16,
       justifyContent: "center",
     },
     cardEyebrow: {
       fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 1.1,
+      fontSize: 10,
+      letterSpacing: 0.9,
       color: c.textMuted,
     },
     completeTitle: {
       fontFamily: F.bold,
-      fontSize: 18,
-      lineHeight: 24,
+      fontSize: 15,
+      lineHeight: 20,
       letterSpacing: -0.2,
       color: c.textPrimary,
     },
     completeBody: {
       fontFamily: F.medium,
-      fontSize: 13,
-      lineHeight: 19,
+      fontSize: 12,
+      lineHeight: 17,
       color: c.textSecondary,
     },
     editButton: {
-      marginTop: 6,
+      marginTop: 4,
       alignSelf: "flex-start",
       flexDirection: "row",
       alignItems: "center",
-      gap: 6,
+      gap: 5,
       borderRadius: 999,
-      paddingVertical: 8,
-      paddingHorizontal: 12,
-      borderWidth: 1,
+      paddingVertical: 6,
+      paddingHorizontal: 10,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       backgroundColor: c.surfaceMuted,
     },
     editButtonPressed: { opacity: 0.7 },
-    editButtonText: { fontFamily: F.medium, fontSize: 13, color: c.primary },
+    editButtonText: { fontFamily: F.medium, fontSize: 12, color: c.primary },
+    linkTrigger: {
+      alignSelf: "center",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingVertical: 14,
+      paddingHorizontal: 16,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surface,
+    },
+    linkTriggerText: {
+      fontFamily: F.semiBold,
+      fontSize: 14,
+      color: c.primary,
+    },
 
     // ── inline CTA card (closed state) ──
     intakeCard: {

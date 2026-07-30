@@ -14,3 +14,7 @@ build/
 data/vc_outreach_sent.json
 data/vc_outreach_send_state.json
 data/apollo_lead_cursor.json
+data/creator_brain_scrape_urls.json
+data/creator_brain_scrape_cursor.json
+data/creator_brain_scrape_state.json
+data/creator_brain_data_autopilot.json

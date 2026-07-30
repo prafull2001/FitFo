@@ -119,6 +119,69 @@ def regenerate_creator_brain(creator_id: str, coach_id: str | None = None, handl
     )
 
 
+@celery_app.task(
+    name="run_creator_brain_daily_batch",
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=60,
+    retry_backoff_max=1800,
+    retry_jitter=True,
+    max_retries=3,
+)
+def run_creator_brain_daily_batch(self, creator_id: str, handle: str, coach_id: str | None = None):
+    """One creator's daily 100-video batch.
+
+    Safe to retry: the checkpoint only advances after a batch completes, so a
+    retry re-reads the same window and dedupe absorbs it.
+    """
+    from app.services import creator_brain_backfill
+
+    return asyncio.run(
+        creator_brain_backfill.run_daily_batch(
+            creator_id=creator_id, handle=handle, coach_id=coach_id
+        )
+    )
+
+
+@celery_app.task(name="run_creator_brain_daily_cron")
+def run_creator_brain_daily_cron(max_creators: int = 25):
+    """Fan the daily batch out across every creator that's due."""
+    from app.services import creator_brain_backfill
+
+    return asyncio.run(creator_brain_backfill.run_daily_cron(max_creators=max_creators))
+
+
+@celery_app.task(name="build_creator_brain_profile")
+def build_creator_brain_profile(creator_id: str, coach_id: str | None = None, handle: str | None = None):
+    """Rebuild philosophy + tone from the corpus."""
+    from app.services import creator_brain_profile
+
+    return asyncio.run(
+        creator_brain_profile.build_profile(
+            creator_id=creator_id, coach_id=coach_id, handle=handle
+        )
+    )
+
+
+@celery_app.task(name="run_creator_brain_single_video")
+def run_creator_brain_single_video(
+    creator_id: str,
+    video_url: str,
+    coach_id: str | None = None,
+    test_question: str | None = None,
+):
+    from app.services import creator_brain_single_video
+
+    return asyncio.run(
+        creator_brain_single_video.run_single_video(
+            creator_id=creator_id,
+            video_url=video_url,
+            coach_id=coach_id,
+            test_question=test_question,
+        )
+    )
+
+
 @celery_app.task(name="reap_stale_creator_brain_jobs")
 def reap_stale_creator_brain_jobs(older_than_minutes: int = 180):
     from app.services import creator_brain_jobs_db

@@ -84,11 +84,11 @@ export function HubGridCard({
         />
       ) : isLive ? (
         <View style={s.liveIconBox}>
-          <Ionicons name="videocam" size={26} color="#fff" />
+          <Ionicons name="videocam" size={20} color="#fff" />
         </View>
       ) : (
         <View style={s.iconBox}>
-          <Ionicons name={icon} size={24} color={c.textSecondary} />
+          <Ionicons name={icon} size={20} color={c.textSecondary} />
         </View>
       )}
 
@@ -130,8 +130,8 @@ function CheckInRing({
 }) {
   const theme = getTheme(themeMode);
   const c = theme.colors;
-  const size = 56;
-  const stroke = 4.5;
+  const size = 40;
+  const stroke = 3.5;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const clamped = Math.min(100, Math.max(0, progress));
@@ -164,9 +164,9 @@ function CheckInRing({
         />
       </Svg>
       {complete ? (
-        <Ionicons name="checkmark" size={22} color={c.primary} />
+        <Ionicons name="checkmark" size={16} color={c.primary} />
       ) : (
-        <Ionicons name="checkmark" size={20} color={c.textMuted} />
+        <Ionicons name="checkmark" size={15} color={c.textMuted} />
       )}
     </View>
   );
@@ -178,47 +178,46 @@ function createStyles(mode: ThemeMode) {
   return StyleSheet.create({
     card: {
       flex: 1,
-      minHeight: 184,
+      minHeight: 148,
       justifyContent: "space-between",
-      borderRadius: COACHING_PAGE.cardRadius + 2,
-      padding: 16,
-      gap: 12,
+      borderRadius: COACHING_PAGE.cardRadius,
+      padding: 12,
+      gap: 8,
       backgroundColor: c.surface,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       overflow: "hidden",
-      ...theme.shadows.card,
     },
     cardLive: {
       borderColor: "rgba(255,255,255,0.22)",
       shadowColor: c.primary,
-      shadowOpacity: 0.35,
-      shadowRadius: 18,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: 8,
+      shadowOpacity: 0.28,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 6,
     },
     iconBox: {
-      width: 52,
-      height: 52,
-      borderRadius: COACHING_PAGE.iconRadius + 2,
+      width: 36,
+      height: 36,
+      borderRadius: COACHING_PAGE.iconRadius,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
     },
     liveIconBox: {
-      width: 52,
-      height: 52,
-      borderRadius: COACHING_PAGE.iconRadius + 2,
+      width: 36,
+      height: 36,
+      borderRadius: COACHING_PAGE.iconRadius,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: "rgba(255,255,255,0.18)",
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: "rgba(255,255,255,0.28)",
     },
     title: {
       fontFamily: F.semiBold,
-      fontSize: 20,
-      letterSpacing: -0.4,
+      fontSize: 16,
+      letterSpacing: -0.3,
       color: c.textPrimary,
       marginTop: 0,
     },
@@ -227,68 +226,68 @@ function createStyles(mode: ThemeMode) {
     },
     subtitle: {
       fontFamily: F.medium,
-      fontSize: 14,
-      lineHeight: 19,
+      fontSize: 12,
+      lineHeight: 16,
       color: c.textSecondary,
       flex: 1,
-      minHeight: 38,
+      minHeight: 32,
     },
     liveSubtitleRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 7,
+      gap: 6,
       flex: 1,
-      minHeight: 30,
+      minHeight: 24,
     },
     liveDot: {
-      width: 8,
-      height: 8,
+      width: 6,
+      height: 6,
       borderRadius: 999,
       backgroundColor: "#fff",
     },
     liveSubtitle: {
       fontFamily: F.bold,
-      fontSize: 12,
-      letterSpacing: 0.8,
+      fontSize: 11,
+      letterSpacing: 0.6,
       color: "rgba(255,255,255,0.92)",
     },
     btnPrimary: {
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: COACHING_PAGE.btnRadius + 1,
-      paddingVertical: 13,
+      borderRadius: COACHING_PAGE.btnRadius,
+      paddingVertical: 9,
       backgroundColor: c.primary,
       marginTop: 0,
     },
     btnPrimaryText: {
       fontFamily: F.bold,
-      fontSize: 16,
+      fontSize: 14,
       color: mode === "dark" ? "#1a1208" : "#fff",
     },
     btnSecondary: {
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: COACHING_PAGE.btnRadius + 1,
-      paddingVertical: 13,
+      borderRadius: COACHING_PAGE.btnRadius,
+      paddingVertical: 9,
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(18,18,18,0.06)",
       marginTop: 0,
     },
     btnSecondaryText: {
       fontFamily: F.bold,
-      fontSize: 16,
+      fontSize: 14,
       color: c.textPrimary,
     },
     btnLive: {
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: COACHING_PAGE.btnRadius + 1,
-      paddingVertical: 13,
+      borderRadius: COACHING_PAGE.btnRadius,
+      paddingVertical: 9,
       backgroundColor: "#fff",
       marginTop: 0,
     },
     btnLiveText: {
       fontFamily: F.bold,
-      fontSize: 16,
+      fontSize: 14,
       color: c.primary,
     },
     pressed: { opacity: 0.88 },

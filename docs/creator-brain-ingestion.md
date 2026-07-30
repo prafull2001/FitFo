@@ -3,6 +3,39 @@
 How a creator's TikTok catalogue becomes a Creator Brain, and why each guarantee
 holds.
 
+## Start here: prove the pipeline on one video
+
+Before scaling to hundreds of videos, run one through every stage and read the
+report:
+
+```
+POST /creators/{id}/brain/debug-video
+     {"video_url": "https://tiktok.com/@jacob/video/7412…", "test_question": "how many sets?"}
+```
+
+Synchronous (30–90s), and returns a per-stage result — `ok`, `detail`, timing,
+and a sample of what the stage produced:
+
+```
+identify → video_record → transcript → store_transcript → comments
+         → chunk → topics → embed → retrieval → agent_answer
+```
+
+Read `first_failure` first; later stages are usually collateral. Things this
+catches that a status code wouldn't:
+
+- **transcript** reports `looks_healthy: false` on a suspiciously short
+  transcript — the usual symptom of audio extraction half-working — plus a
+  600-char sample so you can judge accuracy yourself
+- **retrieval** does a round trip: it searches for the chunk it just embedded and
+  fails if it isn't findable. An embed that "succeeded" but can't be retrieved is
+  otherwise silent
+- **agent_answer** returns the actual answer text and whether it was grounded, so
+  you can judge whether it sounds like the creator
+
+Every stage calls the same function the batch path calls, so "it worked on one
+video" is real evidence about the batch, not a parallel implementation.
+
 ## Flow
 
 ```
@@ -13,13 +46,47 @@ Celery: run_creator_brain_import
         │
         ├─ scrape      apify_tiktok_profile → upsert content_items (dedupe here)
         ├─ transcribe  transcribe_only → FULL transcript into content_sources
-        ├─ index       chunking → embeddings → content_chunks/content_embeddings
-        └─ generate    per-section retrieval → LLM → coaching_creator_brain.sections
+        ├─ index       chunking → topics → embeddings → content_chunks
+        ├─ generate    per-section retrieval → LLM → coaching_creator_brain.sections
+        └─ profile     philosophy + tone passes → creator_brain_profiles
 ```
 
 The HTTP request never stays open. A first backfill of 300 videos runs for hours
 in the worker; the browser can close, the API can redeploy, and the job carries
 on. The dashboard polls `GET /creators/{id}/brain/import/{job_id}`.
+
+## Daily backfill: 100 videos, checkpoint that can't skip
+
+`run_creator_brain_daily_cron` runs at 09:00 UTC (Celery beat) and processes up
+to `CREATOR_BRAIN_DAILY_VIDEO_CAP` (100) *new* videos per creator per day.
+
+The order is strict, and it is the whole point:
+
+```
+load checkpoint → fetch page → process each video, marking each individually
+    → ONLY IF the batch completed, save the new checkpoint
+```
+
+If the scrape fails, or the batch dies mid-way, the checkpoint is **left
+untouched** and tomorrow re-reads the same window. Re-reading costs nothing
+because dedupe and stage-skipping absorb it. The dangerous inverse — advancing
+the cursor past a batch where video 60 failed, orphaning 60–100 forever — cannot
+happen because nothing writes the checkpoint on the failure path.
+
+Batches walk **oldest-first** so `last_processed_posted_at` is a meaningful
+watermark. Apify's profile actor isn't cursor-based, so the watermark is the
+processed post date — the documented fallback when a scraper gives no cursor.
+
+Quota resets on date rollover (`daily_quota_date`), not via a separate job, so a
+missed day grants one day's allowance rather than two.
+
+`backfill_complete` is set only after `CREATOR_BRAIN_EMPTY_RUNS_TO_FINISH` (2)
+*consecutive* runs find nothing new — a single empty page can be a scraper
+hiccup rather than the end of a catalogue.
+
+Failed videos get exponential backoff (`next_retry_at`, 30m → 60m → 120m) and are
+picked up independently of the cursor. After 4 attempts a video is **parked**
+rather than retried nightly forever.
 
 ## Why nothing is processed twice
 
@@ -91,6 +158,64 @@ Only the retrieved excerpts enter the prompt, so corpus size is unbounded.
 `POST /creators/{id}/brain/regenerate` rebuilds everything from the corpus with
 no scraping — useful after a prompt or model change.
 
+## Knowledge vs tone: two passes, deliberately
+
+Embeddings give the agent facts. They do not give it a philosophy or a voice, so
+`creator_brain_profile` runs two separate passes over *different* evidence:
+
+| | Knowledge | Tone |
+|---|---|---|
+| Question | What do they believe? | How do they talk? |
+| Retrieval | filtered to belief-carrying topics (principles, progression, nutrition, opinions, mistakes, injury) | **unfiltered** — voice is in every chunk |
+| Per-video cap | 3 chunks | 5 chunks (consecutive lines show rhythm) |
+| Prompt sees | topic labels + source ids | plain excerpts, no metadata |
+| Output | `core_beliefs`, `training_methodology`, `progression_system`, `disagrees_with` | `rules[]`, `common_phrases[]`, `directness`, `response_length`, `opens_with`, `how_they_disagree` |
+
+Running these as one pass is what produces a "tone" section full of restated
+training advice. The tone prompt is explicitly told to ignore subject matter, and
+gets no topic metadata that could nudge it back toward content.
+
+The `rules[]` field is the load-bearing one. Each rule must change how a sentence
+gets written:
+
+- good: *"Open with the blunt claim, then justify it with a number"*
+- bad: *"Is motivational and helpful"*
+
+### Tone examples beat more transcripts
+
+More data does not fix tone; examples do. `creator_tone_examples` holds
+(question, evidence, ideal answer) triples from two sources:
+
+- **`creator_reply`** — mined from a real audience question plus the creator's own
+  reply. Ground truth: they wrote the answer. Auto-approved, quality 0.9.
+- **`synthesized`** — generated from retrieved evidence + the tone profile.
+  Unapproved by default so a coach can vet them, quality 0.6.
+
+The agent picks 3 few-shots, same-topic first, highest quality first.
+
+## The agent answer flow
+
+```
+classify → retrieve knowledge → load philosophy → load tone examples
+         → generate → verify grounding → return
+```
+
+Two things worth knowing:
+
+**It refuses rather than invents.** Under `MIN_EVIDENCE_CHUNKS` (2) retrieved
+chunks, `answer` is `None` with `reason: insufficient_creator_content`. An agent
+speaking in a real person's name should say nothing rather than fill the gap with
+generic advice.
+
+**Verification is a separate pass.** Asking one call to both write and self-audit
+reliably produces a confident "yes, supported", so the check runs afterward
+against the retrieved evidence. Any claim it lists as unsupported flips
+`grounded` to false *even if the model also said `grounded: true`*. A failed
+audit returns `grounded: None` — unavailable, explicitly not a pass.
+
+Topic classification that guesses wrong would otherwise starve retrieval, so a
+too-narrow topic filter retries unfiltered before giving up.
+
 ## Comments stay separate
 
 A top comment saying "you should do 20 sets a week" is a stranger's opinion.
@@ -151,6 +276,25 @@ video is marked `unavailable`, not `failed`.
 | `CREATOR_BRAIN_TRANSCRIBE_TIMEOUT` | 180 | Per-video transcription timeout (s) |
 | `CREATOR_BRAIN_POINT_LIMIT` | 20 | Rules kept per section |
 | `CREATOR_BRAIN_EVIDENCE_LIMIT` | 10 | Verbatim quotes kept per section |
+| `CREATOR_BRAIN_DAILY_VIDEO_CAP` | 100 | New videos per creator per day |
+| `CREATOR_BRAIN_PAGE_SIZE` | 200 | Videos requested per scrape page |
+| `CREATOR_BRAIN_EMPTY_RUNS_TO_FINISH` | 2 | Consecutive empty runs before backfill_complete |
+
+## API
+
+| Route | Purpose |
+|---|---|
+| `POST /creators/{id}/brain/debug-video` | One video, all stages, per-stage report |
+| `POST /creators/{id}/brain/import` | Queue a background import (202) |
+| `GET /creators/{id}/brain/import/{job_id}` | Poll progress |
+| `GET /creators/{id}/brain/import` | Active jobs + corpus counts |
+| `POST /creators/{id}/brain/backfill/run` | Run today's batch now |
+| `GET /creators/{id}/brain/backfill` | Checkpoint + remaining quota |
+| `GET /creators/{id}/brain/profile` | Philosophy + voice model |
+| `POST /creators/{id}/brain/profile/build` | Rebuild profile from corpus |
+| `POST /creators/{id}/brain/ask` | Answer as the creator, with grounding report |
+| `GET /creators/{id}/brain/faqs` | Recurring audience questions |
+| `POST /creators/{id}/brain/regenerate` | Rebuild sections from corpus |
 
 ## Observability
 

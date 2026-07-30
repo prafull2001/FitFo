@@ -186,6 +186,177 @@ def get_active_import(
     }
 
 
+class DebugVideoRequest(BaseModel):
+    video_url: str = Field(..., min_length=8, max_length=500)
+    include_comments: bool = True
+    # Optional question to sanity-check the agent's voice on this video.
+    test_question: Optional[str] = Field(default=None, max_length=500)
+
+
+class AskRequest(BaseModel):
+    question: str = Field(..., min_length=2, max_length=1000)
+    verify: bool = True
+
+
+@router.post("/{creator_id}/brain/debug-video")
+async def debug_single_video(
+    creator_id: str,
+    body: DebugVideoRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Run ONE video through the whole pipeline and report every stage.
+
+    Synchronous on purpose — this is the "prove the pipeline works before
+    scaling to 300 videos" path, and its whole value is seeing the per-stage
+    output inline. Takes 30-90s.
+    """
+    _require_creator_access(coach, creator_id)
+    from app.services import creator_brain_single_video
+
+    try:
+        return await creator_brain_single_video.run_single_video(
+            creator_id=creator_id,
+            video_url=body.video_url,
+            coach_id=str(coach.get("id") or "") or None,
+            include_comments=body.include_comments,
+            test_question=body.test_question,
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("single-video debug run failed creator=%s", creator_id)
+        raise HTTPException(status_code=500, detail=f"debug_run_failed: {exc}") from exc
+
+
+@router.get("/{creator_id}/brain/profile")
+def get_brain_profile(
+    creator_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """The creator's distilled philosophy + voice model."""
+    _require_creator_access(coach, creator_id)
+    from app.services import creator_brain_profile
+
+    profile = creator_brain_profile.get_profile(creator_id)
+    return {
+        "creator_id": creator_id,
+        "profile": profile,
+        "has_knowledge": bool((profile or {}).get("knowledge")),
+        "has_tone": bool((profile or {}).get("tone")),
+    }
+
+
+@router.post("/{creator_id}/brain/profile/build", status_code=202)
+def build_brain_profile(
+    creator_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Rebuild philosophy + tone from the corpus. No scraping."""
+    _require_creator_access(coach, creator_id)
+    try:
+        from app.tasks import build_creator_brain_profile
+
+        build_creator_brain_profile.delay(
+            creator_id, str(coach.get("id") or "") or None, None
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail="queue_unavailable") from exc
+    return {"queued": True, "creator_id": creator_id}
+
+
+@router.post("/{creator_id}/brain/ask")
+async def ask_brain(
+    creator_id: str,
+    body: AskRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Answer a question as the creator, grounded in their own content."""
+    _require_creator_access(coach, creator_id)
+    from app.services import creator_brain_agent
+
+    try:
+        return await creator_brain_agent.answer(
+            creator_id=creator_id,
+            question=body.question,
+            coach_id=str(coach.get("id") or "") or None,
+            verify=body.verify,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("brain answer failed creator=%s", creator_id)
+        raise HTTPException(status_code=500, detail="answer_failed") from exc
+
+
+@router.get("/{creator_id}/brain/faqs")
+def get_audience_faqs(
+    creator_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """What the audience keeps asking. Audience signal, not creator belief."""
+    _require_creator_access(coach, creator_id)
+    from app.services.supabase_db import get_supabase
+
+    rows = (
+        get_supabase()
+        .table("creator_audience_faqs")
+        .select("*")
+        .eq("creator_id", creator_id)
+        .order("ask_count", desc=True)
+        .limit(50)
+        .execute()
+        .data
+        or []
+    )
+    return {"creator_id": creator_id, "faqs": rows}
+
+
+@router.post("/{creator_id}/brain/backfill/run", status_code=202)
+def run_backfill_now(
+    creator_id: str,
+    body: StartImportRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Trigger today's batch immediately instead of waiting for the cron."""
+    _require_creator_access(coach, creator_id)
+    handle = (
+        (body.tiktok_handle or "").strip()
+        or coaching_creator_brain.default_handle(coach)
+        or ""
+    ).lstrip("@")
+    if not handle:
+        raise HTTPException(status_code=422, detail="tiktok_handle_required")
+    try:
+        from app.tasks import run_creator_brain_daily_batch
+
+        run_creator_brain_daily_batch.delay(
+            creator_id, handle, str(coach.get("id") or "") or None
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail="queue_unavailable") from exc
+    return {"queued": True, "creator_id": creator_id, "handle": handle}
+
+
+@router.get("/{creator_id}/brain/backfill")
+def get_backfill_state(
+    creator_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Checkpoint + remaining daily quota, for the dashboard."""
+    _require_creator_access(coach, creator_id)
+    from app.services import creator_brain_backfill
+
+    checkpoint = creator_brain_backfill.load_checkpoint(creator_id)
+    return {
+        "creator_id": creator_id,
+        "checkpoint": checkpoint,
+        "daily_cap": creator_brain_backfill.daily_video_cap(),
+        "corpus": jobs_db.video_counts(creator_id),
+    }
+
+
 @router.post("/{creator_id}/brain/regenerate", status_code=202)
 def regenerate_brain(
     creator_id: str,

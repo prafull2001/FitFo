@@ -793,13 +793,23 @@ export function HubNutritionScreen({
                 accessibilityRole="button"
                 disabled={copyBusy}
                 onPress={() => void copyYesterdayMeals()}
-                style={({ pressed }) => [s.copyBtn, pressed ? s.copyBtnPressed : null, copyBusy ? s.btnDisabled : null]}
+                style={({ pressed }) => [
+                  s.copyBtn,
+                  pressed ? s.copyBtnPressed : null,
+                  copyBusy ? s.btnDisabled : null,
+                ]}
               >
-                <Ionicons color={c.primary} name="copy-outline" size={14} />
+                <Ionicons color={c.primary} name="copy-outline" size={15} />
                 <Text style={s.copyBtnText}>{copyBusy ? "Copying…" : "Copy yesterday"}</Text>
               </Pressable>
             </View>
-            <Text style={s.emptyText}>Nothing logged yet. Tap + to add your first meal.</Text>
+            <View style={s.emptyBody}>
+              <View style={s.emptyIcon}>
+                <Ionicons color={c.primary} name="restaurant-outline" size={22} />
+              </View>
+              <Text style={s.emptyText}>Nothing logged yet</Text>
+              <Text style={s.emptyHint}>Tap + to add your first meal</Text>
+            </View>
           </View>
         ) : null}
 
@@ -1362,10 +1372,13 @@ const createStyles = (mode: ThemeMode) => {
     macroRingValue: { fontFamily: F.semiBold, fontSize: 12, color: c.textSecondary },
     macroRingTarget: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
     todayLogCard: {
-      borderRadius: COACHING_PAGE.cardRadius,
-      padding: COACHING_PAGE.cardPad,
-      gap: 12,
-      borderWidth: 1,
+      borderRadius: 16,
+      paddingHorizontal: 16,
+      paddingTop: 14,
+      paddingBottom: 18,
+      minHeight: 156,
+      gap: 14,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
     },
@@ -1373,30 +1386,56 @@ const createStyles = (mode: ThemeMode) => {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
+      gap: 12,
     },
     emptyTitle: {
-      fontFamily: F.semiBold,
+      fontFamily: F.bold,
       fontSize: 15,
       color: c.textPrimary,
     },
+    emptyBody: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      paddingVertical: 10,
+      paddingHorizontal: 10,
+    },
+    emptyIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: 2,
+      backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
+    },
     emptyText: {
+      fontFamily: F.semiBold,
+      fontSize: 14,
+      color: c.textPrimary,
+      textAlign: "center",
+    },
+    emptyHint: {
       fontFamily: F.medium,
-      fontSize: 13,
+      fontSize: 12,
+      lineHeight: 16,
       color: c.textMuted,
       textAlign: "center",
-      paddingVertical: 8,
     },
     copyBtn: {
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
-      paddingHorizontal: 14,
-      paddingVertical: 9,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
       borderRadius: 999,
-      backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: isDark ? "rgba(255,111,34,0.35)" : "rgba(71,88,240,0.28)",
+      backgroundColor: isDark ? "rgba(255,111,34,0.10)" : "rgba(71,88,240,0.08)",
     },
     copyBtnPressed: { opacity: 0.6 },
-    copyBtnText: { fontFamily: F.semiBold, fontSize: 13, color: c.primary },
+    copyBtnText: { fontFamily: F.semiBold, fontSize: 12, color: c.primary },
     dateStrip: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
     dateChevron: {
       width: 32,

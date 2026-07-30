@@ -21,8 +21,8 @@ See apps/api/sql/210_creator_brain_ingestion.sql.
 
 import hashlib
 import logging
-from datetime import datetime, timezone
-from typing import Any, Iterable, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Iterable, Optional
 
 from app.services.supabase_db import get_supabase
 
@@ -456,6 +456,67 @@ def set_video_stage(
     supa = get_supabase()
     result = supa.table("content_items").update(patch).eq("id", item_id).execute()
     return result.data[0] if result.data else None
+
+
+def touch_embedded_at(item_id: str) -> None:
+    """Stamp when a video's chunks landed in the vector store."""
+    try:
+        get_supabase().table("content_items").update(
+            {"embedded_at": _utc_now_iso()}
+        ).eq("id", item_id).execute()
+    except Exception as exc:  # noqa: BLE001 — bookkeeping only
+        _log.debug("embedded_at stamp failed for %s: %s", item_id, exc)
+
+
+def set_comments_scraped(item_id: str, count: int) -> None:
+    try:
+        get_supabase().table("content_items").update(
+            {"comments_scraped": int(count)}
+        ).eq("id", item_id).execute()
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("comments_scraped update failed for %s: %s", item_id, exc)
+
+
+def record_attempt(
+    item_id: str,
+    *,
+    stage: str,
+    failed: bool,
+    max_attempts: int = 4,
+    backoff_minutes: int = 30,
+) -> Dict[str, Any]:
+    """Bump the attempt counter and schedule/clear the retry.
+
+    A video that keeps failing is parked (``next_retry_at`` cleared) rather than
+    retried forever — permanent failures shouldn't burn Apify credits nightly.
+    """
+    supa = get_supabase()
+    rows = (
+        supa.table("content_items")
+        .select("process_attempts")
+        .eq("id", item_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    attempts = int((rows[0].get("process_attempts") if rows else 0) or 0) + 1
+    patch: Dict[str, Any] = {"process_attempts": attempts}
+    if failed:
+        patch["last_error_stage"] = stage
+        if attempts < max_attempts:
+            retry_at = datetime.now(timezone.utc) + timedelta(
+                minutes=backoff_minutes * (2 ** (attempts - 1))
+            )
+            patch["next_retry_at"] = retry_at.isoformat()
+        else:
+            # Parked. Still visible as failed for reporting.
+            patch["next_retry_at"] = None
+    else:
+        patch["next_retry_at"] = None
+        patch["last_error_stage"] = None
+    supa.table("content_items").update(patch).eq("id", item_id).execute()
+    return {"attempts": attempts, "parked": failed and attempts >= max_attempts}
 
 
 def videos_needing_stage(

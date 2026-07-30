@@ -202,14 +202,24 @@ export function CoachingTabScreen({
   // older /me roster row (e.g. Jesse) when the member just joined Gabe.
   const planCoach = planEntitlement?.coach ?? null;
   const sameCoachAsMe = Boolean(planCoach?.id && planCoach.id === me.coach?.id);
+  const planCommunityName =
+    hub?.communities?.find((community) => community.coachId === planCoach?.id)?.name ??
+    hub?.communities?.[0]?.name ??
+    null;
   const coachName = formatCoachDisplayName({
     coachName: planCoach?.name ?? me.coach?.name,
     brandName: sameCoachAsMe || !planCoach ? me.coach?.brand_name : null,
     handle: planCoach?.handle ?? me.coach?.handle,
-    communityName:
-      hub?.communities?.find((community) => community.coachId === planCoach?.id)?.name ??
-      hub?.communities?.[0]?.name,
+    communityName: planCommunityName,
   });
+  const directCoachCount = planEntitlement?.directCoaches?.length ?? 0;
+  const duoAvatarUrls = useMemo(() => {
+    const fromDirect = (planEntitlement?.directCoaches ?? [])
+      .map((coach) => coach.avatarUrl?.trim())
+      .filter((url): url is string => Boolean(url));
+    if (fromDirect.length >= 2) return fromDirect.slice(0, 2);
+    return null;
+  }, [planEntitlement?.directCoaches]);
   // Community join mints a roster row; only paid/coached entitlements need intake.
   const hubReady = !hubLoading && hub !== null;
   const needsIntakeGate =
@@ -474,9 +484,14 @@ export function CoachingTabScreen({
         embedded
         themeMode={themeMode}
         coachName={coachName}
-        coachHandle={me.coach?.handle ?? null}
-        coachId={me.coach?.id ?? null}
-        coachPhotoUrl={me.coach?.photo_url ?? null}
+        coachHandle={planCoach?.handle ?? me.coach?.handle ?? null}
+        coachId={planCoach?.id ?? me.coach?.id ?? null}
+        coachPhotoUrl={
+          planCoach?.avatarUrl ?? me.coach?.photo_url ?? null
+        }
+        communityName={planCommunityName}
+        duoAvatarUrls={duoAvatarUrls}
+        directCoachCount={directCoachCount}
         program={me.program ?? null}
         currentWeek={me.current_week ?? null}
         planDelivery={planDelivery}

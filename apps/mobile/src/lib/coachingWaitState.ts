@@ -1,7 +1,19 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import {
+  formatCoachDisplayName,
+  isDuoCoachingIdentity,
+} from "./coachingCommunityDisplay";
 import { hasTrainableCoachingProgram } from "./coachingProgramPlan";
 import type { CoachingPlanDelivery, CoachingProgram } from "../types";
+
+export type CoachWaitIdentity = {
+  coachName?: string | null;
+  handle?: string | null;
+  communityName?: string | null;
+  duoAvatarUrls?: string[] | null;
+  directCoachCount?: number | null;
+};
 
 const DISMISS_KEY_PREFIX = "@fitfo:coaching-wait-modal-dismissed:v1:";
 
@@ -77,11 +89,26 @@ export function isWaitingForCoachDelivery(args: {
   return false;
 }
 
+function resolveWaitIdentity(
+  coachName: string,
+  identity?: CoachWaitIdentity | null,
+): CoachWaitIdentity {
+  return {
+    coachName: identity?.coachName ?? coachName,
+    handle: identity?.handle ?? null,
+    communityName: identity?.communityName ?? null,
+    duoAvatarUrls: identity?.duoAvatarUrls ?? null,
+    directCoachCount: identity?.directCoachCount ?? null,
+  };
+}
+
 export function coachWaitModalTitle(
   planDelivery: CoachingPlanDelivery | null,
   coachName: string,
+  identity?: CoachWaitIdentity | null,
 ): string {
-  const isDuo = /&/.test(coachName);
+  const resolved = resolveWaitIdentity(coachName, identity);
+  const isDuo = isDuoCoachingIdentity(resolved);
   if (planDelivery?.status === "pending_review") {
     return isDuo ? "Your coaches are reviewing" : "Your coach is reviewing";
   }
@@ -91,15 +118,23 @@ export function coachWaitModalTitle(
 export function coachWaitModalBody(
   planDelivery: CoachingPlanDelivery | null,
   coachName: string,
+  identity?: CoachWaitIdentity | null,
 ): string {
-  if (isFitFoProPlatformCoach({ name: coachName })) {
+  const resolved = resolveWaitIdentity(coachName, identity);
+  if (isFitFoProPlatformCoach({ name: resolved.coachName ?? coachName })) {
     return "We'll notify you when it's ready.";
   }
-  const isDuo = /&/.test(coachName);
+  const isDuo = isDuoCoachingIdentity(resolved);
   if (planDelivery?.status === "pending_review") {
     return "We'll notify you when it's ready.";
   }
+  const displayName = formatCoachDisplayName({
+    coachName: resolved.coachName,
+    handle: resolved.handle,
+    communityName: resolved.communityName,
+    fallback: coachName,
+  });
   return isDuo
-    ? `${coachName} are on it. We'll notify you when it's ready.`
-    : `${coachName} is on it. We'll notify you when it's ready.`;
+    ? `${displayName} are on it. We'll notify you when it's ready.`
+    : `${displayName} is on it. We'll notify you when it's ready.`;
 }

@@ -40,6 +40,7 @@ from app.services import (
     chunking,
     corpus_db,
     creator_brain_jobs_db as jobs_db,
+    creator_brain_topics,
     embeddings,
     transcribe_only,
 )
@@ -511,12 +512,23 @@ async def index_pending(*, job_id: str, creator_id: str) -> dict[str, int]:
                     "chunk_text": cand.text,
                     "chunk_type": cand.chunk_type,
                     # Coach-owned brains have no admin review queue; these are
-                    # the coach's own words. match_creator_brain_chunks only
-                    # excludes explicitly rejected chunks.
+                    # the coach's own words. The retrieval RPC only excludes
+                    # explicitly rejected chunks.
                     "approval_status": "approved",
                 }
                 for index, cand in enumerate(candidates)
             ]
+            # Subject topics + engagement so retrieval can filter and rank.
+            # Same call the single-video debug path makes, so both produce
+            # identical rows.
+            if rows:
+                topics = await creator_brain_topics.classify_chunks(rows)
+                engagement = item.get("view_count") or item.get("like_count")
+                for index, row in enumerate(rows):
+                    row["topic"] = topics[index] if index < len(topics) else None
+                    row["posted_at"] = item.get("posted_at")
+                    row["engagement"] = int(engagement) if engagement else None
+                    row["is_creator_authored"] = True
             if not rows:
                 jobs_db.set_video_stage(item_id, corpus_status="skipped")
                 corpus_db.update_content_source(str(source_id), processed_status="chunked")
@@ -533,6 +545,7 @@ async def index_pending(*, job_id: str, creator_id: str) -> dict[str, int]:
 
             corpus_db.update_content_source(str(source_id), processed_status="embedded")
             jobs_db.set_video_stage(item_id, corpus_status="completed")
+            jobs_db.touch_embedded_at(item_id)
             indexed += 1
             total_chunks += len(rows)
             _log_stage(
@@ -615,8 +628,9 @@ async def run_video_import(job_id: str, *, handle: str, coach_id: Optional[str] 
         progress_percent=85,
     )
 
-    # Distill from the corpus. Import failures here shouldn't discard the
-    # ingestion work that already landed.
+    # Distill from the corpus. Failures here shouldn't discard the ingestion
+    # work that already landed, and the two distillations are independent —
+    # a broken tone pass must not cost us the section rules.
     brain_error: Optional[str] = None
     try:
         from app.services import coaching_creator_brain
@@ -630,6 +644,21 @@ async def run_video_import(job_id: str, *, handle: str, coach_id: Optional[str] 
             job_id=job_id,
             creator_id=creator_id,
             stage="generate_brain",
+            status="failed",
+            error=exc,
+        )
+
+    try:
+        from app.services import creator_brain_profile
+
+        await creator_brain_profile.build_profile(
+            creator_id=creator_id, coach_id=coach_id, handle=handle
+        )
+    except Exception as exc:  # noqa: BLE001
+        _log_stage(
+            job_id=job_id,
+            creator_id=creator_id,
+            stage="build_profile",
             status="failed",
             error=exc,
         )

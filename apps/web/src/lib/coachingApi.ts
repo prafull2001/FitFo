@@ -1381,6 +1381,33 @@ export interface CreatorBrain {
     recent_snippets?: string[];
     /** Captions from the batch we're currently scraping (for live display). */
     scraped_samples?: string[];
+    /** True when this pass was started as scrape-1 debug. */
+    debug_mode?: boolean;
+    debug_log?: Array<{
+      at?: string;
+      event?: string;
+      detail?: Record<string, unknown>;
+    }>;
+    debug_video?: {
+      id?: string | null;
+      url?: string | null;
+      play_count?: number;
+      caption?: string | null;
+      caption_chars?: number;
+      transcript?: string | null;
+      transcript_chars?: number;
+    } | null;
+    last_section_key?: string;
+    last_section_preview?: {
+      summary?: string;
+      points?: string[];
+      confidence?: string;
+      evidence_count?: number;
+    } | null;
+    corpus_captions?: string[];
+    corpus_transcripts?: string[];
+    corpus_video_ids?: string[];
+    transcribe_queue?: string[];
   } | null;
   ingestion?: {
     total_ingested?: number;
@@ -1407,12 +1434,90 @@ export function getCreatorBrain(): Promise<CreatorBrainState> {
   return request<CreatorBrainState>("/creator-brain", { auth: "coach" });
 }
 
-/** Start a 10-video learning batch (first Connect or Learn 10 more). */
-export function buildCreatorBrain(tiktokHandle?: string): Promise<CreatorBrainState> {
+/** Start a learning batch (Connect, Learn N more, or scrape-1 debug). */
+export function buildCreatorBrain(
+  tiktokHandle?: string,
+  options?: { batchSize?: number; debug?: boolean },
+): Promise<CreatorBrainState> {
   return request<CreatorBrainState>("/creator-brain/build", {
     method: "POST",
     auth: "coach",
-    body: { tiktok_handle: tiktokHandle?.trim() || undefined },
+    body: {
+      tiktok_handle: tiktokHandle?.trim() || undefined,
+      batch_size: options?.batchSize,
+      debug: options?.debug || undefined,
+    },
+  });
+}
+
+export interface CreatorBrainDataStatus {
+  enabled: boolean;
+  running: boolean;
+  note?: string | null;
+  finished_reason?: string | null;
+  handle?: string | null;
+  coach_id?: string | null;
+  scraped_total?: number;
+  updated_at?: string | null;
+  daily?: {
+    date?: string;
+    daily_cap?: number;
+    scraped_today?: number;
+    remaining_today?: number;
+    by_handle?: Record<string, number>;
+  };
+  cursor?: {
+    start_index?: number;
+    end_index?: number;
+    next_index?: number;
+    last_url?: string | null;
+    last_video_id?: string | null;
+    updated_at?: string | null;
+  };
+  url_history_count?: number;
+  recent_urls?: Array<{
+    url?: string;
+    handle?: string;
+    video_id?: string;
+    status?: string;
+    source?: string;
+    scraped_at?: string;
+    transcript_chars?: number;
+    caption_chars?: number;
+    play_count?: number;
+  }>;
+}
+
+/** VC-cron style data layer: URL history, daily 100-cap, resume cursor. */
+export function getCreatorBrainData(): Promise<CreatorBrainDataStatus> {
+  return request<CreatorBrainDataStatus>("/creator-brain/data", { auth: "coach" });
+}
+
+export function toggleCreatorBrainDataCron(enabled: boolean): Promise<CreatorBrainDataStatus> {
+  return request<CreatorBrainDataStatus>("/creator-brain/data/cron", {
+    method: "POST",
+    auth: "coach",
+    body: { enabled },
+  });
+}
+
+export function runCreatorBrainDataPass(options?: {
+  limit?: number;
+  dryRun?: boolean;
+}): Promise<{
+  ok: boolean;
+  queued?: boolean;
+  result?: Record<string, unknown>;
+  daily?: CreatorBrainDataStatus["daily"];
+  status?: CreatorBrainDataStatus;
+}> {
+  return request("/creator-brain/data/run", {
+    method: "POST",
+    auth: "coach",
+    body: {
+      limit: options?.limit,
+      dry_run: options?.dryRun || undefined,
+    },
   });
 }
 
