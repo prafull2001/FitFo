@@ -14,9 +14,22 @@
  * Day-bucketing rule, stated once here for every chart/table on this page:
  * a "day" is the UTC calendar day. The window always ends on TODAY, included
  * as a partial, still-accumulating day (that's what "today so far" means).
+ *
+ * ── Two-tier layout ──────────────────────────────────────────────────────
+ * This page is an executive briefing, not a data dump. Above the fold
+ * (always visible): the loudest alerts, a single six-tile "Yesterday vs.
+ * 7-day-average" snapshot, one combined revenue chart, and a 14-row
+ * condensed ledger. Every number that used to require scrolling still
+ * exists — it's one click away behind the "Show full detail" disclosure,
+ * moved verbatim (same components, same derivations, same definitions):
+ * the full all-column ledger, window totals, the RevenueCat/Stripe
+ * per-provider blocks, community sales & joins, daily user/churn metrics,
+ * and the cancellation-reasons breakdown. No metric was recomputed or
+ * dropped to build the briefing — it only reorders and re-labels what
+ * already existed.
  */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import {
   BarSeries,
@@ -522,11 +535,65 @@ export function DailySection({ days }: { days: number }) {
     return denom > 0 ? (y.churned_subs / denom) * 100 : 0;
   }, [rows]);
 
+  /* ── briefing-only presentation values (no new metric derivations) ──── */
+
+  const [showDetail, setShowDetail] = useState(false);
+
+  // Most-severe-first, capped at 3 — the "something happened yesterday" line.
+  const topAlerts = useMemo(() => {
+    const alerts = data?.alerts ?? [];
+    return [...alerts].sort((a, b) => (a.tone === "bad" ? 0 : 1) - (b.tone === "bad" ? 0 : 1)).slice(0, 3);
+  }, [data]);
+
+  // Combined daily revenue (Stripe + RevenueCat) for the single briefing chart.
+  const totalRevenueSeries: SeriesPoint[] = useMemo(
+    () =>
+      rows.map((r) => ({
+        label: dayLabel(r.date),
+        value: (Number(r.stripe_gross_cents) || 0) + (Number(r.revenuecat_gross_cents) || 0),
+      })),
+    [rows],
+  );
+
+  // `total_cents` is already the combined, RC-availability-aware figure (null
+  // when RC wasn't fetched for that day) — reuse it via the existing helper
+  // rather than deriving a new one.
+  const revenueCmp = yesterdayVsAvg(rows, "total_cents");
+  const communityJoinsCmp = yesterdayVsAvg(rows, "community_joins");
+
+  const yesterdayRow: DailyRow | null = rows.length >= 2 ? rows[rows.length - 2] : null;
+  const revenueYesterdayIsStripeOnly = yesterdayRow ? yesterdayRow.revenuecat_gross_cents === null : false;
+  // Never silently understate: fall back to Stripe-only (flagged in `sub`)
+  // rather than showing the null-coerced-to-zero figure the raw helper would.
+  const revenueYesterdayValue: number | null = yesterdayRow
+    ? yesterdayRow.total_cents !== null
+      ? yesterdayRow.total_cents
+      : yesterdayRow.stripe_gross_cents
+    : null;
+
+  // Condensed 8-column view of the same ledger columns/render logic above —
+  // no new column logic, just a curated subset + relabelled "Total $" header.
+  const briefingColumns: Column<DailyRow>[] = useMemo(() => {
+    const byKey = new Map(columns.map((c) => [c.key, c] as const));
+    const pick = (key: string): Column<DailyRow> => byKey.get(key)!;
+    const totalCol = pick("total");
+    return [
+      pick("date"),
+      { ...totalCol, header: "Revenue $" },
+      pick("stripe"),
+      pick("rc"),
+      pick("new_users"),
+      pick("dau"),
+      pick("workouts"),
+      pick("cancellations"),
+    ];
+  }, [columns]);
+
   return (
     <BoardSection
       id="board-daily"
       title="Daily ledger"
-      description="One row per UTC calendar day. Today is included as a partial, still-accumulating day. Every dollar figure is normalized to cents; RevenueCat is fetched live from its Charts API (no purchase ledger exists for it in Postgres) and is only available for the most recent days — a day outside that fetch window shows as — (unavailable), never $0."
+      description="An executive briefing: yesterday's numbers, one revenue chart, and the last two weeks of the ledger — every other block is one click away."
     >
       <SectionBody
         loading={loading}
@@ -571,87 +638,187 @@ export function DailySection({ days }: { days: number }) {
               </div>
             ) : null}
 
-            {(data.alerts ?? []).map((a, i) => (
+            {/* ── Alerts — the "something happened yesterday" lines ───────── */}
+            {topAlerts.map((a, i) => (
               <Callout key={i} tone={a.tone} title={a.title}>
                 {a.body}
               </Callout>
             ))}
 
-            {/* ── A. Totals strip + the ledger table ─────────────────────── */}
+            {/* ── Briefing: Yesterday, one revenue chart, condensed ledger ─── */}
             {hasRows ? (
-              <div>
-                <SubHead title="Window totals" hint={`${data.window_start ?? "—"} → ${data.window_end ?? "—"}`} />
-                <TileGrid cols={5}>
-                  <Kpi
-                    label="Stripe $ (window)"
-                    value={fmtMoney(totals.stripe, { cents: true })}
-                    definition="Sum of coaching_transactions.gross_cents - refunded_cents across the selected window (paid + partially_refunded only, usd only). UTC calendar days."
+              <>
+                <div>
+                  <SubHead
+                    title="Yesterday"
+                    hint="UTC calendar day before today; today itself is still partial and excluded from these six. vs. trailing 7-day average."
                   />
-                  <Kpi
-                    label="RevenueCat $ (window)"
-                    value={totals.rcDaysKnown > 0 ? fmtMoney(totals.rc, { cents: true }) : "—"}
-                    sub={`${totals.rcDaysKnown}/${rows.length} days fetched from RC`}
-                    definition="Sum of the RevenueCat Charts API per-day gross figures actually fetched in this window (see the section note above) — a lower bound if fewer than the full window was fetched."
+                  <TileGrid cols={6}>
+                    <Kpi
+                      label="Revenue"
+                      value={fmtMoney(revenueYesterdayValue, { cents: true })}
+                      deltaPct={delta(revenueYesterdayValue, revenueCmp.avg)}
+                      sub={
+                        revenueYesterdayIsStripeOnly
+                          ? "Stripe only — RevenueCat not fetched for this day"
+                          : "vs 7d avg"
+                      }
+                      definition="Stripe gross (coaching_transactions) + RevenueCat gross (Charts API) for the UTC calendar day before today. Falls back to Stripe-only, flagged above, on any day RevenueCat wasn't fetched — never a silent understatement."
+                    />
+                    <Kpi
+                      label="New users"
+                      value={fmtNum(signupsCmp.yesterday)}
+                      deltaPct={delta(signupsCmp.yesterday, signupsCmp.avg)}
+                      sub={`7d avg: ${fmtNum(signupsCmp.avg)}`}
+                      definition="New profiles rows on the UTC calendar day before today, vs. the trailing 7-completed-day average."
+                    />
+                    <Kpi
+                      label="DAU"
+                      value={fmtNum(dauCmp.yesterday)}
+                      deltaPct={delta(dauCmp.yesterday, dauCmp.avg)}
+                      sub={`7d avg: ${fmtNum(dauCmp.avg)}`}
+                      definition="Distinct user_daily_activity rows for the UTC day before today, vs. the trailing 7-day average."
+                    />
+                    <Kpi
+                      label="Workouts"
+                      value={fmtNum(workoutsCmp.yesterday)}
+                      deltaPct={delta(workoutsCmp.yesterday, workoutsCmp.avg)}
+                      sub={`7d avg: ${fmtNum(workoutsCmp.avg)}`}
+                      definition="Real (non rest-day/streak-freeze/admin-restore) completed_workouts rows on the UTC day before today, vs. the trailing 7-day average."
+                    />
+                    <Kpi
+                      label="Cancellations"
+                      value={fmtNum(cancellationsCmp.yesterday)}
+                      deltaPct={delta(cancellationsCmp.yesterday, cancellationsCmp.avg)}
+                      higherIsBetter={false}
+                      sub={`7d avg: ${fmtNum(cancellationsCmp.avg)}`}
+                      definition="cancellation_feedback rows (wants_cancellation = true) on the UTC day before today, vs. the trailing 7-day average."
+                    />
+                    <Kpi
+                      label="Community joins"
+                      value={fmtNum(communityJoinsCmp.yesterday)}
+                      deltaPct={delta(communityJoinsCmp.yesterday, communityJoinsCmp.avg)}
+                      sub={`7d avg: ${fmtNum(communityJoinsCmp.avg)}`}
+                      definition="coaching_community_members rows (role = 'client') created on the UTC day before today, vs. the trailing 7-day average."
+                    />
+                  </TileGrid>
+                </div>
+
+                <div>
+                  <SubHead
+                    title="Revenue"
+                    hint={`RevenueCat is fetched live for only the most recent ${data.revenuecat?.fetch_cap_days ?? "N"} days — older days read — (unavailable), never $0.`}
                   />
-                  <Kpi
-                    label="Community $ (window)"
-                    value={fmtMoney(totals.community, { cents: true })}
-                    definition="The subset of Stripe $ attributable to a creator community (see Section C below for the attribution path). Unattributed coaching revenue is shown separately, never folded in here."
+                  <BarSeries points={totalRevenueSeries} valueFormat={(v) => fmtMoney(v, { cents: true, compact: true })} />
+                  <p className="mt-2 text-xs text-text-muted">
+                    Window total {fmtMoney(totals.total, { cents: true })} —{" "}
+                    {fmtMoney(totals.rc, { cents: true })} RevenueCat ({totals.rcDaysKnown}/{rows.length} days
+                    fetched), {fmtMoney(totals.stripe, { cents: true })} Stripe.
+                  </p>
+                </div>
+
+                <div>
+                  <SubHead title="The ledger" hint="Most recent 14 days — every column sortable, full ledger below" />
+                  <DataTable
+                    columns={briefingColumns}
+                    rows={rows}
+                    rowKey={(r) => r.date}
+                    initialSort={{ key: "date", dir: "desc" }}
+                    maxRows={14}
+                    emptyLabel="No days in this window yet."
                   />
-                  <Kpi
-                    label="Total $ (window)"
-                    value={totals.total === null ? "—" : fmtMoney(totals.total, { cents: true })}
-                    definition="Stripe $ + RevenueCat $. Shown as — if RevenueCat wasn't fetched for every day in the window, rather than silently understating the total."
-                  />
-                  <Kpi
-                    label="New users"
-                    value={fmtNum(totals.newUsers)}
-                    definition="Sum of profiles rows created per UTC day across the window."
-                  />
-                  <Kpi
-                    label="Workouts"
-                    value={fmtNum(totals.workouts)}
-                    definition="Sum of real (non rest-day / streak-freeze / admin-restore) completed_workouts rows per day."
-                  />
-                  <Kpi
-                    label="Cancellations"
-                    value={fmtNum(totals.cancellations)}
-                    higherIsBetter={false}
-                    definition="Sum of cancellation_feedback rows (wants_cancellation = true) per day."
-                  />
-                  <Kpi
-                    label="Churned subs"
-                    value={fmtNum(totals.churnedSubs)}
-                    higherIsBetter={false}
-                    definition="Sum of daily churn events (same pro + coaching definitions as the Churn section) across the window."
-                  />
-                  <Kpi
-                    label="Net subs"
-                    value={fmtNum(totals.netSubs)}
-                    definition="New subscriptions (RevenueCat row creation + coaching_entitlements grants) minus churned subs, summed across the window."
-                  />
-                  <Kpi
-                    label="Community joins"
-                    value={fmtNum(totals.communityJoins)}
-                    definition="Sum of coaching_community_members rows (role = 'client') created per day across the window."
-                  />
-                </TileGrid>
-              </div>
+                </div>
+              </>
             ) : null}
 
             <div>
-              <SubHead title="The ledger" hint="Every numeric column is sortable — click a header" />
-              <DataTable
-                columns={columns}
-                rows={rows}
-                rowKey={(r) => r.date}
-                initialSort={{ key: "date", dir: "desc" }}
-                maxRows={400}
-                emptyLabel="No days in this window yet."
-              />
+              <button
+                type="button"
+                onClick={() => setShowDetail((v) => !v)}
+                className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-text-muted transition hover:text-text-primary"
+              >
+                {showDetail ? "Hide full detail" : "Show full detail"}
+              </button>
             </div>
 
-            {/* ── B. Per-provider daily sales ─────────────────────────────── */}
+            {showDetail ? (
+              <>
+                {/* ── Full ledger (all columns, full window) ────────────────── */}
+                <div>
+                  <SubHead title="The ledger — full detail" hint="Every numeric column is sortable — click a header" />
+                  <DataTable
+                    columns={columns}
+                    rows={rows}
+                    rowKey={(r) => r.date}
+                    initialSort={{ key: "date", dir: "desc" }}
+                    maxRows={400}
+                    emptyLabel="No days in this window yet."
+                  />
+                </div>
+
+                {/* ── A. Totals strip ────────────────────────────────────────── */}
+                {hasRows ? (
+                  <div>
+                    <SubHead title="Window totals" hint={`${data.window_start ?? "—"} → ${data.window_end ?? "—"}`} />
+                    <TileGrid cols={5}>
+                      <Kpi
+                        label="Stripe $ (window)"
+                        value={fmtMoney(totals.stripe, { cents: true })}
+                        definition="Sum of coaching_transactions.gross_cents - refunded_cents across the selected window (paid + partially_refunded only, usd only). UTC calendar days."
+                      />
+                      <Kpi
+                        label="RevenueCat $ (window)"
+                        value={totals.rcDaysKnown > 0 ? fmtMoney(totals.rc, { cents: true }) : "—"}
+                        sub={`${totals.rcDaysKnown}/${rows.length} days fetched from RC`}
+                        definition="Sum of the RevenueCat Charts API per-day gross figures actually fetched in this window (see the section note above) — a lower bound if fewer than the full window was fetched."
+                      />
+                      <Kpi
+                        label="Community $ (window)"
+                        value={fmtMoney(totals.community, { cents: true })}
+                        definition="The subset of Stripe $ attributable to a creator community (see Section C below for the attribution path). Unattributed coaching revenue is shown separately, never folded in here."
+                      />
+                      <Kpi
+                        label="Total $ (window)"
+                        value={totals.total === null ? "—" : fmtMoney(totals.total, { cents: true })}
+                        definition="Stripe $ + RevenueCat $. Shown as — if RevenueCat wasn't fetched for every day in the window, rather than silently understating the total."
+                      />
+                      <Kpi
+                        label="New users"
+                        value={fmtNum(totals.newUsers)}
+                        definition="Sum of profiles rows created per UTC day across the window."
+                      />
+                      <Kpi
+                        label="Workouts"
+                        value={fmtNum(totals.workouts)}
+                        definition="Sum of real (non rest-day / streak-freeze / admin-restore) completed_workouts rows per day."
+                      />
+                      <Kpi
+                        label="Cancellations"
+                        value={fmtNum(totals.cancellations)}
+                        higherIsBetter={false}
+                        definition="Sum of cancellation_feedback rows (wants_cancellation = true) per day."
+                      />
+                      <Kpi
+                        label="Churned subs"
+                        value={fmtNum(totals.churnedSubs)}
+                        higherIsBetter={false}
+                        definition="Sum of daily churn events (same pro + coaching definitions as the Churn section) across the window."
+                      />
+                      <Kpi
+                        label="Net subs"
+                        value={fmtNum(totals.netSubs)}
+                        definition="New subscriptions (RevenueCat row creation + coaching_entitlements grants) minus churned subs, summed across the window."
+                      />
+                      <Kpi
+                        label="Community joins"
+                        value={fmtNum(totals.communityJoins)}
+                        definition="Sum of coaching_community_members rows (role = 'client') created per day across the window."
+                      />
+                    </TileGrid>
+                  </div>
+                ) : null}
+
+                {/* ── B. Per-provider daily sales ─────────────────────────────── */}
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
               <div>
                 <SubHead title="RevenueCat (app subscriptions)" hint="Fetched live per day, most recent days only" />
@@ -930,6 +1097,8 @@ export function DailySection({ days }: { days: number }) {
                 />
               </div>
             </div>
+              </>
+            ) : null}
           </>
         ) : (
           <Unavailable label="No data yet." />

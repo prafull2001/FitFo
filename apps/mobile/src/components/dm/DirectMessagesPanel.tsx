@@ -10,6 +10,7 @@ import {
   RefreshControl,
   StyleSheet,
   View,
+  type ListRenderItemInfo,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,6 +32,7 @@ import {
   type DmMessage,
   type DmThread,
 } from "../../lib/dm";
+import { useChatListScroll } from "../../hooks/useChatListScroll";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 
@@ -88,11 +90,20 @@ export function DirectMessagesPanel({
   const resolvedInitialUserId = useRef<string | null>(null);
   const listRef = useRef<FlatList<DmMessage>>(null);
 
-  const scrollToEnd = useCallback(() => {
-    requestAnimationFrame(() =>
-      listRef.current?.scrollToEnd({ animated: true }),
-    );
-  }, []);
+  const {
+    onScroll,
+    onContentSizeChange,
+    scrollEventThrottle,
+    showJumpToLatest,
+    pendingNewCount,
+    firstUnreadIndex,
+    jumpToLatest,
+    scrollToLatest,
+    stickToBottomRef,
+  } = useChatListScroll(listRef, {
+    messages: activeThreadId ? messages : [],
+    surfaceKey: activeThreadId ? `dm:${activeThreadId}` : "dm:none",
+  });
 
   // ─── Inbox ─────────────────────────────────────────────────────────────
 
@@ -187,7 +198,6 @@ export function DirectMessagesPanel({
         setActiveThread(page.thread);
         setMessages(page.messages);
         setThreadError(null);
-        if (!background) scrollToEnd();
       } catch (cause: unknown) {
         const raw =
           cause instanceof Error && cause.message.trim()
@@ -198,7 +208,7 @@ export function DirectMessagesPanel({
         setThreadLoading(false);
       }
     },
-    [accessToken, scrollToEnd],
+    [accessToken],
   );
 
   useEffect(() => {
@@ -236,7 +246,8 @@ export function DirectMessagesPanel({
       });
       setDraft("");
       setThreadError(null);
-      scrollToEnd();
+      stickToBottomRef.current = true;
+      scrollToLatest(true);
     } catch (cause: unknown) {
       const raw =
         cause instanceof Error && cause.message.trim()
@@ -246,7 +257,7 @@ export function DirectMessagesPanel({
     } finally {
       setSending(false);
     }
-  }, [accessToken, activeThreadId, draft, scrollToEnd, sending]);
+  }, [accessToken, activeThreadId, draft, scrollToLatest, sending, stickToBottomRef]);
 
   const removeMessage = useCallback(
     async (message: DmMessage) => {
@@ -400,32 +411,47 @@ export function DirectMessagesPanel({
             data={messages}
             keyExtractor={(m) => m.id}
             contentContainerStyle={styles.list}
-            onContentSizeChange={scrollToEnd}
-            renderItem={({ item }) => {
+            onScroll={onScroll}
+            scrollEventThrottle={scrollEventThrottle}
+            onContentSizeChange={onContentSizeChange}
+            renderItem={({ item, index }: ListRenderItemInfo<DmMessage>) => {
               const mine = item.mine;
               return (
-                <Pressable
-                  onLongPress={() => openMessageActions(item)}
-                  delayLongPress={280}
-                  style={[styles.row, mine && styles.rowMine]}
-                >
-                  <View style={[styles.bubbleCol, mine && styles.bubbleColMine]}>
-                    <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
+                <>
+                  {index === firstUnreadIndex ? (
+                    <View style={styles.unreadDivider}>
+                      <View style={styles.unreadLine} />
+                      <Text style={styles.unreadLabel} translate={false}>
+                        {pendingNewCount === 1
+                          ? "1 new message"
+                          : `${pendingNewCount} new messages`}
+                      </Text>
+                      <View style={styles.unreadLine} />
+                    </View>
+                  ) : null}
+                  <Pressable
+                    onLongPress={() => openMessageActions(item)}
+                    delayLongPress={280}
+                    style={[styles.row, mine && styles.rowMine]}
+                  >
+                    <View style={[styles.bubbleCol, mine && styles.bubbleColMine]}>
+                      <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
+                        <Text
+                          style={[styles.body, mine && styles.bodyMine]}
+                          translate={false}
+                        >
+                          {item.body}
+                        </Text>
+                      </View>
                       <Text
-                        style={[styles.body, mine && styles.bodyMine]}
+                        style={[styles.time, mine && styles.timeMine]}
                         translate={false}
                       >
-                        {item.body}
+                        {formatChatTimestamp(item.created_at)}
                       </Text>
                     </View>
-                    <Text
-                      style={[styles.time, mine && styles.timeMine]}
-                      translate={false}
-                    >
-                      {formatChatTimestamp(item.created_at)}
-                    </Text>
-                  </View>
-                </Pressable>
+                  </Pressable>
+                </>
               );
             }}
           />
@@ -435,6 +461,26 @@ export function DirectMessagesPanel({
           <Text style={styles.error} translate={false}>
             {threadError}
           </Text>
+        ) : null}
+
+        {showJumpToLatest ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              pendingNewCount > 0
+                ? `Jump to ${pendingNewCount} new message${pendingNewCount === 1 ? "" : "s"}`
+                : "Jump to latest messages"
+            }
+            onPress={jumpToLatest}
+            style={styles.jumpBtn}
+          >
+            <Ionicons name="chevron-down" size={18} color={theme.colors.textPrimary} />
+            {pendingNewCount > 0 ? (
+              <Text style={styles.jumpBtnText} translate={false}>
+                {pendingNewCount > 99 ? "99+" : pendingNewCount}
+              </Text>
+            ) : null}
+          </Pressable>
         ) : null}
 
         <View
@@ -814,6 +860,49 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       color: theme.colors.error,
       paddingHorizontal: 16,
       paddingBottom: 6,
+    },
+    unreadDivider: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      marginBottom: 12,
+      marginTop: 2,
+    },
+    unreadLine: {
+      flex: 1,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: theme.colors.primary,
+      opacity: 0.55,
+    },
+    unreadLabel: {
+      fontFamily: F.medium,
+      fontSize: 11,
+      color: theme.colors.primary,
+      letterSpacing: 0.2,
+    },
+    jumpBtn: {
+      position: "absolute",
+      right: 16,
+      bottom: 72,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: 20,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: "rgba(255,255,255,0.12)",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.25,
+      shadowRadius: 4,
+      elevation: 4,
+    },
+    jumpBtnText: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      color: theme.colors.textPrimary,
     },
     // ── Composer ──
     composer: {

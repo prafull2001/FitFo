@@ -32,6 +32,7 @@ _PENDING_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("profile_streak_freezes", "211_streak_freeze.sql"),
     ("user_daily_activity", "212_community_growth_metrics.sql"),
     ("discord_announcement_log", "229_discord_announcements.sql"),
+    ("campaign_send_log", "231_campaigns.sql"),
 )
 
 

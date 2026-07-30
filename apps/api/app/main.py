@@ -17,6 +17,7 @@ from app.routers import (
     admin_business,
     admin_challenges,
     admin_codes,
+    admin_campaigns,
     admin_costs,
     admin_corpus,
     admin_discord,
@@ -260,6 +261,7 @@ app.include_router(admin_referrals.router)
 app.include_router(admin_costs.router)
 app.include_router(admin_notifications.router)
 app.include_router(admin_sms.router)
+app.include_router(admin_campaigns.router)
 app.include_router(admin_vc_outreach.router)
 app.include_router(chat.router)
 app.include_router(webhooks.router)
