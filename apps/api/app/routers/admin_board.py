@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict
 from fastapi import APIRouter, Depends, Query
 
 from app.routers.admin_auth import require_admin_users_access
+from app.services import board_cache
 from app.services.board_window import BOARD_ALL_TIME_DAYS, is_board_all_time, normalize_board_days
 
 _LOG = logging.getLogger(__name__)
@@ -110,69 +111,97 @@ def _render(slug: str, days: int) -> Dict[str, Any]:
 
 
 _DAYS = Query(default=30, ge=0, le=9999, description="Trailing window in days; 0 = all time.")
+_REFRESH = Query(default=False, description="Bypass the section cache and recompute now.")
+
+
+def _render_cached(slug: str, days: int, refresh: bool) -> Dict[str, Any]:
+    """Section payloads through the board cache (see services/board_cache).
+
+    The heavy SQL functions run at request time; without this, every tab
+    switch and window change re-scans history and the board feels broken.
+    """
+    key = (slug, normalize_board_days(days), is_board_all_time(days))
+    return board_cache.render_cached(
+        key, lambda: _render(slug, days), refresh=refresh
+    )
+
+
+# Windows the scheduler keeps hot: the default view and the all-time view.
+_WARM_WINDOWS = (30, BOARD_ALL_TIME_DAYS)
+
+
+def warm_board_cache() -> int:
+    """Sequentially recompute stale sections for the common windows.
+
+    Called from the APScheduler tick so admins land on a warm cache instead
+    of watching a skeleton while a 700-line SQL function scans all of
+    product history. Sequential on purpose — one heavy query at a time.
+    Returns how many section×window recomputes actually ran.
+    """
+    ran = 0
+    for slug in _SECTIONS:
+        for days in _WARM_WINDOWS:
+            key = (slug, normalize_board_days(days), is_board_all_time(days))
+            if board_cache.warm_key(key, lambda s=slug, d=days: _render(s, d)):
+                ran += 1
+    return ran
 
 
 @router.get("/daily")
-def daily_board(days: int = _DAYS) -> Dict[str, Any]:
+def daily_board(days: int = _DAYS, refresh: bool = _REFRESH) -> Dict[str, Any]:
     """The daily ledger: sales per provider, users, churn, community joins."""
-    return _render("daily", days)
+    return _render_cached("daily", days, refresh)
 
 
 @router.get("/executive")
-def executive_board(days: int = _DAYS) -> Dict[str, Any]:
+def executive_board(days: int = _DAYS, refresh: bool = _REFRESH) -> Dict[str, Any]:
     """North-star KPIs: the investor-legible top of the board."""
-    return _render("executive", days)
+    return _render_cached("executive", days, refresh)
 
 
 @router.get("/growth")
-def growth_board(days: int = _DAYS) -> Dict[str, Any]:
+def growth_board(days: int = _DAYS, refresh: bool = _REFRESH) -> Dict[str, Any]:
     """Signups, activation funnel, acquisition mix, and referral loops."""
-    return _render("growth", days)
+    return _render_cached("growth", days, refresh)
 
 
 @router.get("/retention")
-def retention_board(days: int = _DAYS) -> Dict[str, Any]:
+def retention_board(days: int = _DAYS, refresh: bool = _REFRESH) -> Dict[str, Any]:
     """Cohort retention curves, D1/D7/D30, resurrection, streak survival."""
-    return _render("retention", days)
+    return _render_cached("retention", days, refresh)
 
 
 @router.get("/churn")
-def churn_board(days: int = _DAYS) -> Dict[str, Any]:
+def churn_board(days: int = _DAYS, refresh: bool = _REFRESH) -> Dict[str, Any]:
     """Why users leave: cancellation reasons, involuntary churn, at-risk list."""
-    return _render("churn", days)
+    return _render_cached("churn", days, refresh)
 
 
 @router.get("/screens")
-def screens_board(days: int = _DAYS) -> Dict[str, Any]:
+def screens_board(days: int = _DAYS, refresh: bool = _REFRESH) -> Dict[str, Any]:
     """Page-by-page app usage and the dead ends inside each flow."""
-    return _render("screens", days)
+    return _render_cached("screens", days, refresh)
 
 
 @router.get("/engagement")
-def engagement_board(days: int = _DAYS) -> Dict[str, Any]:
+def engagement_board(days: int = _DAYS, refresh: bool = _REFRESH) -> Dict[str, Any]:
     """Depth of use: workouts, volume, cardio, streaks, session length."""
-    return _render("engagement", days)
+    return _render_cached("engagement", days, refresh)
 
 
 @router.get("/monetization")
-def monetization_board(days: int = _DAYS) -> Dict[str, Any]:
+def monetization_board(days: int = _DAYS, refresh: bool = _REFRESH) -> Dict[str, Any]:
     """MRR/ARR, trial conversion, plan mix, refunds, ARPU, coaching GMV."""
-    return _render("monetization", days)
+    return _render_cached("monetization", days, refresh)
 
 
 @router.get("/coaching")
-def coaching_board(days: int = _DAYS) -> Dict[str, Any]:
+def coaching_board(days: int = _DAYS, refresh: bool = _REFRESH) -> Dict[str, Any]:
     """Per-coach operating table: clients, adherence, latency, payouts."""
-    return _render("coaching", days)
+    return _render_cached("coaching", days, refresh)
 
 
-@router.get("/coaching/coach/{coach_id}")
-def coaching_coach_drilldown(coach_id: str, days: int = _DAYS) -> Dict[str, Any]:
-    """Single-coach drilldown: live subscriptions, offers, MRR, escrow.
-
-    Same always-200 contract as the section endpoints, but parameterised by
-    coach — the coaching section fetches this when a coach is selected.
-    """
+def _render_coach_drilldown(coach_id: str, days: int) -> Dict[str, Any]:
     all_time = is_board_all_time(days)
     window = normalize_board_days(days)
     envelope: Dict[str, Any] = {
@@ -202,16 +231,31 @@ def coaching_coach_drilldown(coach_id: str, days: int = _DAYS) -> Dict[str, Any]
     return {**payload, **envelope, "available": payload.get("available", True)}
 
 
+@router.get("/coaching/coach/{coach_id}")
+def coaching_coach_drilldown(
+    coach_id: str, days: int = _DAYS, refresh: bool = _REFRESH
+) -> Dict[str, Any]:
+    """Single-coach drilldown: live subscriptions, offers, MRR, escrow.
+
+    Same always-200 contract as the section endpoints, but parameterised by
+    coach — the coaching section fetches this when a coach is selected.
+    """
+    key = ("coach", coach_id, normalize_board_days(days), is_board_all_time(days))
+    return board_cache.render_cached(
+        key, lambda: _render_coach_drilldown(coach_id, days), refresh=refresh
+    )
+
+
 @router.get("/community")
-def community_board(days: int = _DAYS) -> Dict[str, Any]:
+def community_board(days: int = _DAYS, refresh: bool = _REFRESH) -> Dict[str, Any]:
     """Social graph, feed velocity, challenges, DMs, moderation load."""
-    return _render("community", days)
+    return _render_cached("community", days, refresh)
 
 
 @router.get("/reliability")
-def reliability_board(days: int = _DAYS) -> Dict[str, Any]:
+def reliability_board(days: int = _DAYS, refresh: bool = _REFRESH) -> Dict[str, Any]:
     """Crashes, API health, push delivery, and the developer punchlist."""
-    return _render("reliability", days)
+    return _render_cached("reliability", days, refresh)
 
 
 @router.get("/sections")

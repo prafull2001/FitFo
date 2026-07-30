@@ -294,6 +294,28 @@ def _creator_brain_data_tick() -> None:
         _LOG.exception("creator brain data cron tick failed")
 
 
+def _admin_board_warm_tick() -> None:
+    """Keep the admin data-board cache hot for the 30d and all-time windows.
+
+    The board's SQL functions recompute at request time; without a warm cache
+    the first admin of the day stares at skeletons for the length of an
+    all-time history scan. Sequential (one heavy query at a time) and skipped
+    per-key while still fresh. DISABLE_ADMIN_BOARD_WARM=1 turns it off.
+    """
+    import os
+
+    if os.environ.get("DISABLE_ADMIN_BOARD_WARM") == "1":
+        return
+    try:
+        from app.routers.admin_board import warm_board_cache
+
+        ran = warm_board_cache()
+        if ran:
+            _LOG.info("admin board cache warm: recomputed %s section-windows", ran)
+    except Exception:
+        _LOG.exception("admin board warm tick failed")
+
+
 def start_scheduler() -> None:
     """Start the APScheduler background scheduler. Idempotent."""
     global _scheduler
@@ -436,6 +458,15 @@ def start_scheduler() -> None:
         max_instances=1,
         coalesce=True,
         misfire_grace_time=900,
+    )
+    sched.add_job(
+        _admin_board_warm_tick,
+        trigger="interval",
+        minutes=10,
+        id="admin_board_cache_warm",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=600,
     )
     sched.start()
     _scheduler = sched
