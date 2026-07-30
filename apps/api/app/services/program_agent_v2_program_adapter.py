@@ -53,6 +53,57 @@ def _exercise_review_warnings(
     return out
 
 
+def _append_pain_limited_placeholders(
+    workouts: list[dict[str, Any]],
+    *,
+    reviewed: ReviewedInitialWeek,
+    review_reasons: Sequence[str],
+    lifecycle_program_id: str,
+    week_revision_id: str,
+    week_number: int,
+) -> None:
+    """Add coach-only blank rows for omitted pain-limited slots."""
+    role_by_slot: dict[str, str] = {}
+    prefix = "pain_limited_role_unavailable: "
+    for reason in review_reasons:
+        if not isinstance(reason, str) or not reason.startswith(prefix):
+            continue
+        parts = reason[len(prefix) :].split("/", 1)
+        if len(parts) == 2 and all(parts):
+            role_by_slot[parts[0]] = parts[1]
+
+    workouts_by_id = {
+        str(workout.get("workout_id") or ""): workout for workout in workouts
+    }
+    for key in reviewed.assembled.provenance.omitted_slot_ids:
+        if "/" not in key:
+            continue
+        workout_id, slot_id = key.split("/", 1)
+        role_id = role_by_slot.get(slot_id)
+        workout = workouts_by_id.get(workout_id)
+        if not role_id or workout is None:
+            continue
+        workout.setdefault("exercises", []).append(
+            {
+                "name": "",
+                "sets": "",
+                "reps": "",
+                "notes": "",
+                "slot_id": slot_id,
+                "role_id": role_id,
+                "program_agent_version": 2,
+                "lifecycle_program_id": lifecycle_program_id,
+                "week_revision_id": week_revision_id,
+                "week_number": week_number,
+                "workout_id": workout_id,
+                "coach_review_warning": (
+                    "No pain-safe catalog match for this slot — choose a "
+                    "substitute manually or leave it blank."
+                ),
+            }
+        )
+
+
 def _slot_to_exercise(
     slot: Any,
     *,
@@ -156,6 +207,14 @@ def reviewed_week_to_coach_program_view(
         )
         for w in proposal.week.workouts
     ]
+    _append_pain_limited_placeholders(
+        workouts,
+        reviewed=reviewed,
+        review_reasons=review_reasons,
+        lifecycle_program_id=lifecycle_program_id,
+        week_revision_id=week_revision_id,
+        week_number=week_number,
+    )
     warnings = list(proposal.warnings or ())
     if requires_coach_review:
         warnings.extend(review_reasons)
@@ -308,6 +367,10 @@ def strip_internal_fields(view: Mapping[str, Any]) -> dict[str, Any]:
             exercises = []
             for ex in workout.get("exercises") or []:
                 if not isinstance(ex, dict):
+                    continue
+                if not str(ex.get("name") or "").strip() and ex.get(
+                    "coach_review_warning"
+                ):
                     continue
                 exercises.append({k: v for k, v in ex.items() if k not in blocked})
             workouts.append({**workout, "exercises": exercises, "note": None})

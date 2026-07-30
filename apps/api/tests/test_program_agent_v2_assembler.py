@@ -1171,9 +1171,10 @@ print(json.dumps(assembled_initial_week_to_dict(_assemble_from_stack(stack, deci
             if s.action == PlannerSlotAction.INCLUDE
         )
         ex = get_v2_exercise(first.selected_exercise_id)
-        if not ex.pain_trigger_tags:
-            self.skipTest("no pain trigger tags")
+        if not ex.pain_trigger_tags or not ex.pain_region_tags:
+            self.skipTest("no pain trigger/region tags")
         tag = next(iter(ex.pain_trigger_tags))
+        region = next(iter(ex.pain_region_tags)).value
         formats = [
             tag.value,
             tag.value.replace("_", " ").title(),
@@ -1187,8 +1188,8 @@ print(json.dumps(assembled_initial_week_to_dict(_assemble_from_stack(stack, deci
                 )
                 limitations = context.client.limitations.model_copy(
                     update={
-                        "pain_flags": ["shoulder"],
-                        "pain_triggers": {"shoulder": [raw]},
+                        "pain_flags": [region],
+                        "pain_triggers": {region: [raw]},
                     }
                 )
                 ctx = context.model_copy(
@@ -1404,8 +1405,8 @@ class ProgramAgentV2AssemblerFixtureTests(unittest.TestCase):
                         if s.action == PlannerSlotAction.INCLUDE
                     )
                     ex = get_v2_exercise(first.selected_exercise_id)
-                    if not ex.pain_trigger_tags:
-                        self.skipTest("no pain tags")
+                    if not ex.pain_trigger_tags or not ex.pain_region_tags:
+                        self.skipTest("no pain trigger/region tags")
                     # Force tag to overhead_pressing when exercise has it; else use first.
                     tag = next(iter(ex.pain_trigger_tags))
                     raw = expect["pain_trigger_format"]
@@ -1419,8 +1420,12 @@ class ProgramAgentV2AssemblerFixtureTests(unittest.TestCase):
                             }.get(raw, tag.value)
                     limitations = context.client.limitations.model_copy(
                         update={
-                            "pain_flags": ["shoulder"],
-                            "pain_triggers": {"shoulder": [raw]},
+                            "pain_flags": [
+                                next(iter(ex.pain_region_tags)).value
+                            ],
+                            "pain_triggers": {
+                                next(iter(ex.pain_region_tags)).value: [raw]
+                            },
                         }
                     )
                     context = context.model_copy(

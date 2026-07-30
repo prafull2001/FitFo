@@ -242,6 +242,45 @@ def _flatten_pain_triggers(context: ProgramAgentV2Context) -> frozenset[str]:
     return frozenset(out)
 
 
+def _exercise_pain_trigger_conflicts(
+    context: ProgramAgentV2Context,
+    ex: ExerciseDefinition,
+) -> tuple[tuple[str, str], ...]:
+    """Return active ``(region, trigger)`` conflicts for one exercise.
+
+    Questionnaire triggers are scoped to a pain region. Flattening them makes
+    unrelated movements collide—for example, a shoulder response of
+    ``curls_or_extensions`` must not eliminate knee-tagged leg curls.
+    """
+    exercise_regions = {tag.value for tag in ex.pain_region_tags}
+    exercise_triggers = {tag.value for tag in ex.pain_trigger_tags}
+    conflicts: list[tuple[str, str]] = []
+    for raw_region, values in (context.client.limitations.pain_triggers or {}).items():
+        if not isinstance(raw_region, str) or not isinstance(values, (list, tuple)):
+            continue
+        region = raw_region.strip().lower().replace("-", "_").replace(" ", "_")
+        while "__" in region:
+            region = region.replace("__", "_")
+        region = region.strip("_")
+        if not region or region not in exercise_regions:
+            continue
+        for item in values:
+            if not isinstance(item, str):
+                continue
+            trigger = item.strip().lower().replace("-", "_").replace(" ", "_")
+            while "__" in trigger:
+                trigger = trigger.replace("__", "_")
+            trigger = trigger.strip("_")
+            if (
+                trigger
+                and trigger != "other"
+                and trigger in exercise_triggers
+                and (region, trigger) not in conflicts
+            ):
+                conflicts.append((region, trigger))
+    return tuple(conflicts)
+
+
 def _pain_regions(context: ProgramAgentV2Context) -> frozenset[str]:
     out: set[str] = set()
     for flag in context.client.limitations.pain_flags or []:
@@ -837,7 +876,6 @@ def _filter_and_count(
     role_def = get_role_definition(role_id)
     allowed_families = ROLE_MOVEMENT_FAMILIES.get(role_id.value, frozenset())
     preferred, disliked, avoid, pref_conflicts = _preference_lists(context)
-    pain_triggers = _flatten_pain_triggers(context)
     equipment = _client_equipment(context)
 
     counts = {
@@ -872,8 +910,7 @@ def _filter_and_count(
         if any(_token_matches_exercise(token, ex) for token in avoid):
             counts["excluded_by_avoid"] += 1
             continue
-        ex_triggers = {t.value for t in ex.pain_trigger_tags}
-        if ex_triggers & set(pain_triggers):
+        if _exercise_pain_trigger_conflicts(context, ex):
             counts["excluded_by_pain_trigger"] += 1
             continue
         eligible.append(ex)
@@ -1099,6 +1136,12 @@ def build_split_candidate_bundle(
         )
 
     per_workout = dict(session_minutes_by_workout_id or {})
+    pain_limited_slots = {
+        (workout.workout_id, slot.slot_id)
+        for workout in split.workouts
+        for slot in workout.slots
+        if slot.purpose.startswith("Pain-limited coach substitution required.")
+    }
     workouts = tuple(
         build_workout_candidate_bundle(
             context,
@@ -1151,6 +1194,11 @@ def build_split_candidate_bundle(
                 elif slot.required:
                     blocked.append(
                         f"required_role_unavailable: "
+                        f"{slot.slot_id}/{default_set.role_id.value}"
+                    )
+                elif (workout.workout_id, slot.slot_id) in pain_limited_slots:
+                    review.append(
+                        f"pain_limited_role_unavailable: "
                         f"{slot.slot_id}/{default_set.role_id.value}"
                     )
                 else:
@@ -1273,7 +1321,6 @@ def explain_role_candidate_filtering(
     avoid = tuple(
         t for t in (context.client.preferences.avoid_exercises or []) if isinstance(t, str)
     )
-    pain_triggers = _flatten_pain_triggers(context)
 
     catalog = list_v2_exercises()
     role_compatible = [ex for ex in catalog if role in ex.compatible_roles]
@@ -1296,11 +1343,7 @@ def explain_role_candidate_filtering(
         for ex in equipment_compatible
         if not any(_token_matches_exercise(token, ex) for token in avoid)
     ]
-    final = [
-        ex
-        for ex in after_avoid
-        if not ({t.value for t in ex.pain_trigger_tags} & set(pain_triggers))
-    ]
+    final = [ex for ex in after_avoid if not _exercise_pain_trigger_conflicts(context, ex)]
     return {
         "role_id": role.value,
         "total_catalog_count": len(catalog),
@@ -1336,6 +1379,22 @@ def exercise_matches_preference_token(token: str, ex: ExerciseDefinition) -> boo
 def client_pain_trigger_tokens(context: ProgramAgentV2Context) -> frozenset[str]:
     """Client-reported movement pain triggers (flattened)."""
     return _flatten_pain_triggers(context)
+
+
+def exercise_has_active_pain_trigger(
+    context: ProgramAgentV2Context,
+    ex: ExerciseDefinition,
+) -> bool:
+    """True only when an exercise matches both pain region and trigger."""
+    return bool(_exercise_pain_trigger_conflicts(context, ex))
+
+
+def exercise_active_pain_trigger_conflicts(
+    context: ProgramAgentV2Context,
+    ex: ExerciseDefinition,
+) -> tuple[tuple[str, str], ...]:
+    """Active ``(region, trigger)`` pairs for coach-facing diagnostics."""
+    return _exercise_pain_trigger_conflicts(context, ex)
 
 
 def client_pain_region_tokens(context: ProgramAgentV2Context) -> frozenset[str]:

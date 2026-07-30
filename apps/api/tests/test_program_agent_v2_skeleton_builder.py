@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from app.services.program_agent_v2 import load_golden_clients
+from app.services.program_agent_v2_candidates import build_split_candidate_bundle
 from app.services.program_agent_v2_context import build_program_agent_v2_context
 from app.services.program_agent_v2_skeleton_builder import (
     GROUP_FILLER_ROLES,
@@ -142,6 +143,57 @@ class AugmentationBehaviourTests(unittest.TestCase):
             )
         ]
         self.assertGreaterEqual(len(core_slots), 1)
+
+    def test_pain_limited_required_slots_become_reviewable_optional_slots(self):
+        context = _context(
+            days=6,
+            extra={
+                "pain_flags": ["shoulder", "lower_back", "knee"],
+                "pain_triggers": {
+                    "shoulder": [
+                        "curls_or_extensions",
+                        "horizontal_pressing",
+                    ],
+                    "lower_back": [
+                        "squatting_deep_knee_bend",
+                        "hip_hinging",
+                    ],
+                    "knee": [
+                        "lunging",
+                        "squatting_deep_knee_bend",
+                    ],
+                },
+                "avoid_exercises": ["barbell_squat"],
+            },
+        )
+        split, reasons = augmented_skeleton_for_context(
+            context,
+            get_split_skeleton("ppl_6"),
+        )
+
+        pain_limited = [
+            slot
+            for workout in split.workouts
+            for slot in workout.slots
+            if slot.purpose.startswith("Pain-limited coach substitution required.")
+        ]
+        self.assertTrue(pain_limited)
+        self.assertTrue(all(not slot.required for slot in pain_limited))
+        self.assertTrue(
+            any("push_a_primary_horizontal_press" in reason for reason in reasons)
+        )
+        # Region-scoped filtering keeps elbow-tagged arm work mandatory.
+        pushdown = next(
+            slot
+            for workout in split.workouts
+            for slot in workout.slots
+            if slot.slot_id == "push_a_triceps_pressdown"
+        )
+        self.assertTrue(pushdown.required)
+
+        bundle = build_split_candidate_bundle(context, split)
+        self.assertEqual(bundle.status, "needs_review")
+        self.assertEqual(bundle.blocked_reasons, ())
 
     def test_weak_point_actually_appends_a_filler_slot(self):
         """The augmentation path must really fire, not just no-op everywhere.
