@@ -605,22 +605,23 @@ function DebugRulesPanel({
 }) {
   if (!previews.length) return null;
 
-  const ordered = [...previews].sort((a, b) => {
-    const ai = SECTION_ORDER.indexOf(a.section_key as SectionKey);
-    const bi = SECTION_ORDER.indexOf(b.section_key as SectionKey);
-    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
-  });
+  const withNewRules = [...previews]
+    .filter((section) => (section.added_points?.length ?? 0) > 0)
+    .sort((a, b) => {
+      const ai = SECTION_ORDER.indexOf(a.section_key as SectionKey);
+      const bi = SECTION_ORDER.indexOf(b.section_key as SectionKey);
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    });
 
   return (
     <div className="space-y-3 border-t border-border-soft/70 pt-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
-            Rules from this video
+            New rules from this video
           </p>
           <p className="mt-1 text-[12px] leading-relaxed text-text-muted">
-            What landed in each brain section — tone, programming, never-recommends,
-            and the rest.
+            Only rules this pass actually added.
             {running ? " Distill still running…" : ""}
           </p>
         </div>
@@ -642,47 +643,32 @@ function DebugRulesPanel({
         ) : null}
       </div>
 
-      <div className="space-y-2">
-        {ordered.map((section) => {
-          const key = section.section_key || sectionPreviewLabel(section);
-          const added = section.added_points ?? [];
-          const rejected = section.rejected_duplicates ?? [];
-          const meta =
-            section.section_key && section.section_key in SECTION_META
-              ? SECTION_META[section.section_key as SectionKey]
-              : null;
-          const Icon = meta?.icon ?? Brain;
-          return (
-            <div
-              key={key}
-              className="rounded-xl border border-border-soft/70 bg-black/25 px-3.5 py-3"
-            >
-              <div className="flex items-start gap-2.5">
-                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-300">
-                  <Icon size={14} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <p className="text-[13px] font-semibold text-text-primary">
-                      {sectionPreviewLabel(section)}
-                    </p>
-                    <p className="text-[11px] text-text-muted">
-                      {added.length > 0
-                        ? `+${added.length} new`
-                        : rejected.length > 0
-                          ? "already known"
-                          : "no extract"}
-                      {section.confidence ? ` · ${section.confidence}` : ""}
-                    </p>
-                  </div>
-
-                  {section.summary ? (
-                    <p className="mt-1.5 text-[12.5px] leading-relaxed text-text-secondary">
-                      {section.summary}
-                    </p>
-                  ) : null}
-
-                  {added.length > 0 ? (
+      {withNewRules.length > 0 ? (
+        <div className="space-y-2">
+          {withNewRules.map((section) => {
+            const key = section.section_key || sectionPreviewLabel(section);
+            const added = section.added_points ?? [];
+            const meta =
+              section.section_key && section.section_key in SECTION_META
+                ? SECTION_META[section.section_key as SectionKey]
+                : null;
+            const Icon = meta?.icon ?? Brain;
+            return (
+              <div
+                key={key}
+                className="rounded-xl border border-border-soft/70 bg-black/25 px-3.5 py-3"
+              >
+                <div className="flex items-start gap-2.5">
+                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-300">
+                    <Icon size={14} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="text-[13px] font-semibold text-text-primary">
+                        {sectionPreviewLabel(section)}
+                      </p>
+                      <p className="text-[11px] text-text-muted">+{added.length}</p>
+                    </div>
                     <ul className="mt-2 space-y-1.5">
                       {added.map((point) => (
                         <li key={point} className="text-[13px] text-text-primary">
@@ -690,64 +676,22 @@ function DebugRulesPanel({
                         </li>
                       ))}
                     </ul>
-                  ) : (
-                    <p className="mt-1.5 text-[12.5px] leading-relaxed text-text-muted">
-                      Nothing new for this section
-                      {rejected.length
-                        ? " — model proposals matched rules the brain already has."
-                        : " — normal when the clip has no signal for it."}
-                    </p>
-                  )}
-
-                  {rejected.length > 0 ? (
-                    <div className="mt-2 space-y-1 rounded-lg border border-border-soft/60 bg-black/20 px-2.5 py-2">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-                        Rejected as already known ({section.rejected_count ?? rejected.length})
-                      </p>
-                      {rejected.map((dupe) => (
-                        <p
-                          key={dupe.candidate}
-                          className="text-[11.5px] leading-snug text-text-muted"
-                        >
-                          &ldquo;{dupe.candidate}&rdquo;
-                          {dupe.duplicate_of ? (
-                            <>
-                              {" "}
-                              — same as &ldquo;{dupe.duplicate_of}&rdquo;
-                              {typeof dupe.similarity === "number"
-                                ? ` (${Math.round(dupe.similarity * 100)}% match)`
-                                : ""}
-                            </>
-                          ) : null}
-                        </p>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {typeof section.carried_over_count === "number" &&
-                  section.carried_over_count > 0 ? (
-                    <p className="mt-1.5 text-[11px] text-text-muted">
-                      {section.carried_over_count} existing rule
-                      {section.carried_over_count === 1 ? "" : "s"} carried over
-                    </p>
-                  ) : null}
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {typeof batchAdded === "number" && batchAdded === 0 ? (
-        <p className="text-[11px] leading-relaxed text-amber-300/80">
-          This batch added no new rules to any section — the content was either
-          already covered or had nothing extractable
-          {typeof batchRejected === "number" && batchRejected > 0
-            ? ` (${batchRejected} duplicate${batchRejected === 1 ? "" : "s"} rejected)`
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-[13px] leading-relaxed text-text-muted">
+          {running
+            ? "Waiting for sections that add new rules…"
+            : "No new rules from this video."}
+          {!running && typeof batchRejected === "number" && batchRejected > 0
+            ? ` ${batchRejected} duplicate${batchRejected === 1 ? "" : "s"} rejected.`
             : ""}
-          .
         </p>
-      ) : null}
+      )}
     </div>
   );
 }
