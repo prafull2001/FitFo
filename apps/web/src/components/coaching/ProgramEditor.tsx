@@ -523,6 +523,142 @@ function ChipGroup({
   );
 }
 
+function SidebarFact({
+  label,
+  value,
+  wide = false,
+}: {
+  label: string;
+  value: string;
+  wide?: boolean;
+}) {
+  return (
+    <div
+      className={`min-w-0 rounded-lg border border-border-soft/70 bg-bg/40 px-2.5 py-2 ${
+        wide ? "col-span-2" : ""
+      }`}
+    >
+      <p className="text-[9px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
+      <p className="mt-0.5 truncate text-[11.5px] font-medium leading-snug text-text-primary" title={value}>
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function SidebarChipGroup({
+  label,
+  items,
+  tone,
+}: {
+  label: string;
+  items: string[];
+  tone?: "default" | "avoid";
+}) {
+  if (!items.length) return null;
+  return (
+    <div className="space-y-1">
+      <p className="text-[9px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
+      <div className="flex flex-wrap gap-1">
+        {items.map((item, i) => (
+          <Chip key={`${label}-${i}`} tone={tone}>
+            {item}
+          </Chip>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ClientContextSidebar({
+  ctx,
+  initials,
+  className,
+}: {
+  ctx: ClientContextFields;
+  initials: string;
+  className?: string;
+}) {
+  const schedule = [ctx.daysPerWeek, ctx.sessionLength].filter(Boolean).join(" · ");
+  const body = [ctx.age, ctx.height, ctx.weight].filter(Boolean).join(" · ");
+  const nutrition = [ctx.nutritionPhase, ctx.diet].filter(Boolean).join(" · ");
+
+  return (
+    <div className={`${className ?? panelCard} space-y-3 p-3.5`}>
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/15 text-[10px] font-bold text-primary-bright">
+          {ctx.photoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={ctx.photoUrl}
+              alt=""
+              className="h-full w-full object-cover"
+              referrerPolicy="no-referrer"
+            />
+          ) : initials ? (
+            initials
+          ) : (
+            <User size={15} />
+          )}
+        </span>
+        <div className="min-w-0">
+          <h3 className="truncate text-[14px] font-semibold text-text-primary">{ctx.name}</h3>
+          <p className="text-[10.5px] text-text-muted">Intake &amp; onboarding</p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5">
+        {ctx.goal ? <SidebarFact label="Goal" value={ctx.goal} /> : null}
+        {ctx.experience ? <SidebarFact label="Experience" value={ctx.experience} /> : null}
+        {schedule ? <SidebarFact label="Schedule" value={schedule} /> : null}
+        {body ? <SidebarFact label="Body" value={body} /> : null}
+        {nutrition ? <SidebarFact label="Nutrition" value={nutrition} wide /> : null}
+        {ctx.cardioPreference ? <SidebarFact label="Cardio" value={ctx.cardioPreference} wide /> : null}
+        {ctx.preferredSplit ? <SidebarFact label="Split" value={ctx.preferredSplit} wide /> : null}
+      </div>
+
+      <div className="space-y-2 border-t border-border-soft pt-2.5">
+        <SidebarChipGroup label="Equipment" items={ctx.equipment} />
+
+        {ctx.injuries ? (
+          <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-2.5 py-2">
+            <p className="flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide text-red-300">
+              <AlertTriangle size={11} /> Injuries / limits
+            </p>
+            <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-red-100/90" title={ctx.injuries}>
+              {ctx.injuries}
+            </p>
+          </div>
+        ) : null}
+
+        <div className="grid gap-2 sm:grid-cols-2">
+          <SidebarChipGroup label="Avoid" items={ctx.avoidExercises} tone="avoid" />
+          <SidebarChipGroup label="Weak points" items={ctx.weakPoints} />
+        </div>
+        <SidebarChipGroup label="Training days" items={ctx.trainingDays} />
+      </div>
+
+      {ctx.goalDetail ? (
+        <div className="border-t border-border-soft pt-2.5">
+          <p className="text-[9px] font-semibold uppercase tracking-wide text-text-muted">Goal detail</p>
+          <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-text-secondary" title={ctx.goalDetail}>
+            {ctx.goalDetail}
+          </p>
+        </div>
+      ) : null}
+
+      {ctx.notes.length ? (
+        <div className="border-t border-border-soft pt-2.5">
+          <p className="text-[9px] font-semibold uppercase tracking-wide text-text-muted">Notes</p>
+          <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-text-secondary" title={ctx.notes.join(" · ")}>
+            {ctx.notes.join(" · ")}
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** Long free-text (goal detail / motivation) clamped to a few lines with a toggle. */
 function ExpandableText({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -556,6 +692,7 @@ export function ClientContextPanel({
   loading,
   className,
   compact = false,
+  sidebar = false,
   showPhotos = false,
 }: {
   deep: ClientDeepDive | null;
@@ -563,6 +700,8 @@ export function ClientContextPanel({
   loading?: boolean;
   className?: string;
   compact?: boolean;
+  /** Dense, full-context layout used by the sticky plan-editor sidebar. */
+  sidebar?: boolean;
   showPhotos?: boolean;
 }) {
   const ctx = useMemo(() => deriveClientContext(deep, review), [deep, review]);
@@ -608,6 +747,10 @@ export function ClientContextPanel({
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() ?? "")
     .join("");
+
+  if (sidebar) {
+    return <ClientContextSidebar ctx={ctx} initials={initials} className={className} />;
+  }
 
   return (
     <div className={`${shell} ${compact ? "space-y-3" : "space-y-4"}`}>

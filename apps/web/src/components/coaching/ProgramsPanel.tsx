@@ -28,7 +28,6 @@ import {
   fetchClientNutritionPlan,
   fetchProgramLibrary,
   generateClientNutritionPlan,
-  generateClientProgramFromIntake,
   generateProgram,
   getClientProgramNotes,
   importProgramFromPhotos,
@@ -129,8 +128,6 @@ interface Draft {
 type Step = "start" | "build" | "review" | "done";
 type ReviewSource = "choose" | "agent" | "scratch" | null;
 type CreationMode = "fitfo" | "manual" | null;
-type ProgramFlowSection = "setup" | "plan" | "review";
-
 interface ManualSetup {
   name: string;
   weeks: number;
@@ -686,7 +683,6 @@ export function ProgramsPanel({
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [regeneratingJobId, setRegeneratingJobId] = useState<string | null>(null);
-  const [generatingFromIntake, setGeneratingFromIntake] = useState(false);
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
   const [openingReviewJobId, setOpeningReviewJobId] = useState<string | null>(null);
   const [reviewSource, setReviewSource] = useState<ReviewSource>(null);
@@ -698,7 +694,6 @@ export function ProgramsPanel({
   const [clientDeepLoading, setClientDeepLoading] = useState(false);
   const [programNotes, setProgramNotes] = useState<ProgramMessageNote[]>([]);
   const [programNotesLoading, setProgramNotesLoading] = useState(false);
-  const [reviewProgramLogic, setReviewProgramLogic] = useState<PlanReviewDetail["program_logic"] | null>(null);
   const [reviewClientContext, setReviewClientContext] = useState<PlanReviewDetail["client_context"] | null>(null);
   const [nutritionMarkdown, setNutritionMarkdown] = useState("");
   const [nutritionDocument, setNutritionDocument] = useState<NutritionDocument | null>(null);
@@ -831,31 +826,6 @@ export function ProgramsPanel({
       setEditorTab("workout");
       setStep("build");
       setShowScratch(true);
-    } catch (e) {
-      if (lastLoadedClientRef.current === client.id) {
-        setError(e instanceof Error ? e.message : "Couldn't load client profile.");
-      }
-    } finally {
-      if (lastLoadedClientRef.current === client.id) setLoadingClient(false);
-    }
-  };
-
-  /** Attach a client to the open editor without replacing the program draft. */
-  const attachClientToEditor = async (client: CohortClient) => {
-    lastLoadedClientRef.current = client.id;
-    setProgramTarget("client");
-    setSelectedClientId(client.id);
-    setLoadingClient(true);
-    setError(null);
-    void loadProgramNotes(client.id);
-    try {
-      const deep = await fetchClientDeepDive(client.id);
-      if (lastLoadedClientRef.current !== client.id) return;
-      setClientDeep(deep);
-      const name = clientDisplayName(client);
-      setReviewClientName(name);
-      clearNutritionEditorState();
-      void loadClientNutritionForEditor(client.id, name);
     } catch (e) {
       if (lastLoadedClientRef.current === client.id) {
         setError(e instanceof Error ? e.message : "Couldn't load client profile.");
@@ -1010,7 +980,6 @@ export function ProgramsPanel({
         lastLoadedClientRef.current = detail.client_id;
         autoSelectedSoleClientRef.current = true;
       }
-      setReviewProgramLogic(detail.program_logic ?? null);
       setReviewClientContext(detail.client_context ?? null);
       setNutritionMarkdown(detail.nutrition_markdown ?? "");
       setNutritionPlan(detail.nutrition_plan ?? null);
@@ -1073,7 +1042,6 @@ export function ProgramsPanel({
     const name = reviewClientName?.trim() || "Client";
     const scratch = blankManualDraft(`${name} workout plan`);
     setDraft({ ...scratch, id: draft.id });
-    setReviewProgramLogic(null);
     setReviewSource("scratch");
     setShowScratch(false);
     setEditorTab("workout");
@@ -1151,7 +1119,6 @@ export function ProgramsPanel({
     setClientDeep(null);
     setProgramNotes([]);
     setReviewClientName(null);
-    setReviewProgramLogic(null);
     setReviewClientContext(null);
     // Block the sole-client effect from calling selectClient → build again.
     autoSelectedSoleClientRef.current = true;
@@ -1329,33 +1296,6 @@ export function ProgramsPanel({
     }
   };
 
-  const generateProgramFromClientData = async () => {
-    if (!selectedClientId || generatingFromIntake || regeneratingJobId) return;
-    setError(null);
-    try {
-      if (reviewingJobId) {
-        await regenerateReview(reviewingJobId);
-        return;
-      }
-      setGeneratingFromIntake(true);
-      const res = await generateClientProgramFromIntake(selectedClientId);
-      void loadReviews();
-      if (res.job_id) {
-        await openReview(res.job_id);
-      }
-      setHomeNotice("Program draft generated from the client's survey — review and send when ready.");
-    } catch (e) {
-      const raw = e instanceof Error ? e.message : "Couldn't generate the program.";
-      if (/intake_required/i.test(raw)) {
-        setError("This client hasn't completed the coaching survey yet.");
-      } else {
-        setError(raw);
-      }
-    } finally {
-      setGeneratingFromIntake(false);
-    }
-  };
-
   const dismissReview = async (jobId: string) => {
     if (!window.confirm("Delete this plan from the review queue?")) {
       return;
@@ -1389,7 +1329,6 @@ export function ProgramsPanel({
     setReviewingJobId(null);
     setReviewSource(null);
     setReviewClientName(null);
-    setReviewProgramLogic(null);
     setReviewClientContext(null);
     clearNutritionEditorState();
     setGenWarnings([]);
@@ -1657,32 +1596,14 @@ export function ProgramsPanel({
 
   const totals = useMemo(() => countTotals(draft), [draft]);
 
-  const editorNutritionStatus = useMemo(() => {
-    if (!selectedClientId || !library) return null;
-    const section = library.clients.find((row) => row.client_id === selectedClientId);
-    return section?.nutrition ?? EMPTY_NUTRITION_STATUS;
-  }, [library, selectedClientId]);
-
-  const flowSection: ProgramFlowSection | null =
-    step === "review"
-      ? "review"
-      : step === "build"
-        ? "plan"
-        : step === "start" && (showScratch || reviewSource === "choose")
-          ? "setup"
-          : null;
   const flowHasNutrition = Boolean(reviewingJobId || selectedClientId);
   const showFlowClientContext =
     step !== "build" &&
-    flowSection !== null &&
+    (step === "start" || step === "review") &&
     (clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext));
 
   return (
     <div className="w-full space-y-4">
-      {flowSection ? (
-        <ProgramFlowProgress active={flowSection} />
-      ) : null}
-
       {showFlowClientContext ? (
         <ClientContextPanel
           deep={clientDeep}
@@ -1913,17 +1834,8 @@ export function ProgramsPanel({
           }
           reviewingJobId={reviewingJobId}
           reviewSource={reviewSource}
-          reviewProgramLogic={reviewProgramLogic}
           reviewClientContext={reviewClientContext}
           selectedClientId={selectedClientId}
-          clients={clients}
-          onAttachClient={(c) => void attachClientToEditor(c)}
-          nutritionStatus={editorNutritionStatus}
-          onOpenNutrition={
-            reviewingJobId || selectedClientId
-              ? () => setEditorTab("nutrition")
-              : undefined
-          }
           onApplyAiWeeks={applyAiWeeks}
           onBack={() => {
             setHomeNotice(null);
@@ -1943,12 +1855,6 @@ export function ProgramsPanel({
             // otherwise the program activates but the Pending Review job stays open.
             reviewingJobId || !draft.id ? undefined : () => void saveExistingProgram()
           }
-          onGenerateFromIntake={
-            selectedClientId && step === "build" && reviewSource !== "scratch"
-              ? () => void generateProgramFromClientData()
-              : undefined
-          }
-          generatingFromIntake={generatingFromIntake || regeneratingJobId != null}
           saving={saving}
           editorTab={editorTab}
           onEditorTabChange={setEditorTab}
@@ -2214,113 +2120,6 @@ function PlanReviewQueue({
       )}
       </div>
     </section>
-  );
-}
-
-function PlanStatusOverview({
-  draft,
-  nutritionStatus,
-  onOpenNutrition,
-  onLinkClient,
-  isPlanReview,
-  mealPlanReady,
-  onJumpToNutrition,
-}: {
-  draft: Draft;
-  nutritionStatus: ClientNutritionStatus | null;
-  onOpenNutrition?: () => void;
-  onLinkClient?: () => void;
-  isPlanReview: boolean;
-  mealPlanReady: boolean;
-  onJumpToNutrition?: () => void;
-}) {
-  const totals = countTotals(draft);
-  const daysThisWeek = draft.weeks[0]?.workouts.length ?? 0;
-  const nutritionLabel = !nutritionStatus
-    ? isPlanReview
-      ? mealPlanReady
-        ? "Meal plan ready"
-        : "Building meals…"
-      : "Not included"
-    : nutritionStatus.status === "meal_plan"
-      ? `Meal plan · ${nutritionStatus.meal_plan_days}d`
-      : nutritionStatus.status === "guidance"
-        ? "Guidance ready"
-        : nutritionStatus.status === "targets"
-          ? "Macros set"
-          : "Needs plan";
-  const nutritionTone =
-    nutritionStatus?.status === "none"
-      ? "warn"
-      : nutritionStatus || (isPlanReview && mealPlanReady)
-        ? "ok"
-        : "muted";
-
-  return (
-    <div className="grid gap-2.5 sm:grid-cols-2">
-      <div className="rounded-xl bg-white/[0.03] px-3.5 py-3">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
-          Workout
-        </p>
-        <p className="mt-1.5 text-[15px] font-semibold text-text-primary">
-          {totals.weeks} week{totals.weeks === 1 ? "" : "s"} · {daysThisWeek || "—"} day
-          {(daysThisWeek || 0) === 1 ? "" : "s"}/wk
-        </p>
-        <p className="mt-1 text-[12px] text-text-secondary">
-          {totals.workouts} workouts · {totals.exercises} exercises
-          {draft.id ? " · Saved program" : " · Draft"}
-        </p>
-      </div>
-
-      <div className="rounded-xl bg-white/[0.03] px-3.5 py-3">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
-          Nutrition
-        </p>
-        <p
-          className={`mt-1.5 text-[15px] font-semibold ${
-            nutritionTone === "warn"
-              ? "text-amber-200"
-              : nutritionTone === "ok"
-                ? "text-text-primary"
-                : "text-text-secondary"
-          }`}
-        >
-          {nutritionLabel}
-        </p>
-        <div className="mt-1.5 flex flex-wrap items-center gap-2">
-          {nutritionStatus ? (
-            <NutritionStatusBadge status={nutritionStatus} />
-          ) : null}
-          {onJumpToNutrition ? (
-            <button
-              type="button"
-              onClick={onJumpToNutrition}
-              className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
-            >
-              Open nutrition
-            </button>
-          ) : onOpenNutrition ? (
-            <button
-              type="button"
-              onClick={onOpenNutrition}
-              className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
-            >
-              {nutritionStatus?.status === "none" ? "Add nutrition" : "Edit nutrition"}
-            </button>
-          ) : onLinkClient ? (
-            <button
-              type="button"
-              onClick={onLinkClient}
-              className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
-            >
-              Link a client
-            </button>
-          ) : (
-            <p className="text-[12px] text-text-muted">Link a client to manage nutrition</p>
-          )}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -2652,50 +2451,6 @@ function formatProgramCreatedAt(iso?: string | null): string | null {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-}
-
-function ProgramFlowProgress({ active }: { active: ProgramFlowSection }) {
-  const steps: { key: ProgramFlowSection; label: string }[] = [
-    { key: "setup", label: "Setup" },
-    { key: "plan", label: "Full plan" },
-    { key: "review", label: "Review & send" },
-  ];
-  const activeIndex = steps.findIndex((step) => step.key === active);
-
-  return (
-    <nav
-      className="rounded-2xl border border-border-soft bg-surface px-4 py-4 sm:px-5"
-      aria-label="Program progress"
-    >
-      <ol className="grid grid-cols-3 gap-2">
-        {steps.map((step, index) => {
-          const done = activeIndex > index;
-          const current = active === step.key;
-          return (
-            <li key={step.key} aria-current={current ? "step" : undefined}>
-              <span
-                className={`mb-2 block h-1.5 rounded-full ${
-                  done || current ? "bg-primary" : "bg-white/10"
-                }`}
-              />
-              <span
-                className={`block text-[11px] font-semibold sm:text-[12.5px] ${
-                  current
-                    ? "text-text-primary"
-                    : done
-                      ? "text-text-secondary"
-                      : "text-text-muted"
-                }`}
-              >
-                {done ? "✓ " : ""}
-                {step.label}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-    </nav>
-  );
 }
 
 function ReviewSourceStep({
@@ -3535,157 +3290,6 @@ function Chips(props: {
   );
 }
 
-const prettify = (value: string) => value.replace(/_/g, " ");
-
-/** De-duplicate a list of bullet strings, case-insensitively, preserving order. */
-function dedupeStrings(items: (string | null | undefined)[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of items) {
-    const value = raw == null ? "" : String(raw).trim();
-    if (!value) continue;
-    const key = value.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(value);
-  }
-  return out;
-}
-
-type LogicAccent = "neutral" | "sky" | "amber" | "emerald";
-
-const LOGIC_ACCENT: Record<LogicAccent, { bar: string; title: string }> = {
-  neutral: { bar: "border-l-border-soft", title: "text-text-muted" },
-  sky: { bar: "border-l-sky-400/70", title: "text-sky-300" },
-  amber: { bar: "border-l-amber-400/70", title: "text-amber-300" },
-  emerald: { bar: "border-l-emerald-400/70", title: "text-emerald-300" },
-};
-
-function LogicBox({
-  title,
-  accent = "neutral",
-  children,
-}: {
-  title: string;
-  accent?: LogicAccent;
-  children: ReactNode;
-}) {
-  const a = LOGIC_ACCENT[accent];
-  return (
-    <div className={`rounded-[12px] border border-border-soft border-l-[3px] ${a.bar} bg-bg px-4 py-3.5`}>
-      <p className={`text-[11px] font-semibold uppercase tracking-wide ${a.title}`}>{title}</p>
-      <div className="mt-2.5 space-y-2">{children}</div>
-    </div>
-  );
-}
-
-function LogicRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-wrap gap-x-2 text-[13px] leading-snug">
-      <span className="text-text-muted">{label}:</span>
-      <span className="text-text-secondary">{value}</span>
-    </div>
-  );
-}
-
-function ProgramLogicPanel({ logic }: { logic: NonNullable<PlanReviewDetail["program_logic"]> }) {
-  const splitRows = [
-    logic.base_template_name ? { label: "Base template", value: logic.base_template_name } : null,
-    logic.selected_split_label || logic.selected_split
-      ? { label: "Split", value: logic.selected_split_label || prettify(logic.selected_split || "") }
-      : null,
-    logic.goal_overlay_label || logic.goal_overlay
-      ? { label: "Goal overlay", value: logic.goal_overlay_label || logic.goal_overlay || "" }
-      : null,
-    logic.progression_model ? { label: "Progression", value: prettify(logic.progression_model) } : null,
-    logic.deload_strategy ? { label: "Deload", value: prettify(logic.deload_strategy) } : null,
-    logic.native_template_days != null && logic.adapted_days != null
-      ? { label: "Days / week", value: `${logic.adapted_days} (native ${logic.native_template_days})` }
-      : null,
-  ].filter(Boolean) as { label: string; value: string }[];
-
-  const whySplit = logic.why_this_split || logic.match_reason || "";
-  const hasCardioNutrition = Boolean(logic.cardio_guidance_summary || logic.nutrition_pairing_summary);
-  // The dynamic builder used to mirror personalization into adaptations, and
-  // legacy programs may still have that. Merge + de-dupe into one list.
-  const adaptations = dedupeStrings([
-    ...(logic.adaptation_summary ?? []),
-    ...(logic.personalization_summary ?? []),
-  ]);
-  const injuryMods = dedupeStrings(logic.injury_modifications ?? []);
-  const warnings = dedupeStrings(logic.warnings ?? []);
-
-  return (
-    <section className={`${panelCard} space-y-3.5 p-4 sm:p-5`}>
-      <h3 className="text-[15px] font-semibold text-text-primary">Program logic</h3>
-
-      {splitRows.length || whySplit ? (
-        <LogicBox title="Split & progression" accent="neutral">
-          {splitRows.map((r) => (
-            <LogicRow key={r.label} label={r.label} value={r.value} />
-          ))}
-          {whySplit ? <p className="text-[13px] leading-snug text-text-secondary">{whySplit}</p> : null}
-        </LogicBox>
-      ) : null}
-
-      {hasCardioNutrition ? (
-        <LogicBox title="Cardio & nutrition" accent="sky">
-          {logic.cardio_guidance_summary ? (
-            <LogicRow label="Cardio" value={logic.cardio_guidance_summary} />
-          ) : null}
-          {logic.nutrition_pairing_summary ? (
-            <LogicRow label="Nutrition" value={logic.nutrition_pairing_summary} />
-          ) : null}
-        </LogicBox>
-      ) : null}
-
-      {injuryMods.length ? (
-        <LogicBox title="Injury mods" accent="amber">
-          <ul className="list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
-            {injuryMods.map((item, i) => (
-              <li key={`im-${i}`}>{item}</li>
-            ))}
-          </ul>
-        </LogicBox>
-      ) : null}
-
-      {logic.substitutions?.length ? (
-        <LogicBox title="Substitutions" accent="neutral">
-          <div className="space-y-1">
-            {logic.substitutions.map((s, i) => (
-              <div key={`s-${i}`} className="text-[13px] leading-snug text-text-secondary">
-                <span className="text-text-primary">{s.replaced}</span>
-                <span className="mx-1 text-text-muted">→</span>
-                <span className="text-text-primary">{s.with}</span>
-                {s.day ? <span className="text-text-muted"> ({s.day})</span> : null}
-                {s.reason ? <span className="text-text-muted"> — {s.reason}</span> : null}
-              </div>
-            ))}
-          </div>
-        </LogicBox>
-      ) : null}
-
-      {adaptations.length ? (
-        <LogicBox title="Adaptations" accent="emerald">
-          <ul className="list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
-            {adaptations.map((item, i) => (
-              <li key={`a-${i}`}>{item}</li>
-            ))}
-          </ul>
-        </LogicBox>
-      ) : null}
-
-      {warnings.length ? (
-        <div className="space-y-1 rounded-[10px] border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[12.5px] leading-snug text-amber-200/90">
-          {warnings.map((w, i) => (
-            <p key={`w-${i}`}>{w}</p>
-          ))}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
 function nutritionMacroValue(plan: Record<string, unknown> | null, key: string): string {
   const raw = plan?.[key];
   if (typeof raw === "number" && Number.isFinite(raw)) {
@@ -4395,19 +3999,12 @@ function BuildStep(props: {
   onOpenMessage?: (messageId: string) => void;
   reviewingJobId: string | null;
   reviewSource: ReviewSource;
-  reviewProgramLogic: PlanReviewDetail["program_logic"] | null;
   reviewClientContext: PlanReviewDetail["client_context"] | null;
   selectedClientId: string | null;
-  clients: CohortClient[];
-  onAttachClient?: (client: CohortClient) => void;
-  nutritionStatus?: ClientNutritionStatus | null;
-  onOpenNutrition?: () => void;
   onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
   onBack: () => void;
   onReview: () => void;
   onSaveExisting?: () => void;
-  onGenerateFromIntake?: () => void;
-  generatingFromIntake?: boolean;
   saving?: boolean;
   editorTab: "workout" | "cardio" | "nutrition";
   onEditorTabChange: (tab: "workout" | "cardio" | "nutrition") => void;
@@ -4440,19 +4037,12 @@ function BuildStep(props: {
     onOpenMessage,
     reviewingJobId,
     reviewSource,
-    reviewProgramLogic,
     reviewClientContext,
     selectedClientId,
-    clients,
-    onAttachClient,
-    nutritionStatus = null,
-    onOpenNutrition,
     onApplyAiWeeks,
     onBack,
     onReview,
     onSaveExisting,
-    onGenerateFromIntake,
-    generatingFromIntake = false,
     saving = false,
     editorTab,
     onEditorTabChange,
@@ -4470,7 +4060,6 @@ function BuildStep(props: {
     onNutritionMarkdownChange,
     onPollNutritionRefresh,
   } = props;
-  const [clientModalOpen, setClientModalOpen] = useState(false);
   const selectedWeekIndex = Math.min(
     activeWeek,
     Math.max(0, draft.weeks.length - 1),
@@ -4482,8 +4071,7 @@ function BuildStep(props: {
   const hasProgramNotes = !reviewingJobId && (programNotesLoading || programNotes.length > 0);
   const hasClientContext =
     clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext);
-  const hasSideInfo =
-    hasClientContext || hasProgramNotes || Boolean(reviewProgramLogic);
+  const hasSideInfo = hasClientContext || hasProgramNotes;
   const exerciseConflictCtx = useMemo(
     () => deriveExerciseConflictContext(clientDeep, reviewClientContext),
     [clientDeep, reviewClientContext],
@@ -4531,116 +4119,20 @@ function BuildStep(props: {
   return (
     <div className="flex min-h-[calc(100dvh-3.5rem)] flex-col">
       <div className="flex-1 space-y-3 pb-6">
-        <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft/70 bg-surface-muted/25 px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
-              Full plan
-            </p>
-            <p className="mt-0.5 text-[13px] text-text-secondary">
-              Every week, workout day, exercise, and cardio schedule stays visible on this page.
-            </p>
-          </div>
-          {onGenerateFromIntake && selectedClientId ? (
-            <button
-              type="button"
-              disabled={generatingFromIntake}
-              onClick={onGenerateFromIntake}
-              className={`${ghostBtn} shrink-0`}
-              title="Rebuild the program from intake, check-ins, and profile data"
-            >
-              {generatingFromIntake ? (
-                <Loader2 size={16} className="animate-spin" />
-              ) : (
-                <Sparkles size={16} />
-              )}
-              Generate from client data
-            </button>
-          ) : null}
-        </div>
-
         <div
           className={`grid items-start gap-4 ${
             hasSideInfo ? "xl:grid-cols-[minmax(0,1fr)_340px]" : ""
           }`}
         >
           <div className="order-2 min-w-0 space-y-3 xl:order-1">
-            <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
-              <div className="space-y-3 px-4 pb-3 pt-4 sm:px-5">
-                <input
-                  value={draft.name}
-                  onChange={(e) => mutate((d) => void (d.name = e.target.value))}
-                  placeholder="Untitled program"
-                  className="w-full border-none bg-transparent text-[22px] font-semibold leading-tight tracking-[-0.4px] text-text-primary outline-none placeholder:text-text-muted/60"
-                  style={{ fontFamily: "var(--font-display)" }}
-                />
-                <ProgramMetaChips
-                  chips={parseProgramHeadline(draft.name, draft.description).chips}
-                />
-                <textarea
-                  value={draft.description}
-                  onChange={(e) => mutate((d) => void (d.description = e.target.value))}
-                  placeholder="Short notes for this program…"
-                  rows={2}
-                  className="w-full resize-none border-none bg-transparent text-[12px] leading-relaxed text-text-muted outline-none placeholder:text-text-muted/50"
-                />
-                <p className="rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2 text-[11.5px] leading-snug text-text-muted">
-                  {isPlanReview
-                    ? reviewSource === "scratch"
-                      ? "Build Week 1 yourself. Later weeks will still unlock after check-ins."
-                      : "FitFo drafted Week 1 from the client's intake. Change anything before sending."
-                    : isExistingProgram
-                      ? "Edit below, or ask FitFo in chat. Save when ready."
-                      : "Nothing is saved or sent until you review and approve it."}
-                </p>
+            {warnings.length ? (
+              <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90">
+                <ul className="list-disc space-y-1 pl-4">
+                  {warnings.map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                </ul>
               </div>
-
-              {warnings.length ? (
-                <div className="mx-4 mb-3 rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90 sm:mx-5">
-                  <ul className="list-disc space-y-1 pl-4">
-                    {warnings.map((w, i) => (
-                      <li key={i}>{w}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              <div className="border-t border-border-soft/60 px-4 py-3 sm:px-5">
-                <PlanStatusOverview
-                  draft={draft}
-                  nutritionStatus={nutritionStatus}
-                  onOpenNutrition={
-                    onOpenNutrition
-                      ? () => {
-                          onOpenNutrition();
-                          scrollToSection("nutrition");
-                        }
-                      : undefined
-                  }
-                  onLinkClient={
-                    !selectedClientId && onAttachClient && clients.length > 0
-                      ? () => setClientModalOpen(true)
-                      : undefined
-                  }
-                  isPlanReview={isPlanReview}
-                  mealPlanReady={mealPlanReady}
-                  onJumpToNutrition={
-                    showNutritionTab ? () => scrollToSection("nutrition") : undefined
-                  }
-                />
-              </div>
-            </div>
-
-            {onAttachClient ? (
-              <ProgramClientModal
-                clients={clients}
-                open={clientModalOpen}
-                selectedClientId={selectedClientId}
-                onClose={() => setClientModalOpen(false)}
-                onSelect={(c) => {
-                  onAttachClient(c);
-                  setClientModalOpen(false);
-                }}
-              />
             ) : null}
 
             <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-border-soft bg-bg/95 p-2 backdrop-blur">
@@ -5139,17 +4631,16 @@ function BuildStep(props: {
           </div>
 
           {hasSideInfo ? (
-            <aside className="order-1 space-y-3 xl:order-2 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto xl:pr-1">
+            <aside className="order-1 space-y-3 xl:order-2 xl:sticky xl:top-20 xl:self-start">
               {hasClientContext ? (
                 <ClientContextPanel
                   deep={clientDeep}
                   review={reviewClientContext}
                   loading={clientDeepLoading}
-                  showPhotos
-                  className="rounded-2xl border border-border-soft bg-surface p-4"
+                  sidebar
+                  className="rounded-2xl border border-border-soft bg-surface"
                 />
               ) : null}
-              {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
               {hasProgramNotes ? (
                 <ProgramMessageNotes
                   notes={programNotes}
