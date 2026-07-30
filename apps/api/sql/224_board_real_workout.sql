@@ -45,7 +45,9 @@
 -- completed_workouts (005_workout_persistence.sql), so no per-row function
 -- is needed to normalize a type before filtering.
 --
--- Safe to re-run.
+-- Safe to re-run. Also created inline at the top of 213_board_executive.sql
+-- so executive metrics apply without running this file first; keep this
+-- migration for standalone apply and documentation.
 
 create or replace view public.real_completed_workouts as
 select cw.*

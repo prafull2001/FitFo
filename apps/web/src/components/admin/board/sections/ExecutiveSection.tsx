@@ -94,6 +94,7 @@ interface ExecutiveBoardPayload {
   workouts_series: SeriesPoint[];
 
   headlines: string[];
+  active_users_source?: string | null;
 }
 
 /** Cheap keyword heuristic so headline Callouts get a sensible tone without
@@ -137,6 +138,8 @@ export function ExecutiveSection({ days }: { days: number }) {
       actions={
         degraded ? (
           <Badge tone="warn">Needs migration 213</Badge>
+        ) : data?.available && data.active_users_source === "revenuecat_charts_v2" ? (
+          <Badge tone="neutral">Active users · RevenueCat</Badge>
         ) : data?.available && data.latest_activity_date === null ? (
           <Badge tone="warn">No daily-activity history yet</Badge>
         ) : undefined
@@ -169,7 +172,11 @@ export function ExecutiveSection({ days }: { days: number }) {
             <div>
               <SubHead
                 title="Users"
-                hint="MAU/WAU/DAU need migration 212's daily-activity log to have accumulated history"
+                hint={
+                  data.active_users_source === "revenuecat_charts_v2"
+                    ? "MAU/WAU/DAU from RevenueCat customers_active (SDK communication signal)"
+                    : "MAU/WAU/DAU from user_daily_activity once migration 212 has accumulated history"
+                }
               />
               <TileGrid cols={3}>
                 <Kpi
@@ -189,19 +196,31 @@ export function ExecutiveSection({ days }: { days: number }) {
                   label="MAU"
                   value={fmtNum(data.mau, { compact: true })}
                   deltaPct={delta(data.mau, data.prior_mau)}
-                  definition="Distinct users with at least one user_daily_activity row in the trailing 30 days (independent of the days selector). Reads 0 until migration 212 has accumulated 30 days of history."
+                  definition={
+                    data.active_users_source === "revenuecat_charts_v2"
+                      ? "RevenueCat customers_active with monthly resolution — distinct App User IDs that communicated with the SDK in the latest complete month bucket."
+                      : "Distinct users with at least one user_daily_activity row in the trailing 30 days. Reads 0 until migration 212 has accumulated history."
+                  }
                 />
                 <Kpi
                   label="WAU"
                   value={fmtNum(data.wau, { compact: true })}
                   deltaPct={delta(data.wau, data.prior_wau)}
-                  definition="Distinct active users in the trailing 7 days, ending on the most recent day user_daily_activity has data for — not necessarily calendar-today."
+                  definition={
+                    data.active_users_source === "revenuecat_charts_v2"
+                      ? "RevenueCat customers_active with weekly resolution — distinct App User IDs seen in the latest complete week bucket."
+                      : "Distinct active users in the trailing 7 days, ending on the most recent day user_daily_activity has data for."
+                  }
                 />
                 <Kpi
                   label="DAU"
                   value={fmtNum(data.dau, { compact: true })}
                   deltaPct={delta(data.dau, data.prior_dau)}
-                  definition="Distinct users active on the most recent day user_daily_activity has data for."
+                  definition={
+                    data.active_users_source === "revenuecat_charts_v2"
+                      ? "RevenueCat customers_active with daily resolution — distinct App User IDs that communicated with the SDK on the latest complete day."
+                      : "Distinct users active on the most recent day user_daily_activity has data for."
+                  }
                   spark={toSpark(data.dau_series)}
                 />
                 <Kpi

@@ -401,3 +401,215 @@ def get_revenuecat_business_metrics() -> Dict[str, Any]:
         )
 
     return _empty_metrics(configured=False)
+
+
+_ACTIVE_USER_OVERVIEW_IDS = frozenset(
+    {"active_users", "customers_active", "active_customers"}
+)
+
+
+def _empty_active_user_metrics(*, configured: bool, error: Optional[str] = None) -> Dict[str, Any]:
+    out: Dict[str, Any] = {
+        "available": False,
+        "configured": configured,
+        "source": None,
+        "mau": None,
+        "prior_mau": None,
+        "wau": None,
+        "prior_wau": None,
+        "dau": None,
+        "prior_dau": None,
+        "dau_mau_ratio": None,
+        "prior_dau_mau_ratio": None,
+        "latest_activity_date": None,
+        "dau_series": [],
+    }
+    if error:
+        out["error"] = error[:200]
+    return out
+
+
+def _chart_period_values(body: Mapping[str, Any]) -> list[tuple[str, int, bool]]:
+    """Normalize a RevenueCat chart payload into (label, value, incomplete) rows."""
+    periods = body.get("periods") or []
+    values = body.get("values") or []
+    if not isinstance(periods, list) or not isinstance(values, list):
+        return []
+
+    out: list[tuple[str, int, bool]] = []
+    for index, period in enumerate(periods):
+        if index >= len(values) or not isinstance(period, Mapping):
+            continue
+        raw = values[index]
+        if isinstance(raw, list):
+            raw = raw[0] if raw else None
+        count = _count_metric(raw)
+        if count is None:
+            continue
+        label = str(
+            period.get("display_name")
+            or period.get("start_date")
+            or period.get("label")
+            or index
+        )
+        incomplete = bool(period.get("incomplete"))
+        out.append((label, count, incomplete))
+    return out
+
+
+def _usable_period_values(
+    points: list[tuple[str, int, bool]], *, prefer_complete: bool = True
+) -> list[int]:
+    if prefer_complete:
+        complete = [value for _, value, incomplete in points if not incomplete]
+        if complete:
+            return complete
+    return [value for _, value, _ in points]
+
+
+def _fetch_customers_active_chart(
+    secret: str,
+    project_id: str,
+    *,
+    start: date,
+    end: date,
+    resolution: str,
+) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
+    url = (
+        f"{RC_V2_API_BASE}/projects/{quote(project_id, safe='')}"
+        f"/charts/customers_active"
+    )
+    try:
+        with httpx.Client(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
+            response = client.get(
+                url,
+                headers=_auth_headers(secret),
+                params={
+                    "start_date": start.isoformat(),
+                    "end_date": end.isoformat(),
+                    "resolution": resolution,
+                    "currency": "USD",
+                },
+            )
+            response.raise_for_status()
+            body = response.json()
+    except httpx.HTTPStatusError as exc:
+        detail = exc.response.text.strip()[:200] if exc.response is not None else ""
+        message = f"customers_active/{resolution} HTTP {exc.response.status_code}"
+        if detail:
+            message = f"{message}: {detail}"
+        return None, message
+    except Exception as exc:
+        return None, str(exc)[:200]
+
+    if not isinstance(body, dict):
+        return None, "customers_active response was not an object"
+    return body, None
+
+
+def _stickiness_ratio(dau: Optional[int], mau: Optional[int]) -> Optional[float]:
+    if dau is None or mau is None or mau <= 0:
+        return None
+    return round(dau / mau, 3)
+
+
+def get_revenuecat_active_user_metrics(*, days: int = 30) -> Dict[str, Any]:
+    """MAU/WAU/DAU from RevenueCat's customers_active chart.
+
+    RevenueCat counts App User IDs that communicated with the SDK during each
+    period — the same signal that powers the dashboard's Active Users card.
+    Used by the executive board instead of user_daily_activity (212), which
+    only has history from whenever that migration landed.
+    """
+    secret = _v2_secret_api_key()
+    if not secret:
+        return _empty_active_user_metrics(configured=False)
+
+    project_id, project_error = _resolve_project_id(secret)
+    if not project_id:
+        return _empty_active_user_metrics(configured=True, error=project_error)
+
+    window = max(1, min(int(days or 30), 365))
+    end = date.today()
+    start_day = end - timedelta(days=max(window + 7, 45))
+    start_week = end - timedelta(days=21)
+    start_month = end - timedelta(days=75)
+
+    day_body, day_error = _fetch_customers_active_chart(
+        secret,
+        project_id,
+        start=start_day,
+        end=end,
+        resolution="day",
+    )
+    week_body, week_error = _fetch_customers_active_chart(
+        secret,
+        project_id,
+        start=start_week,
+        end=end,
+        resolution="week",
+    )
+    month_body, month_error = _fetch_customers_active_chart(
+        secret,
+        project_id,
+        start=start_month,
+        end=end,
+        resolution="month",
+    )
+
+    day_points = _chart_period_values(day_body or {})
+    week_points = _chart_period_values(week_body or {})
+    month_points = _chart_period_values(month_body or {})
+
+    if not day_points and not week_points and not month_points:
+        errors = ", ".join(
+            err for err in (day_error, week_error, month_error) if err
+        )
+        return _empty_active_user_metrics(
+            configured=True,
+            error=errors or "customers_active returned no data",
+        )
+
+    day_values = _usable_period_values(day_points)
+    week_values = _usable_period_values(week_points)
+    month_values = _usable_period_values(month_points)
+
+    dau = day_values[-1] if day_values else None
+    prior_dau = day_values[-2] if len(day_values) >= 2 else None
+    wau = week_values[-1] if week_values else None
+    prior_wau = week_values[-2] if len(week_values) >= 2 else None
+    mau = month_values[-1] if month_values else None
+    prior_mau = month_values[-2] if len(month_values) >= 2 else None
+
+    dau_mau_ratio = _stickiness_ratio(dau, mau)
+    prior_dau_mau_ratio = _stickiness_ratio(prior_dau, prior_mau)
+
+    dau_series = [
+        {"label": label, "value": float(value)}
+        for label, value, _incomplete in day_points[-window:]
+    ]
+
+    latest_activity_date: Optional[str] = None
+    if day_points:
+        latest_label = day_points[-1][0]
+        if len(latest_label) >= 10 and latest_label[4] == "-":
+            latest_activity_date = latest_label[:10]
+        else:
+            latest_activity_date = end.isoformat()
+
+    return {
+        "available": any(value is not None for value in (mau, wau, dau)),
+        "configured": True,
+        "source": "revenuecat_charts_v2",
+        "project_id": project_id,
+        "mau": mau,
+        "prior_mau": prior_mau,
+        "wau": wau,
+        "prior_wau": prior_wau,
+        "dau": dau,
+        "prior_dau": prior_dau,
+        "dau_mau_ratio": dau_mau_ratio,
+        "prior_dau_mau_ratio": prior_dau_mau_ratio,
+        "latest_activity_date": latest_activity_date,
+        "dau_series": dau_series,
+    }

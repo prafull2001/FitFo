@@ -498,7 +498,7 @@ export function MonetizationSection({ days }: { days: number }) {
                   label="ARPU"
                   value={data.arpu_cents === null ? "—" : fmtMoney(data.arpu_cents, { cents: true })}
                   sub={`Per MAU (${fmtNum(data.mau)})`}
-                  definition="Total MRR ÷ MAU (monthly active users, trailing 30 days from community_growth_metrics). MAU is a fixed 30-day window regardless of the board's day selector."
+                  definition="Total MRR ÷ MAU. MAU prefers RevenueCat customers_active (monthly resolution); falls back to community_growth_metrics / user_daily_activity when RC is unavailable."
                 />
                 <Kpi
                   label="ARPPU"

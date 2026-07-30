@@ -24,12 +24,12 @@ validated against the catalog at creation time.
 1. 210_viral_social_feed.sql        (any order among these three)
 2. 211_streak_freeze.sql
 3. 212_community_growth_metrics.sql
-4. 224_board_real_workout.sql       (defines the real_completed_workouts view)
-5. 213 … 223                        (any order among themselves)
-```
+4. 213 … 223                        (any order among themselves)
 
-224 must precede 213/214/216/217/221 — those five select from the view it
-defines, and a `language sql` body is validated at creation time.
+213_board_executive.sql, 214_board_growth.sql, 216_board_churn.sql,
+217_board_screens.sql, and 221_board_community.sql each create
+`real_completed_workouts` inline at the top (so none require 224 first).
+224_board_real_workout.sql is the same view for standalone apply.
 
 ### Dependency map (empirically verified by drop-and-reapply)
 
@@ -46,7 +46,7 @@ defines, and a `language sql` body is validated at creation time.
 | 221 community | 210 tables + `challenges.*` / `profiles.location_*` columns | yes — `to_regclass` + `EXCEPTION WHEN undefined_column` | no |
 | 222 reliability | — | n/a | no |
 | 223 daily | `user_daily_activity` (212) | no | **yes** |
-| 224 real-workout view | — | n/a | no — **apply before 213/214/216/217/221** |
+| 224 real-workout view | — | n/a | no — optional; inlined in 213/214/216/217/221 |
 
 213/215/218/223 are intentionally left unguarded: their dependency is a *pending*
 migration that is meant to ship, so requiring the order above is honest and keeps

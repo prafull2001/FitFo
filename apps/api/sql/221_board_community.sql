@@ -65,6 +65,19 @@
 --
 -- Safe to re-run.
 
+-- Prerequisite: completed_workouts (005). Inlined so this migration applies
+-- without 224/213 first (language sql validates view references at CREATE time).
+create or replace view public.real_completed_workouts as
+select cw.*
+from public.completed_workouts cw
+where not (
+  coalesce(cw.tags, '[]'::jsonb) ?| array['rest_day', 'admin_streak_restore', 'streak_freeze']
+  or coalesce(cw.workout_plan->>'workout_type', '') in ('rest_day', 'admin_streak_restore', 'streak_freeze')
+);
+
+revoke all on public.real_completed_workouts from public, anon, authenticated;
+grant select on public.real_completed_workouts to service_role;
+
 create or replace function public.board_community_metrics(
   p_days int default 30,
   p_free_creates int default 3,

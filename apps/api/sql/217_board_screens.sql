@@ -123,15 +123,19 @@ as $$
   ),
 
   workout_proxy as (
-    -- Real workouts only (224_board_real_workout.sql) — a rest_day/
-    -- streak_freeze/admin_streak_restore backfill never rendered
-    -- ActiveWorkout/WorkoutSummary/WorkoutCelebration, so it must not
-    -- inflate this screen-usage proxy.
+    -- Real workouts only — exclude rest_day / streak_freeze /
+    -- admin_streak_restore backfills (same predicate as
+    -- real_completed_workouts in 224; inlined here so this migration never
+    -- depends on that view existing first).
     select
       count(*)::bigint as rows_n,
       count(distinct cw.user_id)::bigint as users_n
-    from public.real_completed_workouts cw, bounds b
+    from public.completed_workouts cw, bounds b
     where cw.completed_at >= b.win_start and cw.completed_at < b.now_ts
+      and not (
+        coalesce(cw.tags, '[]'::jsonb) ?| array['rest_day', 'admin_streak_restore', 'streak_freeze']
+        or coalesce(cw.workout_plan->>'workout_type', '') in ('rest_day', 'admin_streak_restore', 'streak_freeze')
+      )
   ),
 
   saved_library_proxy as (

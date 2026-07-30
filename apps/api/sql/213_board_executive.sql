@@ -45,7 +45,26 @@
 --     the window, valued at their last-known monthly amount. This is stated
 --     in the Kpi definition, not just this comment.
 --
+-- Prerequisite: completed_workouts (005). The real_completed_workouts view
+-- below is also defined standalone in 224_board_real_workout.sql; it is
+-- inlined here so 213 applies without running 224 first (language sql bodies
+-- validate view references at CREATE FUNCTION time).
+--
 -- Safe to re-run.
+
+create or replace view public.real_completed_workouts as
+select cw.*
+from public.completed_workouts cw
+where not (
+  coalesce(cw.tags, '[]'::jsonb) ?| array['rest_day', 'admin_streak_restore', 'streak_freeze']
+  or coalesce(cw.workout_plan->>'workout_type', '') in ('rest_day', 'admin_streak_restore', 'streak_freeze')
+);
+
+revoke all on public.real_completed_workouts from public, anon, authenticated;
+grant select on public.real_completed_workouts to service_role;
+
+comment on view public.real_completed_workouts is
+  'completed_workouts rows that are real training sessions, i.e. NOT tagged rest_day / admin_streak_restore / streak_freeze. Inlined by 213; canonical copy also in 224_board_real_workout.sql.';
 
 create or replace function public.board_executive_metrics(p_days int default 30)
 returns table (

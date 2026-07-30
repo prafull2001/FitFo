@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
+from app.services.admin_revenuecat_metrics import get_revenuecat_active_user_metrics
 from app.services.supabase_db import get_supabase
 
 logger = logging.getLogger(__name__)
@@ -114,6 +115,7 @@ def _empty_metrics() -> Dict[str, Any]:
         "signups_series": [],
         "dau_series": [],
         "workouts_series": [],
+        "active_users_source": None,
     }
 
 
@@ -165,7 +167,44 @@ def _row_to_metrics(row: Dict[str, Any]) -> Dict[str, Any]:
         "signups_series": _series(row.get("signups_series")),
         "dau_series": _series(row.get("dau_series")),
         "workouts_series": _series(row.get("workouts_series")),
+        "active_users_source": None,
     }
+
+
+_ACTIVE_USER_RC_FIELDS = (
+    "mau",
+    "prior_mau",
+    "wau",
+    "prior_wau",
+    "dau",
+    "prior_dau",
+    "dau_mau_ratio",
+    "prior_dau_mau_ratio",
+    "latest_activity_date",
+    "dau_series",
+)
+
+
+def _apply_revenuecat_active_users(
+    metrics: Dict[str, Any], *, days: int
+) -> Dict[str, Any]:
+    """Prefer RevenueCat customers_active for MAU/WAU/DAU when configured."""
+    try:
+        rc = get_revenuecat_active_user_metrics(days=days)
+    except Exception:
+        logger.exception("board_executive: RevenueCat active user metrics failed")
+        return metrics
+
+    if not rc.get("available"):
+        return metrics
+
+    merged = {**metrics}
+    for key in _ACTIVE_USER_RC_FIELDS:
+        value = rc.get(key)
+        if value is not None:
+            merged[key] = value
+    merged["active_users_source"] = rc.get("source") or "revenuecat"
+    return merged
 
 
 def _build_headlines(m: Dict[str, Any]) -> List[str]:
@@ -173,11 +212,10 @@ def _build_headlines(m: Dict[str, Any]) -> List[str]:
     lines: List[str] = []
 
     dau_mau = m.get("dau_mau_ratio")
-    if m.get("latest_activity_date") is None:
+    if m.get("active_users_source") != "revenuecat" and m.get("latest_activity_date") is None:
         lines.append(
-            "DAU/MAU/WAU and retained-week rate have no history yet — "
-            "user_daily_activity (migration 212) needs to accumulate data before "
-            "these read as anything but zero."
+            "DAU/MAU/WAU have no history yet — user_daily_activity (migration 212) "
+            "needs to accumulate data, or configure RevenueCat Charts API access."
         )
     elif dau_mau is not None:
         prior_dau_mau = m.get("prior_dau_mau_ratio")
@@ -350,6 +388,7 @@ def get_executive_board(*, days: int = 30) -> Dict[str, Any]:
             raise ValueError("board_executive_metrics RPC returned no usable row")
 
         metrics = _row_to_metrics(row)
+        metrics = _apply_revenuecat_active_users(metrics, days=window)
         return {
             "available": True,
             "degraded": False,

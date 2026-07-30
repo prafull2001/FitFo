@@ -37,7 +37,10 @@ from typing import Any, Dict, List, Optional
 
 from app.services import supabase_db
 from app.services.admin_business import list_failed_payments
-from app.services.admin_revenuecat_metrics import get_revenuecat_business_metrics
+from app.services.admin_revenuecat_metrics import (
+    get_revenuecat_active_user_metrics,
+    get_revenuecat_business_metrics,
+)
 from app.services.admin_stripe_metrics import get_stripe_business_metrics
 from app.services.community_growth_metrics import get_community_growth_metrics
 
@@ -273,6 +276,9 @@ def get_monetization_board(*, days: int = 30) -> Dict[str, Any]:
 
         # ---- ARPU / ARPPU / LTV (stated assumptions) ----
         mau = community.get("mau") if community.get("available") else None
+        rc_active = _safe_call("revenuecat_active_users", get_revenuecat_active_user_metrics, days=window)
+        if rc_active and rc_active.get("available") and rc_active.get("mau"):
+            mau = rc_active["mau"]
         arpu_cents = (total_mrr_cents / mau) if (mau and total_mrr_cents) else None
         arppu_cents = (
             (total_mrr_cents / paying_users_total) if (paying_users_total and total_mrr_cents) else None
