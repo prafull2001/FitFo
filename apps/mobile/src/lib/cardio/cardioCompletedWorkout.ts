@@ -105,13 +105,14 @@ export function buildCardioCompletedWorkoutRequest(
     }
   }
 
+  const displayTitle = result.title?.trim() || profile.label;
   return {
-    title: profile.label,
+    title: displayTitle,
     description: result.notes?.trim() || null,
     summary: buildCardioSummary(result),
     exercises,
     workout_plan: {
-      title: profile.label,
+      title: displayTitle,
       workout_type: "cardio",
       equipment: [],
       blocks: [],

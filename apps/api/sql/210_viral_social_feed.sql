@@ -191,24 +191,21 @@ set
   post_min_role = 'member'
 where key = 'general';
 
--- Optional location pin on a post (e.g. "Venice, CA"). Coarse by design:
+-- Optional location pin on a post (e.g. Venice CA). Coarse by design:
 -- label + approximate lat/lng, never a precise device fix.
 --
--- NOTE: comment/column prose literals in this file avoid apostrophes and
--- semicolons. Browser SQL editors can collapse a doubled quote into a single
--- one on paste, which silently ends the literal and turns the rest of the
--- sentence into SQL tokens. They also split on semicolons even inside quotes,
--- so a fragment like "(a < b)" can run as SQL and fail with relation "a"
--- does not exist. Columns named a_hidden / b_hidden must be double-quoted in
--- COMMENT ON COLUMN (public.dm_threads.a_hidden parses as relation "a" in some
--- editors). Keep prose apostrophe-free and use periods instead of ";".
+-- NOTE: COMMENT strings in this file avoid apostrophes, semicolons, and
+-- embedded double quotes. Browser SQL editors can collapse quotes on paste or
+-- split on semicolons inside literals, which turns prose into SQL tokens.
+-- Columns a_hidden and b_hidden must not appear as bare public.dm_threads.a_hidden
+-- in static COMMENT ON statements — use the guarded block at the file end.
 alter table public.community_posts
   add column if not exists place_label text,
   add column if not exists place_lat numeric(8, 4),
   add column if not exists place_lng numeric(9, 4);
 
 comment on column public.community_posts.place_label is
-  'Human label for the post pin, e.g. "Austin, TX". Free text, member supplied.';
+  'Human label for the post pin, e.g. Austin TX. Free text, member supplied.';
 comment on column public.community_posts.place_lat is
   'Approximate latitude (4dp ~= 11m, rounded further by the API before write).';
 
@@ -259,7 +256,7 @@ comment on column public.profiles.location_precision is
 comment on column public.profiles.location_visibility is
   'off = hidden everywhere. friends = friends only. community = discoverable in Nearby.';
 comment on column public.profiles.location_prompt_dismissed_at is
-  'Set when the member dismisses the "add your location" prompt so we stop nagging.';
+  'Set when the member dismisses the add-your-location prompt so we stop nagging.';
 
 -- Nearby scans filter on visibility then bound-box on lat/lng.
 create index if not exists profiles_location_idx
@@ -455,11 +452,9 @@ alter table public.dm_reports enable row level security;
 alter table public.dm_reports force row level security;
 revoke all on public.dm_reports from anon, authenticated;
 
+-- Keep this as a plain table comment. Column-level metadata for a_hidden and
+-- b_hidden is intentionally omitted: Supabase SQL Editor can misparse those
+-- COMMENT ON COLUMN statements as references to a relation named "a"/"b".
+-- The columns and their behavior are documented beside their definitions.
 comment on table public.dm_threads is
-  $cmt$Friend-to-friend DM threads. Profile-id pair stored in ascending order. Service-role API only.$cmt$;
-
-comment on column public.dm_threads."a_hidden" is
-  $cmt$Lower profile-id member cleared this thread from their inbox. Does not delete messages for the other member.$cmt$;
-
-comment on column public.dm_threads."b_hidden" is
-  $cmt$Higher profile-id member cleared this thread from their inbox. Does not delete messages for the other member.$cmt$;
+  'Friend-to-friend DM threads. Profile-id pair stored in ascending order. Service-role API only.';

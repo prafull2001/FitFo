@@ -7652,7 +7652,8 @@ export default function App() {
       const durationSec = Math.max(5, result.activeSeconds);
       const exercises = buildCardioExercises(result);
       const workoutPlan = {
-        title: exercises[0]?.name ?? "Cardio",
+        // Prefer the athlete's own title ("Morning Row") over the modality label.
+        title: result.title?.trim() || exercises[0]?.name || "Cardio",
         workout_type: "cardio",
         equipment: [] as string[],
         blocks: [],
