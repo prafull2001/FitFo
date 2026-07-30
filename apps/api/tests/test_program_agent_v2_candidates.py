@@ -290,6 +290,36 @@ class ProgramAgentV2CandidatesTests(unittest.TestCase):
             tags = {t.value for t in get_v2_exercise(eid).pain_trigger_tags}
             self.assertNotIn("overhead_pressing", tags)
 
+    def test_generic_other_pain_trigger_does_not_block_arnold_lateral_delts(self):
+        ctx = _ctx(
+            intake={
+                "training_days": ["mon", "tue", "wed", "thu", "fri", "sat"],
+                "extra": {
+                    "pain_flags": ["shoulder"],
+                    "pain_triggers": {"shoulder": ["other"]},
+                },
+            },
+            profile={"pain_flags": ["shoulder"]},
+        )
+
+        ranked = rank_exercises_for_role(ctx, "lateral_delt_isolation")
+        self.assertGreater(ranked.coverage.returned_count, 0)
+        self.assertEqual(ranked.coverage.excluded_by_pain_trigger, 0)
+
+        bundle = build_split_candidate_bundle(ctx, get_split_skeleton("arnold_6"))
+        self.assertEqual(bundle.status, "needs_review")
+        self.assertFalse(
+            any(
+                reason.startswith("required_role_unavailable: saa_lateral_delt/")
+                or reason.startswith("required_role_unavailable: sab_lateral_delt/")
+                for reason in bundle.blocked_reasons
+            )
+        )
+        self.assertIn(
+            "pain: missing movement-trigger detail",
+            bundle.review_reasons,
+        )
+
     def test_pain_region_only_retains_with_penalty(self):
         ranked = rank_exercises_for_role(
             _ctx(
