@@ -1206,6 +1206,9 @@ async def _distill_sections_incremental(
     total_added = 0
     total_rejected = 0
     sections_touched: List[str] = []
+    # Per-section contribution for this batch — debug UI shows all eight
+    # (tone, programming, never-recommends, …), not only the last key finished.
+    batch_section_previews: List[Dict[str, Any]] = []
 
     for index, (key, title) in enumerate(SECTION_ORDER):
         if index < start_index:
@@ -1292,34 +1295,39 @@ async def _distill_sections_incremental(
 
         if initial or new_section["points"] or new_section["summary"]:
             sections[key] = new_section
+        section_preview: Dict[str, Any] = {
+            "section_key": key,
+            "section_title": title,
+            "summary": new_section.get("summary") or "",
+            "points": list(new_section.get("points") or [])[:4],
+            "confidence": new_section.get("confidence") or "low",
+            "evidence_count": len(new_section.get("evidence") or []),
+            # Provenance so the UI can separate "the brain so far" from
+            # "what this run added".
+            "cumulative": not initial,
+            "added_points": added_points[:6],
+            "added_count": len(added_points),
+            "carried_over_count": max(0, carried_over),
+            "batch_video_ids": list(corpus.get("new_video_ids") or [])[:5],
+            # Rules the model proposed that the brain already said. Surfaced
+            # so "0 new rules" is explainable rather than mysterious.
+            "rejected_duplicates": [
+                {
+                    "candidate": d["candidate"][:160],
+                    "duplicate_of": str(d.get("duplicate_of") or "")[:160],
+                    "similarity": d.get("similarity"),
+                }
+                for d in duplicates[:4]
+            ],
+            "rejected_count": len(duplicates),
+        }
+        batch_section_previews.append(section_preview)
         section_patch = {
             **base_stats,
             "sections_done": index + 1,
             "last_section_key": key,
-            "last_section_preview": {
-                "summary": new_section.get("summary") or "",
-                "points": list(new_section.get("points") or [])[:4],
-                "confidence": new_section.get("confidence") or "low",
-                "evidence_count": len(new_section.get("evidence") or []),
-                # Provenance so the UI can separate "the brain so far" from
-                # "what this run added".
-                "cumulative": not initial,
-                "added_points": added_points[:6],
-                "added_count": len(added_points),
-                "carried_over_count": max(0, carried_over),
-                "batch_video_ids": list(corpus.get("new_video_ids") or [])[:5],
-                # Rules the model proposed that the brain already said. Surfaced
-                # so "0 new rules" is explainable rather than mysterious.
-                "rejected_duplicates": [
-                    {
-                        "candidate": d["candidate"][:160],
-                        "duplicate_of": str(d.get("duplicate_of") or "")[:160],
-                        "similarity": d.get("similarity"),
-                    }
-                    for d in duplicates[:4]
-                ],
-                "rejected_count": len(duplicates),
-            },
+            "last_section_preview": section_preview,
+            "last_batch_section_previews": batch_section_previews,
         }
         _upsert(
             coach_id,
@@ -1356,6 +1364,7 @@ async def _distill_sections_incremental(
             "last_batch_added_rules": total_added,
             "last_batch_rejected_duplicates": total_rejected,
             "last_batch_sections_touched": sections_touched,
+            "last_batch_section_previews": batch_section_previews,
         },
     )
     _append_debug_log(
@@ -1617,6 +1626,10 @@ def _debug_stats_carry(stats: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
         "transcribe_queue",
         "last_section_key",
         "last_section_preview",
+        "last_batch_section_previews",
+        "last_batch_added_rules",
+        "last_batch_rejected_duplicates",
+        "last_batch_sections_touched",
     ):
         if key in stats:
             carry[key] = stats[key]

@@ -35,6 +35,7 @@ import {
   type CreatorBrain,
   type CreatorBrainDataStatus,
   type CreatorBrainSection,
+  type CreatorBrainSectionPreview,
   type CreatorBrainState,
 } from "@/lib/coachingApi";
 import { CoachVoiceSetupCard } from "./CoachVoiceSetupCard";
@@ -581,6 +582,176 @@ const DEBUG_EVENT_LABELS: Record<string, string> = {
   build_done: "Build complete",
 };
 
+function sectionPreviewLabel(preview: CreatorBrainSectionPreview): string {
+  const key = preview.section_key;
+  if (key && key in SECTION_META) {
+    return SECTION_META[key as SectionKey].title;
+  }
+  return preview.section_title || key || "Section";
+}
+
+function DebugRulesPanel({
+  previews,
+  batchAdded,
+  batchRejected,
+  sectionsTouched,
+  running,
+}: {
+  previews: CreatorBrainSectionPreview[];
+  batchAdded?: number;
+  batchRejected?: number;
+  sectionsTouched?: string[];
+  running?: boolean;
+}) {
+  if (!previews.length) return null;
+
+  const ordered = [...previews].sort((a, b) => {
+    const ai = SECTION_ORDER.indexOf(a.section_key as SectionKey);
+    const bi = SECTION_ORDER.indexOf(b.section_key as SectionKey);
+    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+  });
+
+  return (
+    <div className="space-y-3 border-t border-border-soft/70 pt-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
+            Rules from this video
+          </p>
+          <p className="mt-1 text-[12px] leading-relaxed text-text-muted">
+            What landed in each brain section — tone, programming, never-recommends,
+            and the rest.
+            {running ? " Distill still running…" : ""}
+          </p>
+        </div>
+        {typeof batchAdded === "number" ? (
+          <span
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+              batchAdded > 0
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                : "border-border-soft/70 bg-black/20 text-text-muted"
+            }`}
+          >
+            {batchAdded} new rule{batchAdded === 1 ? "" : "s"}
+            {sectionsTouched?.length
+              ? ` · ${sectionsTouched.length} section${
+                  sectionsTouched.length === 1 ? "" : "s"
+                }`
+              : ""}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="space-y-2">
+        {ordered.map((section) => {
+          const key = section.section_key || sectionPreviewLabel(section);
+          const added = section.added_points ?? [];
+          const rejected = section.rejected_duplicates ?? [];
+          const meta =
+            section.section_key && section.section_key in SECTION_META
+              ? SECTION_META[section.section_key as SectionKey]
+              : null;
+          const Icon = meta?.icon ?? Brain;
+          return (
+            <div
+              key={key}
+              className="rounded-xl border border-border-soft/70 bg-black/25 px-3.5 py-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-300">
+                  <Icon size={14} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <p className="text-[13px] font-semibold text-text-primary">
+                      {sectionPreviewLabel(section)}
+                    </p>
+                    <p className="text-[11px] text-text-muted">
+                      {added.length > 0
+                        ? `+${added.length} new`
+                        : rejected.length > 0
+                          ? "already known"
+                          : "no extract"}
+                      {section.confidence ? ` · ${section.confidence}` : ""}
+                    </p>
+                  </div>
+
+                  {section.summary ? (
+                    <p className="mt-1.5 text-[12.5px] leading-relaxed text-text-secondary">
+                      {section.summary}
+                    </p>
+                  ) : null}
+
+                  {added.length > 0 ? (
+                    <ul className="mt-2 space-y-1.5">
+                      {added.map((point) => (
+                        <li key={point} className="text-[13px] text-text-primary">
+                          + {point}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-1.5 text-[12.5px] leading-relaxed text-text-muted">
+                      Nothing new for this section
+                      {rejected.length
+                        ? " — model proposals matched rules the brain already has."
+                        : " — normal when the clip has no signal for it."}
+                    </p>
+                  )}
+
+                  {rejected.length > 0 ? (
+                    <div className="mt-2 space-y-1 rounded-lg border border-border-soft/60 bg-black/20 px-2.5 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+                        Rejected as already known ({section.rejected_count ?? rejected.length})
+                      </p>
+                      {rejected.map((dupe) => (
+                        <p
+                          key={dupe.candidate}
+                          className="text-[11.5px] leading-snug text-text-muted"
+                        >
+                          &ldquo;{dupe.candidate}&rdquo;
+                          {dupe.duplicate_of ? (
+                            <>
+                              {" "}
+                              — same as &ldquo;{dupe.duplicate_of}&rdquo;
+                              {typeof dupe.similarity === "number"
+                                ? ` (${Math.round(dupe.similarity * 100)}% match)`
+                                : ""}
+                            </>
+                          ) : null}
+                        </p>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {typeof section.carried_over_count === "number" &&
+                  section.carried_over_count > 0 ? (
+                    <p className="mt-1.5 text-[11px] text-text-muted">
+                      {section.carried_over_count} existing rule
+                      {section.carried_over_count === 1 ? "" : "s"} carried over
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {typeof batchAdded === "number" && batchAdded === 0 ? (
+        <p className="text-[11px] leading-relaxed text-amber-300/80">
+          This batch added no new rules to any section — the content was either
+          already covered or had nothing extractable
+          {typeof batchRejected === "number" && batchRejected > 0
+            ? ` (${batchRejected} duplicate${batchRejected === 1 ? "" : "s"} rejected)`
+            : ""}
+          .
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function DebugProcessPanel({ brain }: { brain: CreatorBrain | null }) {
   const stats = brain?.source_stats;
   const log = stats?.debug_log ?? [];
@@ -693,131 +864,21 @@ function DebugProcessPanel({ brain }: { brain: CreatorBrain | null }) {
         </div>
       ) : null}
 
-      {/* What THIS video contributed. Kept above the cumulative section because
-          it's the only part the video under test is responsible for. */}
-      {preview && preview.cumulative ? (
-        <div className="space-y-2 border-t border-border-soft/70 pt-3">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
-            What this video added
-            {stats.last_section_key ? ` to ${stats.last_section_key}` : ""}
-          </p>
-          {preview.added_points?.length ? (
-            <ul className="space-y-1.5">
-              {preview.added_points.map((point) => (
-                <li key={point} className="text-[13px] text-text-primary">
-                  + {point}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-[13px] leading-relaxed text-text-muted">
-              Nothing — this video didn&apos;t add any new rules to this section.
-              That&apos;s normal when the clip has no training content for it.
-            </p>
-          )}
-
-          {/* Why nothing was added, when the model did propose something. */}
-          {preview.rejected_duplicates?.length ? (
-            <div className="space-y-1 rounded-lg border border-border-soft/60 bg-black/20 px-3 py-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                Rejected as already known ({preview.rejected_count})
-              </p>
-              {preview.rejected_duplicates.map((dupe) => (
-                <p key={dupe.candidate} className="text-[12px] leading-snug text-text-muted">
-                  &ldquo;{dupe.candidate}&rdquo;
-                  {dupe.duplicate_of ? (
-                    <>
-                      {" "}
-                      — same as &ldquo;{dupe.duplicate_of}&rdquo;
-                      {typeof dupe.similarity === "number"
-                        ? ` (${Math.round(dupe.similarity * 100)}% match)`
-                        : ""}
-                    </>
-                  ) : null}
-                </p>
-              ))}
-            </div>
-          ) : null}
-
-          {typeof preview.carried_over_count === "number" && preview.carried_over_count > 0 ? (
-            <p className="text-[11px] text-text-muted">
-              {preview.carried_over_count} existing rule
-              {preview.carried_over_count === 1 ? "" : "s"} carried over from earlier
-              videos
-            </p>
-          ) : null}
-
-          {/* Batch-wide tally: did this video teach the brain anything at all? */}
-          {typeof stats.last_batch_added_rules === "number" ? (
-            <p
-              className={`text-[11px] leading-relaxed ${
-                stats.last_batch_added_rules > 0 ? "text-text-muted" : "text-amber-300/80"
-              }`}
-            >
-              {stats.last_batch_added_rules > 0 ? (
-                <>
-                  This batch added {stats.last_batch_added_rules} rule
-                  {stats.last_batch_added_rules === 1 ? "" : "s"} across{" "}
-                  {stats.last_batch_sections_touched?.length ?? 0} section
-                  {(stats.last_batch_sections_touched?.length ?? 0) === 1 ? "" : "s"}
-                  {stats.last_batch_rejected_duplicates
-                    ? ` · ${stats.last_batch_rejected_duplicates} duplicate${
-                        stats.last_batch_rejected_duplicates === 1 ? "" : "s"
-                      } rejected`
-                    : ""}
-                </>
-              ) : (
-                <>
-                  This batch added no new rules to any section — the content was
-                  either already covered or had nothing extractable.
-                </>
-              )}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-
-      {preview && (preview.summary || (preview.points && preview.points.length)) ? (
-        <div className="space-y-2 border-t border-border-soft/70 pt-3">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
-            {preview.cumulative ? "Whole brain section" : "Latest section"}
-            {stats.last_section_key ? `: ${stats.last_section_key}` : ""}
-          </p>
-          {preview.cumulative ? (
-            <p className="text-[12px] leading-relaxed text-amber-300/80">
-              Built from every video ingested so far — not just the one above.
-            </p>
-          ) : null}
-          {preview.summary ? (
-            <p className="text-[13px] leading-relaxed text-text-secondary">{preview.summary}</p>
-          ) : null}
-          {preview.points?.length ? (
-            <ul className="space-y-1.5">
-              {preview.points.map((point) => (
-                <li key={point} className="text-[13px] text-text-primary">
-                  · {point}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <p className="text-[11px] text-text-muted">
-            confidence {preview.confidence ?? "low"}
-            {typeof preview.evidence_count === "number"
-              ? ` · ${preview.evidence_count} evidence quotes`
-              : ""}
-          </p>
-          {/* A handful of absolute rules resting on one quote is a quality
-              signal worth surfacing, not hiding. */}
-          {typeof preview.evidence_count === "number" &&
-          preview.evidence_count <= 1 &&
-          (preview.points?.length ?? 0) >= 3 ? (
-            <p className="text-[11px] leading-relaxed text-amber-300/80">
-              {preview.points?.length} rules resting on {preview.evidence_count} quote
-              {preview.evidence_count === 1 ? "" : "s"} — thin evidence. Ingest more
-              videos before trusting this section.
-            </p>
-          ) : null}
-        </div>
+      {/* Rules across every brain section (tone, programming, never-recommends…). */}
+      {stats.last_batch_section_previews?.length || preview ? (
+        <DebugRulesPanel
+          previews={
+            stats.last_batch_section_previews?.length
+              ? stats.last_batch_section_previews
+              : preview
+                ? [preview]
+                : []
+          }
+          batchAdded={stats.last_batch_added_rules}
+          batchRejected={stats.last_batch_rejected_duplicates}
+          sectionsTouched={stats.last_batch_sections_touched}
+          running={running && stage === "distilling"}
+        />
       ) : null}
 
       {log.length ? (

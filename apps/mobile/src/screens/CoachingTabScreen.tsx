@@ -11,7 +11,10 @@ import {
   CardioTimerScreen,
   type CoachingCardioFinishArgs,
 } from "../components/coachhub/CardioTimerScreen";
-import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
+import {
+  PublicLiveBanner,
+  usePublicLiveSessions,
+} from "../components/coachhub/PublicLiveBanner";
 import {
   CoachingBottomNav,
   type CoachingSection,
@@ -334,6 +337,10 @@ export function CoachingTabScreen({
   }, [me.program, planDelivery, section, tabActive]);
 
   const showBottomBar = !hubImmersive;
+  // Prefetch while any coaching section is open so landing on Coach doesn't
+  // insert an empty banner slot (or pop one in after fetch) and shove content down.
+  const publicLiveSessions = usePublicLiveSessions(accessToken, tabActive);
+  const hasPublicLive = publicLiveSessions.length > 0;
 
   const primaryCoachId =
     hubEntitlements[0]?.coach?.id ?? me.coach?.id ?? null;
@@ -581,10 +588,10 @@ export function CoachingTabScreen({
           <BackToWorkoutsChip onPress={onBackToWorkouts} themeMode={themeMode} />
         </View>
       ) : null}
-      {section === "coach" && !hubImmersive ? (
+      {section === "coach" && !hubImmersive && hasPublicLive ? (
         <View style={styles.publicLiveBannerWrap}>
           <PublicLiveBanner
-            accessToken={accessToken}
+            sessions={publicLiveSessions}
             themeMode={themeMode}
             onOpen={openPublicLives}
           />

@@ -20,50 +20,17 @@ import { getPublicLiveSessions, type CoachingLiveSession } from "../../lib/api";
 
 const POLL_MS = 15_000;
 
-interface PublicLiveBannerProps {
-  accessToken: string;
-  themeMode: ThemeMode;
-  onOpen: () => void;
-  style?: StyleProp<ViewStyle>;
-}
-
-/**
- * Compact live join card — Satoshi typography, coaching-hub surface styling.
- * Renders nothing when no public live is on air.
- */
-export function PublicLiveBanner({
-  accessToken,
-  themeMode,
-  onOpen,
-  style,
-}: PublicLiveBannerProps) {
-  const theme = getTheme(themeMode);
-  const s = createStyles(themeMode);
+/** Prefetch/poll public lives while coaching is open so the Coach tab never jumps. */
+export function usePublicLiveSessions(
+  accessToken: string,
+  active: boolean,
+): CoachingLiveSession[] {
   const [sessions, setSessions] = useState<CoachingLiveSession[]>([]);
-  const pulse = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 900,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0,
-          duration: 900,
-          easing: Easing.in(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulse]);
-
-  useEffect(() => {
+    if (!active || !accessToken.trim()) {
+      return;
+    }
     let cancelled = false;
 
     const tick = () => {
@@ -85,7 +52,64 @@ export function PublicLiveBanner({
       clearInterval(interval);
       appStateSub.remove();
     };
-  }, [accessToken]);
+  }, [accessToken, active]);
+
+  return sessions;
+}
+
+interface PublicLiveBannerProps {
+  themeMode: ThemeMode;
+  onOpen: () => void;
+  /**
+   * Controlled sessions from `usePublicLiveSessions` (preferred on Coach tab
+   * so the banner never mounts an empty slot). When omitted, polls via
+   * `accessToken` instead.
+   */
+  sessions?: CoachingLiveSession[];
+  accessToken?: string;
+  style?: StyleProp<ViewStyle>;
+}
+
+/**
+ * Compact live join card — Satoshi typography, coaching-hub surface styling.
+ * Renders nothing when no public live is on air.
+ */
+export function PublicLiveBanner({
+  themeMode,
+  onOpen,
+  sessions: controlledSessions,
+  accessToken = "",
+  style,
+}: PublicLiveBannerProps) {
+  const theme = getTheme(themeMode);
+  const s = createStyles(themeMode);
+  const pulse = useRef(new Animated.Value(0)).current;
+  const polledSessions = usePublicLiveSessions(
+    accessToken,
+    controlledSessions == null && Boolean(accessToken.trim()),
+  );
+  const sessions = controlledSessions ?? polledSessions;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 900,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: 900,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
 
   const live = sessions[0] ?? null;
   if (!live) return null;

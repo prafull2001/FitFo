@@ -1358,6 +1358,30 @@ export interface CreatorBrainSection {
   has_manual?: boolean;
 }
 
+/** One section's distill result for a scrape/debug batch. */
+export interface CreatorBrainSectionPreview {
+  section_key?: string;
+  section_title?: string;
+  summary?: string;
+  points?: string[];
+  confidence?: string;
+  evidence_count?: number;
+  /** True when the section carries points from earlier batches, not just this run. */
+  cumulative?: boolean;
+  /** Points this run actually added — the only part attributable to this video. */
+  added_points?: string[];
+  added_count?: number;
+  carried_over_count?: number;
+  batch_video_ids?: string[];
+  /** Proposed rules the brain already said, with what they duplicated. */
+  rejected_duplicates?: Array<{
+    candidate: string;
+    duplicate_of?: string;
+    similarity?: number;
+  }>;
+  rejected_count?: number;
+}
+
 export interface CreatorBrain {
   status: "idle" | "running" | "active" | "completed" | "failed";
   sync_enabled?: boolean;
@@ -1398,26 +1422,9 @@ export interface CreatorBrain {
       transcript_chars?: number;
     } | null;
     last_section_key?: string;
-    last_section_preview?: {
-      summary?: string;
-      points?: string[];
-      confidence?: string;
-      evidence_count?: number;
-      /** True when the section carries points from earlier batches, not just this run. */
-      cumulative?: boolean;
-      /** Points this run actually added — the only part attributable to this video. */
-      added_points?: string[];
-      added_count?: number;
-      carried_over_count?: number;
-      batch_video_ids?: string[];
-      /** Proposed rules the brain already said, with what they duplicated. */
-      rejected_duplicates?: Array<{
-        candidate: string;
-        duplicate_of?: string;
-        similarity?: number;
-      }>;
-      rejected_count?: number;
-    } | null;
+    last_section_preview?: CreatorBrainSectionPreview | null;
+    /** Per-section distill results for the latest batch (tone, programming, …). */
+    last_batch_section_previews?: CreatorBrainSectionPreview[];
     /** Rules added across all eight sections by the most recent batch. */
     last_batch_added_rules?: number;
     last_batch_rejected_duplicates?: number;
