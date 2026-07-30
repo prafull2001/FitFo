@@ -52,7 +52,10 @@
     .jn-site .nav-apply:hover { border-color:var(--white); }
 
     /* ================= HERO ================= */
-    .jn-site .hero { padding:0; position:relative; min-height:100svh; display:flex; align-items:flex-end; overflow:hidden; background:var(--black); }
+    .jn-site .hero {
+      padding:0; position:relative; min-height:100svh; display:flex; align-items:flex-end;
+      overflow:hidden; background:var(--black) url("/assets/jn/jn-bg-poster.jpg?v=2") center / cover no-repeat;
+    }
     .jn-site .hero video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; }
     /* Never show a native play button over the background video (iOS shows one
        when autoplay is deferred); the poster covers until playback starts. */

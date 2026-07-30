@@ -36,7 +36,8 @@ import "./jnCoaching.css";
 const DISPLAY_FONT = "var(--font-jn-black), var(--font-jn-archivo), sans-serif";
 
 const HERO_VIDEO_SRC = "/assets/jn/jn-bg.mp4";
-const HERO_POSTER_SRC = "/assets/jn/jn-bg-poster.jpg";
+/** Cache-bust so browsers pick up the video-matched poster after deploys. */
+const HERO_POSTER_SRC = "/assets/jn/jn-bg-poster.jpg?v=2";
 
 const TRANSFORMATIONS = [
   "/assets/jn/ig/tf1.jpg",
@@ -170,11 +171,6 @@ function tierById(id: TierId): Tier {
   return TIERS.find((t) => t.id === id) ?? TIERS[1]!;
 }
 
-function priceToNumber(price: string): number {
-  const n = Number.parseFloat(price.replace(/[^0-9.]/g, ""));
-  return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
-}
-
 // Half-off code. Keep in sync with the backend TWOON1_HALF_OFF_CODES (the
 // server is the source of truth for what's actually charged).
 const HALF_OFF_CODE = "HALFOFF";
@@ -187,18 +183,6 @@ function halveMoney(text: string): string {
     return `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
   });
 }
-
-// Cheapest way in - drives the "starts at" hero copy so it always reflects the
-// lowest available plan instead of a hard-coded price.
-const LOWEST_TIER: Tier = TIERS.reduce(
-  (lowest, tier) => (priceToNumber(tier.price) < priceToNumber(lowest.price) ? tier : lowest),
-  TIERS[0]!,
-);
-
-// The offer the hero leads with: full coaching directly with both coaches
-// (weekly check-ins, group calls, accountability). This is the promise the
-// value-prop headline describes, so its price anchors the hero CTA.
-const HERO_TIER: Tier = tierById("coaching");
 
 // Human date the free trial converts to a paid charge, e.g. "August 3".
 // Shown as "then $X on <date>" so the buyer knows exactly when billing starts.
@@ -231,7 +215,7 @@ const PROCESS_STEPS = [
 const FAQS: { q: string; a: string }[] = [
   {
     q: "How does the free trial and cancellation work?",
-    a: `You pay $0 today. Your card is saved to start a ${FREE_TRIAL_DAYS}-day free trial, and you can cancel anytime before it ends and never be charged. After the trial, your plan bills automatically until you cancel, which you can do in a couple of taps in the app.`,
+    a: `You won't be charged today. Your card is saved to start a ${FREE_TRIAL_DAYS}-day free trial, and you can cancel anytime before it ends and never be charged. After the trial, your plan bills automatically until you cancel, which you can do in a couple of taps in the app.`,
   },
   {
     q: "Is there a long commitment or contract?",
@@ -487,9 +471,6 @@ export function TwoOnOnePresale({
   const [accessCode, setAccessCode] = useState<string | null>(null);
   const [stickyVisible, setStickyVisible] = useState(false);
   const heroVideoRef = useRef<HTMLVideoElement>(null);
-  // VIP Community billing toggle: monthly (2:1 coaching) vs. the 3-month block
-  // (the bundle, which saves $125 vs. paying month to month).
-  const [vipCycle, setVipCycle] = useState<"monthly" | "quarterly">("quarterly");
 
   // Capture the return-from-checkout params into state BEFORE cleaning the URL.
   // Next patches history.replaceState to re-derive useSearchParams, so an
@@ -610,12 +591,21 @@ export function TwoOnOnePresale({
   useEffect(() => {
     const vid = heroVideoRef.current;
     if (!vid) return;
+    vid.defaultMuted = true;
     vid.muted = true;
+    vid.playsInline = true;
+    vid.setAttribute("playsinline", "true");
+    vid.setAttribute("webkit-playsinline", "true");
+    vid.setAttribute("disableRemotePlayback", "true");
     const playHero = () => {
+      if (!vid.paused && !vid.ended && vid.readyState > 2) return;
       const p = vid.play();
       if (p) void p.catch(() => {});
     };
     playHero();
+    vid.addEventListener("loadeddata", playHero);
+    vid.addEventListener("canplay", playHero);
+    vid.addEventListener("canplaythrough", playHero);
     window.addEventListener("load", playHero);
     const onVis = () => {
       if (!document.hidden) playHero();
@@ -627,6 +617,9 @@ export function TwoOnOnePresale({
       window.addEventListener(ev, unlock, { once: true, passive: true });
     }
     return () => {
+      vid.removeEventListener("loadeddata", playHero);
+      vid.removeEventListener("canplay", playHero);
+      vid.removeEventListener("canplaythrough", playHero);
       window.removeEventListener("load", playHero);
       document.removeEventListener("visibilitychange", onVis);
       for (const ev of unlockEvents) {
@@ -636,22 +629,6 @@ export function TwoOnOnePresale({
   }, []);
 
   const [modalStep, setModalStep] = useState<"plan" | "contact">("plan");
-  const openModal = useCallback(
-    (tier: TierId = DEFAULT_TIER) => {
-      trackJoinNowClicked({
-        handle: source,
-        source,
-        offer: "2on1",
-        page: "2on1_presale",
-        tier,
-        cta: "plan_card",
-      });
-      setSelectedTier(tier);
-      setModalStep("contact");
-      setModalOpen(true);
-    },
-    [source],
-  );
   const openJoin = useCallback(() => {
     trackJoinNowClicked({
       handle: source,
@@ -703,7 +680,10 @@ export function TwoOnOnePresale({
           loop
           playsInline
           preload="auto"
+          controls={false}
           disablePictureInPicture
+          disableRemotePlayback
+          aria-hidden
         />
         <div className="shade" aria-hidden />
         <div className="wrap hero-in">
@@ -773,102 +753,6 @@ export function TwoOnOnePresale({
         </div>
       </section>
 
-      <section className="pricing" id="pricing">
-        <div className="wrap">
-          <span className="label sec-label">The plans</span>
-          <h2>
-            Start free. <em>Either way.</em>
-          </h2>
-          <p className="sub">
-            Both start with a {FREE_TRIAL_DAYS}-day free trial. Most people serious about
-            changing go straight to VIP.
-          </p>
-          <div className="price-grid">
-            <div className="price-card featured">
-              <div className="pname">VIP Community</div>
-              <div className="cycle" role="group" aria-label="VIP billing cycle">
-                <button
-                  type="button"
-                  className={vipCycle === "monthly" ? "on" : undefined}
-                  onClick={() => setVipCycle("monthly")}
-                >
-                  Monthly
-                </button>
-                <button
-                  type="button"
-                  className={vipCycle === "quarterly" ? "on" : undefined}
-                  onClick={() => setVipCycle("quarterly")}
-                >
-                  3 months · save $125
-                </button>
-              </div>
-              <div>
-                {vipCycle === "quarterly" ? (
-                  <span style={{ textDecoration: "line-through", opacity: 0.45, marginRight: 10, fontSize: 18 }}>
-                    $375
-                  </span>
-                ) : null}
-                <span className="pprice">
-                  {vipCycle === "quarterly" ? "$249.99" : "$124.99"}
-                </span>
-                <span className="pcadence">
-                  {vipCycle === "quarterly" ? "every 3 months" : "/mo"}
-                </span>
-              </div>
-              <p className="ptrial">
-                {FREE_TRIAL_DAYS} days free, then{" "}
-                {vipCycle === "quarterly" ? "about $3 a day." : "about $4 a day."}
-              </p>
-              <ul>
-                {[
-                  "Everything in The Community",
-                  "Training and nutrition built for you by Jacob and Nuno",
-                  "Rebuilt by both coaches as your results move",
-                  "Weekly 1:1 time, plus group coaching calls",
-                ].map((perk) => (
-                  <li key={perk}>{perk}</li>
-                ))}
-              </ul>
-              <CtaButton
-                onClick={() => openModal(vipCycle === "quarterly" ? "bundle" : "coaching")}
-              >
-                {vipCycle === "quarterly"
-                  ? "Start free · then $249.99 / 3 mo"
-                  : "Start free · then $124.99/mo"}
-              </CtaButton>
-            </div>
-
-            <div className="price-card">
-              <div className="pname">The Community</div>
-              <div>
-                <span className="pprice">$29.99</span>
-                <span className="pcadence">/mo</span>
-              </div>
-              <p className="ptrial">
-                {FREE_TRIAL_DAYS} days free, then about $0.99 a day.
-              </p>
-              <ul>
-                {[
-                  "Coach-built plan that adapts to your week",
-                  "Calories and macros set for you",
-                  "Set-by-set tracking, food and cardio in one place",
-                  "Both coaches in the members room",
-                ].map((perk) => (
-                  <li key={perk}>{perk}</li>
-                ))}
-              </ul>
-              <CtaButton dark onClick={() => openModal("starter")}>
-                Start free · then $29.99/mo
-              </CtaButton>
-            </div>
-          </div>
-          <p className="price-note">
-            3-session promise: do 3 sessions in your first 14 days on VIP Community.
-            Don&apos;t feel the difference? Your coaches rebuild your plan.
-          </p>
-        </div>
-      </section>
-
       <section className="results">
         <div className="wrap">
           <span className="label sec-label">Proof in the results</span>
@@ -933,9 +817,8 @@ export function TwoOnOnePresale({
       <div className={`sticky-cta${stickyVisible ? " show" : ""}`}>
         <div className="sticky-in">
           <p>
-            <b style={{ color: "#fff" }}>{FREE_TRIAL_DAYS} days free</b>, then plans from{" "}
-            {LOWEST_TIER.price}
-            {LOWEST_TIER.cadence}. Cancel anytime.
+            <b style={{ color: "#fff" }}>{FREE_TRIAL_DAYS}-day free trial</b>. Apply for
+            coaching. Cancel anytime.
           </p>
           <CtaButton onClick={openJoin}>Apply for coaching</CtaButton>
         </div>
