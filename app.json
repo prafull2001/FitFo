@@ -38,7 +38,7 @@
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.fitfo.mobile",
-      "versionCode": 115
+      "versionCode": 117
     },
     "web": {
       "favicon": "./apps/mobile/assets/vector-no-bg.png"
