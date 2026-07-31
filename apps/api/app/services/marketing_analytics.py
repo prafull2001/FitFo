@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from datetime import date, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.services import marketing_campaigns, marketing_db as mdb
 from app.services.supabase_db import get_supabase
@@ -150,6 +150,161 @@ def campaign_overview(campaign_id: str) -> Dict[str, Any]:
         },
         "cost_note": "Estimated from the country rate table, not a provider invoice.",
     }
+
+
+def _campaign_report_row(
+    campaign: Dict[str, Any], sends: List[Dict[str, Any]], events: List[Dict[str, Any]]
+) -> Dict[str, Any]:
+    """One Reports-table row, using exactly campaign_overview()'s denominators.
+
+    Pulled out as its own function (no I/O) so reports_overview() can batch
+    the reads once across every campaign and then just call this per group,
+    and so it's testable against synthetic send/event rows without a database.
+    """
+    sent = [s for s in sends if s.get("status") in ("sent", "delivered", "opened", "clicked")]
+    delivered = [s for s in sends if s.get("status") == "delivered"]
+    bounced = [s for s in sends if s.get("status") == "bounced"]
+    delivered_basis = len(delivered) or max(0, len(sent) - len(bounced))
+
+    opened_sends = {str(s["id"]) for s in sends if (s.get("open_count") or 0) > 0}
+    clicked_sends = {str(s["id"]) for s in sends if (s.get("click_count") or 0) > 0}
+    human_opens = {
+        str(e["send_id"])
+        for e in events
+        if e.get("type") == "open" and not e.get("is_proxy") and e.get("send_id")
+    }
+    unsubscribes = sum(1 for e in events if e.get("type") == "unsubscribe")
+    cost = round(sum(float(s.get("cost_usd") or 0) for s in sends), 2)
+
+    return {
+        "campaign_id": str(campaign.get("id")),
+        "key": campaign.get("key"),
+        "name": campaign.get("name"),
+        "channel": campaign.get("channel"),
+        "schedule_mode": campaign.get("schedule_mode"),
+        "coach_id": campaign.get("coach_id"),
+        "status": campaign.get("status"),
+        "sent": len(sent),
+        "delivered": delivered_basis,
+        "opens": len(opened_sends),
+        "human_opens": len(human_opens),
+        "clicks": len(clicked_sends),
+        "unsubscribes": unsubscribes,
+        "open_pct": _rate(len(opened_sends), delivered_basis),
+        "human_open_pct": _rate(len(human_opens), delivered_basis),
+        "click_pct": _rate(len(clicked_sends), delivered_basis),
+        "unsubscribe_pct": _rate(unsubscribes, delivered_basis),
+        "cost_usd": cost,
+    }
+
+
+def _rollup_by_creator(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Sum the per-campaign rows into one row per ``coach_id`` (``None`` = the
+    FitFo platform-wide bucket), sorted by volume. ~95% of real usage is
+    per-creator, so this is what Home leads with, not an afterthought over the
+    per-campaign table.
+    """
+    groups: Dict[Any, Dict[str, Any]] = {}
+    for row in rows:
+        key = row.get("coach_id")
+        bucket = groups.setdefault(
+            key,
+            {
+                "coach_id": key,
+                "campaigns": 0,
+                "sent": 0,
+                "delivered": 0,
+                "opens": 0,
+                "human_opens": 0,
+                "clicks": 0,
+                "unsubscribes": 0,
+                "cost_usd": 0.0,
+            },
+        )
+        bucket["campaigns"] += 1
+        bucket["sent"] += row.get("sent", 0)
+        bucket["delivered"] += row.get("delivered", 0)
+        bucket["opens"] += row.get("opens", 0)
+        bucket["human_opens"] += row.get("human_opens", 0)
+        bucket["clicks"] += row.get("clicks", 0)
+        bucket["unsubscribes"] += row.get("unsubscribes", 0)
+        bucket["cost_usd"] += float(row.get("cost_usd") or 0)
+
+    out: List[Dict[str, Any]] = []
+    for bucket in groups.values():
+        bucket["cost_usd"] = round(bucket["cost_usd"], 2)
+        bucket["open_pct"] = _rate(bucket["opens"], bucket["delivered"])
+        bucket["human_open_pct"] = _rate(bucket["human_opens"], bucket["delivered"])
+        bucket["click_pct"] = _rate(bucket["clicks"], bucket["delivered"])
+        bucket["unsubscribe_pct"] = _rate(bucket["unsubscribes"], bucket["delivered"])
+        out.append(bucket)
+    out.sort(key=lambda b: -b["sent"])
+    return out
+
+
+def reports_overview(*, days: int = 30, coach_id: Optional[str] = None) -> Dict[str, Any]:
+    """Cross-campaign, cross-creator rollup for the Reports screen (§6-G2).
+
+    One row per non-archived campaign, computed the same way
+    campaign_overview() computes a single campaign's numbers — same
+    denominators, so a rate on this screen and a rate on that campaign's own
+    Performance tab never disagree. The read is batched: every campaign's
+    sends and events for the window are fetched once each, then grouped in
+    Python, rather than one campaign_overview() call per row — that N+1 would
+    fire 20+ requests on every Reports page load (see the spec's own
+    complaint about exactly that).
+
+    Never raises: an unreadable table degrades to an empty report rather than
+    breaking the page that leads the whole Campaigns section.
+    """
+    try:
+        campaigns = [c for c in marketing_campaigns.list_campaigns() if c.get("status") != "archived"]
+    except Exception:
+        _LOG.warning("marketing: reports_overview could not list campaigns", exc_info=True)
+        return {"days": days, "rows": [], "by_creator": []}
+
+    if coach_id is not None:
+        campaigns = [c for c in campaigns if str(c.get("coach_id") or "") == str(coach_id)]
+    if not campaigns:
+        return {"days": days, "rows": [], "by_creator": []}
+
+    campaign_ids = {str(c["id"]) for c in campaigns}
+    cutoff = (date.today() - timedelta(days=days)).isoformat()
+
+    all_sends = mdb.safe_page_rows(
+        mdb.T_SENDS,
+        "id, campaign_id, status, cost_usd, open_count, click_count, created_at, is_test",
+        filters=[("eq", "is_test", False), ("gte", "created_at", cutoff)],
+        max_rows=_MAX_EVENT_SCAN,
+    )
+    all_events = mdb.safe_page_rows(
+        mdb.T_EVENTS,
+        "campaign_id, send_id, type, is_proxy, occurred_at",
+        filters=[("gte", "occurred_at", cutoff)],
+        max_rows=_MAX_EVENT_SCAN,
+    )
+
+    sends_by_campaign: Dict[str, List[Dict[str, Any]]] = {}
+    for send in all_sends:
+        cid = str(send.get("campaign_id") or "")
+        if cid in campaign_ids:
+            sends_by_campaign.setdefault(cid, []).append(send)
+
+    events_by_campaign: Dict[str, List[Dict[str, Any]]] = {}
+    for event in all_events:
+        cid = str(event.get("campaign_id") or "")
+        if cid in campaign_ids:
+            events_by_campaign.setdefault(cid, []).append(event)
+
+    rows = [
+        _campaign_report_row(
+            campaign,
+            sends_by_campaign.get(str(campaign["id"]), []),
+            events_by_campaign.get(str(campaign["id"]), []),
+        )
+        for campaign in campaigns
+    ]
+    return {"days": days, "rows": rows, "by_creator": _rollup_by_creator(rows)}
 
 
 def step_performance(campaign_id: str) -> List[Dict[str, Any]]:

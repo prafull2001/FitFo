@@ -4,7 +4,11 @@
     {
       "name": "web",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--dir", "apps/web", "dev"],
+      "runtimeArgs": [
+        "--dir",
+        "apps/web",
+        "dev"
+      ],
       "port": 3000,
       "autoPort": true
     },
@@ -12,6 +16,16 @@
       "name": "web-attach",
       "url": "http://localhost:3000",
       "port": 3000
+    },
+    {
+      "name": "web-marketing-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/web && API_INTERNAL_URL=http://127.0.0.1:8899 ADMIN_API_TOKEN=local-demo ADMIN_SESSION_SECRET=local-demo-secret ADMIN_DASHBOARD_PASSWORD= exec npx next dev -p 3010"
+      ],
+      "port": 3010,
+      "autoPort": false
     }
   ]
 }

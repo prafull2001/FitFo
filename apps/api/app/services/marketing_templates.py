@@ -1139,3 +1139,427 @@ def evergreen_steps() -> List[Dict[str, Any]]:
             }
         )
     return steps
+
+
+# ---------------------------------------------------------------------------
+# App lifecycle campaigns (product messaging, not creator/coach nurture)
+# ---------------------------------------------------------------------------
+#
+# Every mature product ships four of these regardless of vertical: a welcome
+# arc for people who just signed up, a rescue arc for people who signed up and
+# then did nothing, a win-back arc for people who used to open the app and
+# stopped, and a trial-ending arc for people about to be charged. All four
+# speak as FitFo the product, not as a coach — none of them uses
+# ``{{coach_name}}``, and the seeder never attaches a ``coach_id`` to any of
+# them.
+#
+# Email-first by construction: of the roughly 21,598 users FitFo can reach by
+# email, only 471 (about 2%) have SMS marketing consent, and the unverified
+# carrier cap is 2,000 segments a day shared across every campaign in the
+# system. A daily text to anything like the whole base would blow that cap on
+# its own. So SMS appears exactly once across all four arcs — the
+# trial-ending finale, the one message where landing at the exact minute
+# matters more than living in an inbox for a few hours.
+
+# Single, flat discounts rather than a ladder — "one clear offer", not an
+# escalating one. First month only, same as every other discount this engine
+# hands out, so a converted user's ongoing subscription price is never touched.
+ACTIVATION_RESCUE_DISCOUNT_PERCENT = 20
+WINBACK_DISCOUNT_PERCENT = 30
+
+
+def _delay_from_days(days: List[int]) -> List[int]:
+    """Per-step ``delay_days`` from a list of enrollment-relative day numbers.
+
+    :func:`marketing_engine.compute_due_at` anchors step 1 on enrollment and
+    every later step on the *previous send*, so what gets stored is the gap
+    since the previous step, not the day number itself — a step written for
+    "day 7" after a "day 3" step needs ``delay_days=4``, not ``7``.
+    """
+    out: List[int] = []
+    previous = 0
+    for day in days:
+        out.append(max(0, int(day) - previous))
+        previous = int(day)
+    return out
+
+
+# 5-step welcome / onboarding arc. Goal is one completed workout, not a sale —
+# there is no discount anywhere in this arc, on purpose.
+WELCOME_ARC: Tuple[Dict[str, Any], ...] = (
+    {
+        "day": 0,
+        "subject": "here's what fitfo actually does",
+        "preheader": "One saved workout in, one real plan out. No pitch, just the app.",
+        "headline": "Here's what FitFo actually does",
+        "body": [
+            "Hey {{first_name}}, welcome to {{brand_name}}. Here is the short version of "
+            "what this app is for.",
+            "You have workouts saved somewhere — a clip, a screenshot, a mate's programme "
+            "— that you have never actually done. FitFo turns one of those into a real "
+            "session: sets, reps and order, filled in for you.",
+        ],
+        "bullets": [
+            "Import a saved workout and FitFo reads the sets and reps out of it.",
+            "Log what you actually did in seconds, not on a spreadsheet.",
+            "The plan adjusts around what you log, automatically.",
+        ],
+        "cta": "Import your first workout",
+    },
+    {
+        "day": 1,
+        "subject": "how to import your first workout",
+        "preheader": "A clip, a screenshot, or a plan someone sent you. Any of it works.",
+        "headline": "Importing your first workout",
+        "body": [
+            "Open FitFo, tap import, and paste in whatever you already have saved — a "
+            "saved Reel, a TikTok, a PDF from a mate, or a photo of a whiteboard.",
+            "FitFo reads the exercises, sets and reps out of it and turns it into a "
+            "session you can actually follow at the gym.",
+        ],
+        "bullets": [
+            "Works from a link, a screenshot, or typed-in notes.",
+            "Exercises get matched to the ones already in FitFo, with video demos.",
+            "Anything it cannot read, you fix in seconds before your first session.",
+        ],
+        "cta": "Import a workout now",
+    },
+    {
+        "day": 3,
+        "subject": "how logging actually works",
+        "preheader": "Tap the set, enter the weight, done.",
+        "headline": "Logging takes seconds, not a spreadsheet",
+        "body": [
+            "During a session, each exercise shows the sets you planned. Tap one, enter "
+            "the weight and reps, and it is logged.",
+            "Rest timers start automatically between sets, so you are not doing "
+            "arithmetic mid-workout or guessing how long you have been resting.",
+        ],
+        "bullets": [
+            "Weights, reps and rest all tracked without leaving the workout screen.",
+            "Your history is there next time, so you know what to beat.",
+            "Skip a planned set and it is just skipped — nothing to explain.",
+        ],
+        "cta": "Log your next session",
+    },
+    {
+        "day": 5,
+        "subject": "the plan changes based on what you log",
+        "preheader": "Not a template. Adjusted from your own numbers each week.",
+        "headline": "The plan adjusts to what you actually did",
+        "body": [
+            "Every session you log feeds back into the plan. Lift more than expected and "
+            "the next one asks for more. Miss a session and the plan just continues from "
+            "where you actually are.",
+            "That is the difference between FitFo and a PDF: the PDF cannot see what "
+            "happened last week.",
+        ],
+        "callout": {
+            "title": "How it works",
+            "text": (
+                "Next week's plan is written from the sets you actually logged this week, "
+                "not the ones you were supposed to do."
+            ),
+        },
+        "cta": "See your plan",
+    },
+    {
+        "day": 7,
+        "subject": "one week in",
+        "preheader": "Most people are one or two sessions from finishing week one.",
+        "headline": "You're close to finishing week one",
+        "body": [
+            "Whatever you have logged so far, you are further along than the version of "
+            "you that only saved the workout and never did it.",
+            "One more session finishes week one — usually the point this starts feeling "
+            "automatic rather than effortful.",
+        ],
+        "cta": "Finish week one",
+    },
+)
+
+
+def welcome_steps() -> List[Dict[str, Any]]:
+    """The 5-step welcome/onboarding arc. Goal: one completed workout."""
+    delays = _delay_from_days([e["day"] for e in WELCOME_ARC])
+    steps: List[Dict[str, Any]] = []
+    for index, (entry, delay) in enumerate(zip(WELCOME_ARC, delays), start=1):
+        steps.append(
+            {
+                "step_index": index,
+                "channel": "email",
+                "name": f"Day {entry['day']}",
+                "delay_days": delay,
+                "subject": entry["subject"],
+                "preheader": entry.get("preheader"),
+                "blocks": build_email_blocks(entry, include_offer=False),
+                "promo_mode": "none",
+                "discount_percent": None,
+                "trial_days": None,
+                "discount_scope": "first_month",
+                "cta_label": entry.get("cta"),
+                "status": "enabled",
+            }
+        )
+    return steps
+
+
+# 4-step activation-rescue arc for signups who never logged a workout. Each
+# step removes one concrete blocker; only the last carries an offer, because
+# the first three are a friction problem, not a price problem.
+ACTIVATION_RESCUE_ARC: Tuple[Dict[str, Any], ...] = (
+    {
+        "day": 2,
+        "subject": "not sure where to start",
+        "preheader": "Pick one goal. FitFo builds the first block.",
+        "headline": "Not sure where to start? Start here",
+        "body": [
+            "You signed up and have not logged a session yet. That is usually not "
+            "laziness — it is not knowing which of a hundred options to pick first.",
+            "You do not need a plan of your own. Pick one goal in the app and FitFo "
+            "builds the first block for you, written for whatever days and equipment "
+            "you actually have.",
+        ],
+        "cta": "Get your first plan",
+    },
+    {
+        "day": 4,
+        "subject": "no gym? that's not the blocker",
+        "preheader": "There is a version of the plan for wherever you train.",
+        "headline": "No gym is not a reason to wait",
+        "body": [
+            "A missing gym membership stops a lot of people before they start. It should "
+            "not — FitFo builds the same structure around whatever you actually have: a "
+            "gym, a set of dumbbells, or just the floor.",
+            "Tell the app what equipment you have and the plan is written around it, not "
+            "the other way round.",
+        ],
+        "cta": "See the home version",
+    },
+    {
+        "day": 7,
+        "subject": "if the first plan didn't fit",
+        "preheader": "Goal, days, equipment — change any of them in a minute.",
+        "headline": "A plan that does not fit is fixable, not final",
+        "body": [
+            "If the plan you got did not match your goal, your schedule, or what you "
+            "actually have to train with, that is not a reason to give up on it. It is a "
+            "setting.",
+            "Change the goal, the number of days, or the equipment, and the plan gets "
+            "rewritten around the new answer immediately.",
+        ],
+        "cta": "Adjust your plan",
+    },
+    {
+        "day": 12,
+        "subject": "your plan is still there",
+        "preheader": "Nothing was deleted. Here is a reason to open it today.",
+        "headline": "Nothing has been deleted",
+        "body": [
+            "Life gets in the way and FitFo gets forgotten. That is normal, and your plan "
+            "is exactly where you left it.",
+            "To make today the day you actually start, {{discount}} off your first month "
+            "is on us if you begin this week.",
+        ],
+        "cta": "Start this week",
+    },
+)
+
+
+def activation_rescue_steps() -> List[Dict[str, Any]]:
+    """The 4-step rescue arc. Goal: remove the specific blocker, one per step."""
+    delays = _delay_from_days([e["day"] for e in ACTIVATION_RESCUE_ARC])
+    last_index = len(ACTIVATION_RESCUE_ARC)
+    steps: List[Dict[str, Any]] = []
+    for index, (entry, delay) in enumerate(zip(ACTIVATION_RESCUE_ARC, delays), start=1):
+        is_offer = index == last_index
+        steps.append(
+            {
+                "step_index": index,
+                "channel": "email",
+                "name": f"Day {entry['day']}",
+                "delay_days": delay,
+                "subject": entry["subject"],
+                "preheader": entry.get("preheader"),
+                "blocks": build_email_blocks(entry, include_offer=is_offer),
+                "promo_mode": "derived" if is_offer else "none",
+                "discount_percent": ACTIVATION_RESCUE_DISCOUNT_PERCENT if is_offer else None,
+                "trial_days": None,
+                "discount_scope": "first_month",
+                "cta_label": entry.get("cta"),
+                "status": "enabled",
+            }
+        )
+    return steps
+
+
+# 4-step win-back arc for churned or long-dormant users. Acknowledge the gap,
+# show what changed, remind them their history survived, then one offer.
+WINBACK_ARC: Tuple[Dict[str, Any], ...] = (
+    {
+        "day": 0,
+        "subject": "it's been a while",
+        "preheader": "No guilt trip. Just where things stand.",
+        "headline": "It has been a while",
+        "body": [
+            "You have not opened {{brand_name}} in some time. That is not something you "
+            "need to explain to us — it is just where things are, and this is us saying "
+            "so plainly rather than pretending we did not notice.",
+            "If you are done with it, ignore this. If you are not, the next few emails "
+            "cover what has actually changed since you left.",
+        ],
+        "cta": "See what's new",
+    },
+    {
+        "day": 3,
+        "subject": "what's changed since you left",
+        "preheader": "Logging, imports and the plan itself all work differently now.",
+        "headline": "What has actually changed",
+        "body": [
+            "Importing a workout is faster and reads more clips correctly than it used "
+            "to. Logging a set now takes one tap instead of several.",
+            "The plan itself changed too: it now adjusts week to week from what you log, "
+            "rather than staying fixed until you pick a new one.",
+        ],
+        "bullets": [
+            "Faster, more accurate workout import.",
+            "One-tap logging during a session.",
+            "A plan that adjusts weekly instead of staying static.",
+        ],
+        "cta": "See it now",
+    },
+    {
+        "day": 7,
+        "subject": "your history is still there",
+        "preheader": "Every session you ever logged, exactly where you left it.",
+        "headline": "Everything you logged is still there",
+        "body": [
+            "Nothing was cleared while you were away. Your workout history, your logged "
+            "lifts, your old plan — all of it is still in your account.",
+            "Picking back up does not mean starting from nothing. It means starting from "
+            "your own numbers.",
+        ],
+        "cta": "Pick up where you left off",
+    },
+    {
+        "day": 14,
+        "subject": "{{discount}} off, if you come back this week",
+        "preheader": "One offer, no ladder, no catch.",
+        "headline": "One offer to come back",
+        "body": [
+            "This is the last email in this sequence, and the only one with anything "
+            "attached to it: {{discount}} off your first month if you restart this week.",
+            "No ladder that climbs the longer you wait. Just the one offer, available "
+            "now.",
+        ],
+        "cta": "Use the code",
+    },
+)
+
+
+def winback_steps() -> List[Dict[str, Any]]:
+    """The 4-step win-back arc. Goal: return, on the strength of one offer."""
+    delays = _delay_from_days([e["day"] for e in WINBACK_ARC])
+    last_index = len(WINBACK_ARC)
+    steps: List[Dict[str, Any]] = []
+    for index, (entry, delay) in enumerate(zip(WINBACK_ARC, delays), start=1):
+        is_offer = index == last_index
+        steps.append(
+            {
+                "step_index": index,
+                "channel": "email",
+                "name": f"Day {entry['day']}",
+                "delay_days": delay,
+                "subject": entry["subject"],
+                "preheader": entry.get("preheader"),
+                "blocks": build_email_blocks(entry, include_offer=is_offer),
+                "promo_mode": "derived" if is_offer else "none",
+                "discount_percent": WINBACK_DISCOUNT_PERCENT if is_offer else None,
+                "trial_days": None,
+                "discount_scope": "first_month",
+                "cta_label": entry.get("cta"),
+                "status": "enabled",
+            }
+        )
+    return steps
+
+
+# 3-step trial-ending arc: two direct emails, then one SMS on the final day —
+# the only SMS in the whole lifecycle set, because a reminder that has to land
+# at the exact minute billing happens is the one case a text beats an email.
+# No discount anywhere: converting on the strength of an honest date and price
+# is the point, not a last-second incentive.
+TRIAL_ENDING_ARC: Tuple[Dict[str, Any], ...] = (
+    {
+        "day": 0,
+        "channel": "email",
+        "subject": "your trial ends soon",
+        "preheader": "The plan and price are exactly what you saw when you signed up.",
+        "headline": "Your trial ends soon",
+        "body": [
+            "Hey {{first_name}}, your {{trial_days}}-day trial with {{brand_name}} is "
+            "coming to an end. After that, your card is charged automatically at the "
+            "price you saw when you started it — nothing new, nothing hidden.",
+            "If you want to keep the plan that has been adjusting to you, there is "
+            "nothing to do. If you do not, cancelling takes one tap in your account "
+            "settings.",
+        ],
+        "cta": "Review your plan",
+    },
+    {
+        "day": 2,
+        "channel": "email",
+        "subject": "what happens when the trial ends",
+        "preheader": "The exact mechanism, no surprise step.",
+        "headline": "What happens when the trial ends",
+        "body": [
+            "On the day your trial ends, your card is charged automatically at the "
+            "price you agreed to when you signed up. That is the entire mechanism — no "
+            "extra confirmation step, no upgrade you did not ask for.",
+            "If that is not what you want, cancel before the date shown in your account. "
+            "It takes one tap and nothing is charged.",
+        ],
+        "bullets": [
+            "The price is the one you saw at sign-up. It does not change.",
+            "Cancelling stops the charge completely. No fee, no retention call.",
+            "Everything you have logged stays in your account either way.",
+        ],
+        "cta": "See your trial end date",
+    },
+    {
+        "day": 4,
+        "channel": "sms",
+        "sms": (
+            "FitFo: Trial ends today, card charges at signup price unless you cancel: "
+            "{{cta_url}} Reply STOP to opt out."
+        ),
+    },
+)
+
+
+def trial_ending_steps() -> List[Dict[str, Any]]:
+    """The 3-step trial-ending arc: two emails, then one SMS on the final day."""
+    delays = _delay_from_days([e["day"] for e in TRIAL_ENDING_ARC])
+    steps: List[Dict[str, Any]] = []
+    for index, (entry, delay) in enumerate(zip(TRIAL_ENDING_ARC, delays), start=1):
+        step: Dict[str, Any] = {
+            "step_index": index,
+            "channel": entry["channel"],
+            "name": f"Day {entry['day']}",
+            "delay_days": delay,
+            "promo_mode": "none",
+            "discount_percent": None,
+            "trial_days": None,
+            "discount_scope": "first_month",
+            "status": "enabled",
+        }
+        if entry["channel"] == "sms":
+            step["sms_body"] = entry["sms"]
+            step["sms_message_type"] = "auto"
+        else:
+            step["subject"] = entry["subject"]
+            step["preheader"] = entry.get("preheader")
+            step["blocks"] = build_email_blocks(entry, include_offer=False)
+            step["cta_label"] = entry.get("cta")
+        steps.append(step)
+    return steps

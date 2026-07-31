@@ -230,6 +230,12 @@ Ships as a draft called **Evergreen nurture — never-converted leads**: 12 emai
 
 Set `weight` to 0 on any message to pull it out of rotation without deleting it.
 
+### How the two connect
+
+Each community's 31-day drip is wired to hand its finishers to the evergreen rotation (`on_complete_campaign_id`). A lead who reaches day 31 without buying is the warmest lead you have; without the hand-off they simply stop hearing from you.
+
+Only a clean **completion** chains. Somebody who converted, unsubscribed, or hard-failed is never handed into a nurture rotation — that is `chain_on_statuses`, and it defaults to `['completed']` for exactly this reason. A chained enrollment records `chained_from_campaign_id`, so you can always see where somebody came from.
+
 ---
 
 ## 12. Unsubscribes and the law
@@ -239,6 +245,63 @@ Set `weight` to 0 on any message to pull it out of rotation without deleting it.
 - A hard bounce or a spam complaint suppresses the address permanently.
 - SMS marketing requires prior express written consent, captured at signup (`profiles.sms_opt_in_at`). Never import a purchased list. TCPA exposure is $500–$1,500 **per message**.
 - The unsubscribe page never confirms whether an address is on the list, so it cannot be used to test who is a customer.
+
+---
+
+## 12b. Deploying this — the runbook
+
+Do these in order. Steps 1–3 change nothing a customer can see; nothing sends until step 6.
+
+**1. Apply the migrations, in this order.** In the Supabase SQL editor:
+
+```
+apps/api/sql/235_marketing_engine.sql
+apps/api/sql/236_marketing_modes.sql
+apps/api/sql/237_marketing_chaining.sql
+apps/api/sql/238_marketing_workspace.sql
+```
+
+There is a second, unrelated file also numbered 235 (`235_swim_vertical.sql`, the swim vertical). Run it too if it has not been run — duplicate numbers are already normal in this repo. All four marketing migrations are idempotent: re-running one is safe and does nothing.
+
+**2. Set the environment variables on the droplet.** These matter most:
+
+| Var | Why it matters |
+|---|---|
+| `PUBLIC_API_URL` | Tracking links inside emails are built from it. **Wrong or unset and every open and click is silently lost.** |
+| `DRIP_PROMO_SECRET` | Derives every promo code. Set it explicitly — the fallback is the Supabase service key, so rotating that key would invalidate every live discount link. |
+| `MARKETING_IP_SALT` | Salt for hashing recipient IPs. |
+| `RESEND_WEBHOOK_SECRET` | Delivery, bounce and complaint events. |
+| `MARKETING_GEOIP_URL` | Optional. Unset means geography comes from CDN headers only and no recipient IP leaves our infrastructure. |
+| `DISABLE_MARKETING_ENGINE` | Kill switch for the scheduler job. |
+
+`ADMIN_USERS_ENABLED`, `RESEND_API_KEY`, `TELNYX_API_KEY`, `TELNYX_FROM_NUMBER` are already set in production.
+
+**3. Deploy `apps/api`.** This is the step everything else waits on. Until the droplet ships this code, the dashboard's Campaigns, Inbox, Pricing, Reports and Settings tabs all return 404 and running the SQL accomplishes nothing — no deployed code reads those tables. You can confirm it worked with:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://api.fitfo.app/m/u/probe
+```
+
+**200** means the marketing routes are live (that endpoint deliberately returns a page for any token, so it cannot be used to test whether an address is on the list). **404** means the deploy has not taken.
+
+**4. Deploy `apps/web`** if it is not already current.
+
+**5. Seed the campaigns.** Overview tab → *Seed community campaigns*. Safe to press twice; it skips anything that exists and never overwrites edited copy. Everything is created as a **draft**.
+
+**6. Send yourself a test before anything else.** Settings → Test recipients → add your own email and phone. Then open any step → Send test. Test sends bypass the suppression list, which is exactly why the destination has to be on that allowlist first.
+
+**7. Activate.** Two switches, both yours:
+   - Each campaign individually (type the campaign name to confirm).
+   - The engine master switch, under Settings. This is the emergency brake — one click stops every campaign at once.
+
+**8. Turn off the old drip.** Set `DISABLE_LEAD_DRIP=1` once the Jacob & Nuno campaign is active, or `coaching_lead_drip` and this engine will both enroll the same leads.
+
+### What to watch in the first 24 hours
+
+- **Inbox tab** — replies arrive there and forward to support@fitfo.app.
+- **Pricing tab** — the daily carrier cap. T-Mobile drops silently past 2,000 segments/day for an unvetted brand; the engine stops before that rather than trusting the carrier to say so.
+- **Suppression tab** — if a send produces more than ~2% opt-outs, the message or the frequency is wrong.
+- **Reports** — use *human open rate*, not the raw one. The raw number includes Apple and Gmail privacy proxies opening mail nobody read.
 
 ---
 

@@ -45,7 +45,11 @@ _EDITABLE_CAMPAIGN_FIELDS = {
     # 236 — event-anchored and evergreen modes.
     "schedule_mode", "event_at", "event_url", "event_duration_minutes", "event_session_id",
     "email_gap_hours", "sms_gap_hours", "daily_budget_usd", "max_messages_per_contact",
+    # 237 — hand-off to the next campaign on completion.
+    "on_complete_campaign_id", "chain_on_statuses",
 }
+
+CHAINABLE_STATUSES = ("completed", "converted", "unsubscribed", "failed")
 
 SCHEDULE_MODES = ("sequence", "event", "evergreen")
 AUDIENCE_FILTERS = ("all", "attended", "no_show", "not_converted")
@@ -229,6 +233,13 @@ def _validate_campaign_patch(patch: Dict[str, Any]) -> Dict[str, Any]:
             if count < 0 or count > 10_000:
                 raise ValueError("max_messages_per_contact must be between 0 and 10000.")
             value = count
+        if key == "chain_on_statuses":
+            picked = [s for s in (value or []) if s in CHAINABLE_STATUSES]
+            # 'converted' is accepted but almost never right: a customer
+            # dropped into a nurture rotation gets pitched what they just
+            # bought. Kept selectable rather than banned, because a
+            # post-purchase onboarding chain is a legitimate use of it.
+            value = picked or ["completed"]
         if key == "event_duration_minutes" and value is not None:
             minutes = mdb.coerce_int(value)
             if minutes is None or not 0 <= minutes <= 24 * 60:

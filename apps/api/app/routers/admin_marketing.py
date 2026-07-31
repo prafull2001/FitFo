@@ -35,6 +35,8 @@ from app.services import (
     marketing_pricing,
     marketing_promo,
     marketing_seed,
+    marketing_segments,
+    marketing_template_library,
     telnyx_sms,
 )
 
@@ -209,6 +211,51 @@ class SeedRequest(BaseModel):
     include_sms_template: bool = True
     include_webinar: bool = True
     include_evergreen: bool = True
+    # Switch the community drips and the evergreen rotation on after creating
+    # them. Still gated by the readiness check and by the engine master switch.
+    activate_nurture: bool = False
+
+
+class SegmentCreate(BaseModel):
+    key: Optional[str] = Field(default=None, max_length=60)
+    name: str = Field(min_length=1, max_length=200)
+    description: Optional[str] = None
+    filters: Optional[Dict[str, Any]] = None
+
+
+class SegmentPatch(BaseModel):
+    model_config = {"extra": "allow"}
+
+
+class TemplateCreate(BaseModel):
+    key: Optional[str] = Field(default=None, max_length=60)
+    name: str = Field(min_length=1, max_length=200)
+    channel: str = "email"
+    blocks: Optional[List[Dict[str, Any]]] = None
+    theme: Optional[Dict[str, Any]] = None
+    subject: Optional[str] = None
+    preheader: Optional[str] = None
+    sms_body: Optional[str] = None
+    description: Optional[str] = None
+    category: Optional[str] = None
+    coach_id: Optional[str] = None
+    source: str = "custom"
+
+
+class TemplatePatch(BaseModel):
+    model_config = {"extra": "allow"}
+
+
+class TemplateApplyRequest(BaseModel):
+    step_id: str
+
+
+class SaveStepAsTemplateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    key: Optional[str] = Field(default=None, max_length=60)
+    description: Optional[str] = None
+    category: Optional[str] = None
+    coach_id: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -596,7 +643,9 @@ def test_send(
 
 @router.get("/campaigns/{campaign_id}/analytics")
 def analytics(
-    campaign_id: str, _: None = Depends(require_admin_users_access)
+    campaign_id: str,
+    days: int = Query(default=30, ge=1, le=365),
+    _: None = Depends(require_admin_users_access),
 ) -> Dict[str, Any]:
     _require_tables()
     return {
@@ -605,8 +654,20 @@ def analytics(
         "links": marketing_analytics.link_performance(campaign_id),
         "geography": marketing_analytics.geography(campaign_id),
         "devices": marketing_analytics.devices(campaign_id),
-        "timeline": marketing_analytics.timeline(campaign_id),
+        "timeline": marketing_analytics.timeline(campaign_id, days=days),
     }
+
+
+@router.get("/reports")
+def reports(
+    days: int = Query(default=30, ge=1, le=365),
+    coach_id: Optional[str] = Query(default=None),
+    _: None = Depends(require_admin_users_access),
+) -> Dict[str, Any]:
+    """Cross-campaign, cross-creator rollup (§6-G2) — Home and Reports both
+    read this instead of one analytics() call per campaign."""
+    _require_tables()
+    return marketing_analytics.reports_overview(days=days, coach_id=coach_id)
 
 
 @router.get("/campaigns/{campaign_id}/export.csv", response_class=PlainTextResponse)
@@ -758,17 +819,29 @@ def get_contacts(
     search: Optional[str] = Query(default=None),
     email_status: Optional[str] = Query(default=None),
     sms_status: Optional[str] = Query(default=None),
+    tags: Optional[List[str]] = Query(default=None),
+    country: Optional[str] = Query(default=None),
+    source: Optional[str] = Query(default=None),
+    coach_id: Optional[str] = Query(default=None),
+    attribute_key: Optional[str] = Query(default=None),
+    attribute_value: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     _: None = Depends(require_admin_users_access),
 ) -> Dict[str, Any]:
     _require_tables()
+    attributes = {attribute_key: attribute_value} if attribute_key else None
     return marketing_contacts.list_contacts(
         list_id=list_id,
         campaign_id=campaign_id,
         search=search,
         email_status=email_status,
         sms_status=sms_status,
+        tags=tags,
+        country=country,
+        source=source,
+        coach_id=coach_id,
+        attributes=attributes,
         limit=limit,
         offset=offset,
     )
@@ -835,6 +908,185 @@ def unsubscribe_contact(
         reason=body.reason,
     )
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Saved segments (§6-G3)
+# ---------------------------------------------------------------------------
+
+@router.get("/segments")
+def get_segments(_: None = Depends(require_admin_users_access)) -> Dict[str, Any]:
+    _require_tables()
+    return {"segments": marketing_segments.list_segments()}
+
+
+@router.post("/segments")
+def create_segment(
+    body: SegmentCreate, request: Request, _: None = Depends(require_admin_users_access)
+) -> Dict[str, Any]:
+    _require_tables()
+    return {
+        "segment": _guard(
+            marketing_segments.create_segment,
+            key=body.key,
+            name=body.name,
+            description=body.description,
+            filters=body.filters,
+            actor=_actor(request),
+        )
+    }
+
+
+@router.patch("/segments/{segment_id}")
+def patch_segment(
+    segment_id: str,
+    body: SegmentPatch,
+    request: Request,
+    _: None = Depends(require_admin_users_access),
+) -> Dict[str, Any]:
+    _require_tables()
+    return {
+        "segment": _guard(
+            marketing_segments.update_segment, segment_id, body.model_dump(), actor=_actor(request)
+        )
+    }
+
+
+@router.delete("/segments/{segment_id}")
+def delete_segment(
+    segment_id: str, request: Request, _: None = Depends(require_admin_users_access)
+) -> Dict[str, Any]:
+    _require_tables()
+    return _guard(marketing_segments.delete_segment, segment_id, actor=_actor(request))
+
+
+@router.post("/segments/{segment_id}/run")
+def run_segment(
+    segment_id: str,
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    _: None = Depends(require_admin_users_access),
+) -> Dict[str, Any]:
+    _require_tables()
+    return _guard(
+        marketing_segments.run_segment,
+        segment_id,
+        limit=limit,
+        offset=offset,
+        actor=_actor(request),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Template library (§6-G4)
+# ---------------------------------------------------------------------------
+
+@router.get("/templates")
+def get_templates(
+    channel: Optional[str] = Query(default=None),
+    coach_id: Optional[str] = Query(default=None),
+    _: None = Depends(require_admin_users_access),
+) -> Dict[str, Any]:
+    _require_tables()
+    return {
+        "templates": marketing_template_library.list_templates(channel=channel, coach_id=coach_id)
+    }
+
+
+@router.post("/templates")
+def create_template(
+    body: TemplateCreate, request: Request, _: None = Depends(require_admin_users_access)
+) -> Dict[str, Any]:
+    _require_tables()
+    return {
+        "template": _guard(
+            marketing_template_library.create_template,
+            key=body.key,
+            name=body.name,
+            channel=body.channel,
+            blocks=body.blocks,
+            theme=body.theme,
+            subject=body.subject,
+            preheader=body.preheader,
+            sms_body=body.sms_body,
+            description=body.description,
+            category=body.category,
+            coach_id=body.coach_id,
+            source=body.source,
+            actor=_actor(request),
+        )
+    }
+
+
+@router.get("/templates/{template_id}")
+def get_template(template_id: str, _: None = Depends(require_admin_users_access)) -> Dict[str, Any]:
+    _require_tables()
+    return {"template": _guard(marketing_template_library.require_template, template_id)}
+
+
+@router.patch("/templates/{template_id}")
+def patch_template(
+    template_id: str,
+    body: TemplatePatch,
+    request: Request,
+    _: None = Depends(require_admin_users_access),
+) -> Dict[str, Any]:
+    _require_tables()
+    return {
+        "template": _guard(
+            marketing_template_library.update_template,
+            template_id,
+            body.model_dump(),
+            actor=_actor(request),
+        )
+    }
+
+
+@router.delete("/templates/{template_id}")
+def delete_template(
+    template_id: str, request: Request, _: None = Depends(require_admin_users_access)
+) -> Dict[str, Any]:
+    _require_tables()
+    return _guard(marketing_template_library.delete_template, template_id, actor=_actor(request))
+
+
+@router.post("/templates/{template_id}/apply")
+def apply_template(
+    template_id: str,
+    body: TemplateApplyRequest,
+    request: Request,
+    _: None = Depends(require_admin_users_access),
+) -> Dict[str, Any]:
+    _require_tables()
+    return _guard(
+        marketing_template_library.apply_to_step,
+        template_id,
+        body.step_id,
+        actor=_actor(request),
+    )
+
+
+@router.post("/steps/{step_id}/save-as-template")
+def save_step_as_template(
+    step_id: str,
+    body: SaveStepAsTemplateRequest,
+    request: Request,
+    _: None = Depends(require_admin_users_access),
+) -> Dict[str, Any]:
+    _require_tables()
+    return {
+        "template": _guard(
+            marketing_template_library.save_step_as_template,
+            step_id,
+            body.name,
+            key=body.key,
+            description=body.description,
+            category=body.category,
+            coach_id=body.coach_id,
+            actor=_actor(request),
+        )
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1023,5 +1275,6 @@ def run_seed(
         include_sms_template=body.include_sms_template,
         include_webinar=body.include_webinar,
         include_evergreen=body.include_evergreen,
+        activate_nurture=body.activate_nurture,
         actor=_actor(request),
     )

@@ -555,10 +555,22 @@ def enroll_contacts(
 
         tz = _contact_zone(campaign, contact)
         if mode == "event":
-            # Start at whichever reminder is still ahead of this registrant. A
-            # late signup skips straight to the ones that have not passed.
-            pending = _pending_event_steps(campaign, enabled, {}, contact, set(), now)
-            due = min(pending) if pending else now
+            # Due immediately, so the very next tick looks at this row and the
+            # registration confirmation goes out at once.
+            #
+            # This deliberately does NOT try to precompute the first reminder's
+            # time. The obvious version — seed next_due_at from the earliest
+            # still-pending event step — silently drops the confirmation, whose
+            # offset is NULL ("on registration") and therefore has no due time
+            # until an enrollment row exists to anchor it. next_due_at would
+            # then land on some later reminder, the tick would skip the row
+            # until then, and a registrant who signed up three days out would
+            # get their join link two days late.
+            #
+            # `_next_event_step` re-derives the correct next step from the real
+            # enrollment on every tick, so this value only decides *when we
+            # first look*, and the answer to that is always "now".
+            due = now
         elif mode == "evergreen":
             due = now
         else:
@@ -600,6 +612,87 @@ def enroll_contacts(
     return {"enrolled": enrolled, "skipped": skipped}
 
 
+def run_chaining(campaign: Dict[str, Any], *, limit: int = 500) -> Dict[str, Any]:
+    """Hand finished contacts to the next campaign in the chain.
+
+    The lead who reached day 31 without buying is the warmest lead we have;
+    chaining is what stops them falling off the end of the sequence and being
+    forgotten. ``chained_at`` is the guard — a completed enrollment is only
+    ever handed over once, however many ticks re-read it.
+    """
+    target_id = str(campaign.get("on_complete_campaign_id") or "").strip()
+    if not target_id:
+        return {"chained": 0}
+
+    target = marketing_campaigns.get_campaign(target_id)
+    if not target:
+        _LOG.warning(
+            "marketing: campaign %s chains to a campaign that no longer exists",
+            campaign.get("key"),
+        )
+        return {"chained": 0, "error": "target campaign missing"}
+
+    statuses = [
+        s for s in (campaign.get("chain_on_statuses") or ["completed"]) if str(s).strip()
+    ] or ["completed"]
+
+    finished = mdb.safe_page_rows(
+        mdb.T_ENROLLMENTS,
+        "id, contact_id, status",
+        filters=[
+            ("eq", "campaign_id", str(campaign["id"])),
+            ("is_", "chained_at", "null"),
+            ("in_", "status", statuses),
+        ],
+        max_rows=limit,
+    )
+    if not finished:
+        return {"chained": 0}
+
+    contact_ids = [str(r["contact_id"]) for r in finished if r.get("contact_id")]
+    outcome = enroll_contacts(
+        target,
+        contact_ids,
+        source=f"chain:{campaign.get('key')}",
+        actor="scheduler",
+    )
+
+    supa = get_supabase()
+    stamped = mdb.utc_now_iso()
+    for row in finished:
+        try:
+            supa.table(mdb.T_ENROLLMENTS).update({"chained_at": stamped}).eq(
+                "id", row["id"]
+            ).execute()
+        except Exception:
+            _LOG.warning("marketing: could not stamp chained_at on %s", row.get("id"))
+
+    # Record the provenance on the newly created rows so a chained enrollment
+    # is traceable back to the campaign that produced it.
+    try:
+        for chunk in mdb.chunks(contact_ids, 100):
+            supa.table(mdb.T_ENROLLMENTS).update(
+                {"chained_from_campaign_id": str(campaign["id"])}
+            ).eq("campaign_id", target_id).in_("contact_id", list(chunk)).is_(
+                "chained_from_campaign_id", "null"
+            ).execute()
+    except Exception:
+        _LOG.debug("marketing: could not stamp chain provenance", exc_info=True)
+
+    _LOG.info(
+        "marketing: chained %s contacts from %s to %s",
+        outcome.get("enrolled", 0),
+        campaign.get("key"),
+        target.get("key"),
+    )
+    return {
+        "chained": outcome.get("enrolled", 0),
+        "skipped": outcome.get("skipped", 0),
+        "considered": len(finished),
+        "target": target.get("key"),
+    }
+
+
 def sync_and_enroll(campaign: Dict[str, Any], *, actor: Optional[str] = None) -> Dict[str, Any]:
     """Refresh a campaign's lists from their sources, then enroll new members."""
     campaign_id = str(campaign["id"])
@@ -608,6 +701,17 @@ def sync_and_enroll(campaign: Dict[str, Any], *, actor: Optional[str] = None) ->
     lists = marketing_contacts.list_lists(campaign_id=campaign_id)
     for lst in lists:
         sources = lst.get("auto_sources") or []
+        if lst.get("segment_key") and campaign.get("auto_enroll"):
+            try:
+                summary["synced"][f"{lst['key']}:segment"] = marketing_contacts.sync_segment(
+                    list_id=str(lst["id"]),
+                    segment_key=str(lst["segment_key"]),
+                    segment_spec=lst.get("segment_spec") or {},
+                    channel=str(lst.get("segment_channel") or "email"),
+                    actor=actor,
+                )
+            except Exception:
+                _LOG.exception("marketing: segment sync failed for list %s", lst.get("key"))
         if sources and campaign.get("auto_enroll"):
             summary["synced"][lst["key"]] = marketing_contacts.sync_sources(
                 list_id=str(lst["id"]),
@@ -1222,6 +1326,16 @@ def run_campaign_tick(
 
     mode = schedule_mode(campaign)
     summary["mode"] = mode
+
+    # "Activate now, but hold the first send until Tuesday 9am." Without this
+    # check, activating a campaign is the same act as sending it, and the only
+    # way to schedule anything is for a person to be at a keyboard at the right
+    # moment.
+    scheduled_at = mdb.parse_utc(campaign.get("scheduled_at"))
+    if scheduled_at is not None and now < scheduled_at:
+        summary["scheduled_for"] = scheduled_at.isoformat()
+        summary["waiting_to_start"] = True
+        return summary
     if mode == "event":
         try:
             summary["attendance_stamped"] = sync_event_attendance(campaign)
@@ -1472,6 +1586,13 @@ def run_tick(*, limit: int = 200, dry_run: bool = False) -> Dict[str, Any]:
             sync_and_enroll(campaign, actor="scheduler")
         except Exception:
             _LOG.exception("marketing: sync failed for %s", campaign.get("key"))
+        try:
+            # Hand over anybody who finished since the last tick. Runs before
+            # the send pass so a chained contact can receive their first
+            # message in the same tick they were handed over.
+            run_chaining(campaign)
+        except Exception:
+            _LOG.exception("marketing: chaining failed for %s", campaign.get("key"))
         try:
             result = run_campaign_tick(campaign, limit=budget, dry_run=dry_run)
         except Exception:

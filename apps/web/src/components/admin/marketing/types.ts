@@ -207,6 +207,12 @@ export type Contact = {
   timezone?: string | null;
   source: string;
   source_detail?: string | null;
+  // 238 — a nullable creator reference denormalized onto the contact itself
+  // (previously coach-scoping only existed transiently, via list membership).
+  // Null is a real value here, not "unknown": it means FitFo-wide (an app
+  // signup, or a non-coach-scoped lead source), not "missing attribution."
+  coach_id?: string | null;
+  coach_source?: string | null;
   attributes: Record<string, unknown>;
   tags: string[];
   email_status: "subscribed" | "unsubscribed" | "bounced" | "complained" | "invalid";
@@ -225,6 +231,46 @@ export type LeadList = {
   auto_sources: string[];
   member_count?: number;
   created_at: string;
+  // 238 — a list can instead be backed by a legacy blast-service segment
+  // (paid, power_users, coach_clients, ...), materialised into real contact
+  // rows on sync. This is a snapshot, refreshed on a tick, never a live view
+  // — segment_synced_at / segment_last_count are what let the UI say so
+  // honestly rather than imply the count is current.
+  segment_key?: string | null;
+  segment_spec?: Record<string, unknown>;
+  segment_channel?: "email" | "sms";
+  segment_synced_at?: string | null;
+  segment_last_count?: number | null;
+};
+
+/** The keyword arguments `list_contacts` / `GET /contacts` actually understand — see marketing_segments.py's `_FILTER_KEYS`. */
+export type ContactFilters = {
+  list_id?: string;
+  campaign_id?: string;
+  search?: string;
+  email_status?: string;
+  sms_status?: string;
+  tags?: string[];
+  country?: string;
+  source?: string;
+  coach_id?: string;
+  attributes?: Record<string, string>;
+};
+
+/** A named, reusable `ContactFilters` (migration 238, `marketing_saved_segments`). */
+export type SavedSegment = {
+  id: string;
+  key: string;
+  name: string;
+  description?: string | null;
+  filters: ContactFilters;
+  // Cached from the last `runSegment` call — stale-but-labelled, same trade
+  // as LeadList.segment_last_count.
+  last_count?: number | null;
+  last_run_at?: string | null;
+  created_by?: string | null;
+  created_at: string;
+  updated_at?: string;
 };
 
 export type Enrollment = {
@@ -474,4 +520,82 @@ export type BlocksMeta = {
   merge_tags: MergeTag[];
   default_theme: Theme;
   lead_sources: { key: string; label: string }[];
+};
+
+// ---------------------------------------------------------------------------
+// Template library (§6-G4) — apps/api/app/services/marketing_template_library.py
+// ---------------------------------------------------------------------------
+
+export type TemplateSource = "builtin" | "custom";
+
+export type MarketingTemplate = {
+  id: string;
+  key: string;
+  name: string;
+  description?: string | null;
+  channel: Channel;
+  blocks: Block[];
+  theme?: Theme | null;
+  subject?: string | null;
+  preheader?: string | null;
+  sms_body?: string | null;
+  // A 'builtin' template ships with the product and cannot be deleted — the
+  // API refuses (marketing_template_library._assert_deletable); the gallery
+  // must not offer a delete action for one.
+  source: TemplateSource;
+  category?: string | null;
+  coach_id?: string | null;
+  usage_count: number;
+  created_by?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+};
+
+// ---------------------------------------------------------------------------
+// Cross-campaign, cross-creator reports (§6-G2) — GET /admin/marketing/reports
+// ---------------------------------------------------------------------------
+
+export type CampaignReportRow = {
+  campaign_id: string;
+  key: string;
+  name: string;
+  channel: CampaignChannel;
+  schedule_mode: ScheduleMode;
+  coach_id: string | null;
+  status: CampaignStatus;
+  sent: number;
+  delivered: number;
+  opens: number;
+  human_opens: number;
+  clicks: number;
+  unsubscribes: number;
+  open_pct: number;
+  human_open_pct: number;
+  click_pct: number;
+  unsubscribe_pct: number;
+  cost_usd: number;
+};
+
+/** One row per coach_id (null = the FitFo platform-wide bucket) — same shape as
+ * CampaignReportRow's rate columns, summed across that creator's campaigns. */
+export type CreatorReportRow = {
+  coach_id: string | null;
+  campaigns: number;
+  sent: number;
+  delivered: number;
+  opens: number;
+  human_opens: number;
+  clicks: number;
+  unsubscribes: number;
+  cost_usd: number;
+  open_pct: number;
+  human_open_pct: number;
+  click_pct: number;
+  unsubscribe_pct: number;
+};
+
+export type ReportsOverview = {
+  days: number;
+  rows: CampaignReportRow[];
+  by_creator: CreatorReportRow[];
 };
