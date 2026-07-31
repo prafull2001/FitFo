@@ -47,6 +47,7 @@ from app.routers import (
     coaching_program_agent_v2_memory,
     coaching_public,
     coaching_referral,
+    coaching_scheduled_calls,
     coaching_voice,
     community_programming,
     creator_brain_import,
@@ -226,6 +227,7 @@ app.include_router(coaching_client.router)
 app.include_router(coaching_client_chat.router)
 app.include_router(coaching_live.router)
 app.include_router(coaching_private_calls.router)
+app.include_router(coaching_scheduled_calls.router)
 app.include_router(coaching_program_agent_v2.router)
 app.include_router(coaching_program_agent_v2.client_router)
 app.include_router(coaching_program_agent_v2_memory.router)

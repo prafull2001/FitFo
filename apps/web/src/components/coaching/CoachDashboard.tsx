@@ -83,6 +83,7 @@ import { PlansPanel } from "./dashboard/PlansPanel";
 import { InboxPanel } from "./dashboard/InboxPanel";
 import type { DirectReplyState } from "./dashboard/inboxStatus";
 import { CallsPanel } from "./dashboard/CallsPanel";
+import { SchedulePanel } from "./dashboard/SchedulePanel";
 import { ClientDrawer } from "./dashboard/ClientDrawer";
 import { clientHealth } from "./dashboard/health";
 import { nextAction } from "./dashboard/clientCells";
@@ -392,6 +393,10 @@ export function CoachDashboard() {
   const [lastInboxClientId, setLastInboxClientId] = useState<string | null>(null);
   const [messageRoomId, setMessageRoomId] = useState<string | null>(null);
   const [messageHighlightId, setMessageHighlightId] = useState<string | null>(null);
+  /** Set when the inbox sends the coach to Schedule with a client preselected. */
+  const [scheduleClientId, setScheduleClientId] = useState<string | null>(null);
+  /** Scheduled calls still waiting on a client to confirm (nav badge). */
+  const [scheduleAwaitingClient, setScheduleAwaitingClient] = useState(0);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const [profileInitialTab, setProfileInitialTab] = useState<ClientProfileTab>("overview");
@@ -1324,6 +1329,7 @@ export function CoachDashboard() {
     clientsAtRisk,
     plansNeedingReview,
     missingDailyLogs,
+    callsAwaitingClient: scheduleAwaitingClient,
     brainEnabled: creatorBrainEnabled,
   });
 
@@ -1705,6 +1711,13 @@ export function CoachDashboard() {
           />
         ) : view === "calls" ? (
           <CallsPanel coachId={overview.coach.id} />
+        ) : view === "schedule" ? (
+          <SchedulePanel
+            clients={rosterForPrograms}
+            initialClientId={scheduleClientId}
+            onInitialClientHandled={() => setScheduleClientId(null)}
+            onPendingCountChange={setScheduleAwaitingClient}
+          />
         ) : view === "brain" ? (
           <BrainPanel enabled={creatorBrainEnabled} />
         ) : view === "growth" || view === "webinars" ? (

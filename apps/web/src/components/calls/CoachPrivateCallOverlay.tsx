@@ -25,6 +25,13 @@ type Props = {
   peerLabel: string;
   open: boolean;
   mediaMode?: PrivateCallMediaMode;
+  /**
+   * Override how the ring is started. Defaults to a plain ad-hoc private call.
+   * The Schedule screen passes a starter that goes through the scheduled-call
+   * endpoint instead, so the appointment gets linked to the live call.
+   * Read through a ref, so an inline arrow will not re-trigger the ring.
+   */
+  startCall?: () => Promise<PrivateCall>;
   /** Roster row when available — seeds the right-rail context panel. */
   cohortClient?: CohortClient | null;
   onOpenProgram?: () => void;
@@ -62,6 +69,7 @@ export function CoachPrivateCallOverlay({
   peerLabel,
   open,
   mediaMode = "video",
+  startCall,
   cohortClient = null,
   onOpenProgram,
   onOpenProfile,
@@ -75,6 +83,9 @@ export function CoachPrivateCallOverlay({
   const [error, setError] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [camOff, setCamOff] = useState(mediaMode === "audio");
+  // Held in a ref so callers can pass an inline arrow without re-ringing.
+  const startCallRef = useRef(startCall);
+  startCallRef.current = startCall;
   const remoteRef = useRef<HTMLDivElement | null>(null);
   const localRef = useRef<HTMLDivElement | null>(null);
   const sessionRef = useRef<PrivateCallAgoraSession | null>(null);
@@ -172,7 +183,10 @@ export function CoachPrivateCallOverlay({
       setBusy(true);
       setError(null);
       try {
-        const started = await startPrivateCall(clientId, mediaMode);
+        const starter = startCallRef.current;
+        const started = starter
+          ? await starter()
+          : await startPrivateCall(clientId, mediaMode);
         if (cancelled) return;
         setCall(started);
         pollRef.current = setInterval(async () => {
