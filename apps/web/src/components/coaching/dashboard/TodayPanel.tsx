@@ -30,6 +30,7 @@ import {
   goalLabel,
   nextAction,
 } from "./clientCells";
+import { ClientSummaryPanel } from "./ClientSummaryPanel";
 import { DASHBOARD } from "./dashboardTheme";
 import { clientHealth } from "./health";
 import type { DashboardView } from "./viewKeys";
@@ -45,6 +46,7 @@ interface UpcomingCall {
   title: string;
   whenLabel: string;
   durationLabel: string | null;
+  clientId: string | null;
 }
 
 function parseUpcomingCall(sessions: Record<string, unknown>[]): UpcomingCall | null {
@@ -73,7 +75,8 @@ function parseUpcomingCall(sessions: Record<string, unknown>[]): UpcomingCall | 
   });
   const durationLabel =
     typeof s.duration_min === "number" && s.duration_min > 0 ? `${s.duration_min} min` : null;
-  return { title, whenLabel, durationLabel };
+  const clientId = typeof s.client_id === "string" && s.client_id.trim() ? s.client_id : null;
+  return { title, whenLabel, durationLabel, clientId };
 }
 
 interface SnapshotCell {
@@ -313,9 +316,11 @@ function NextCallCard({
   call: UpcomingCall | null;
   onOpen: () => void;
 }) {
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
+
   return (
     <section
-      className="rounded-[20px] border p-4 sm:p-5"
+      className="relative rounded-[20px] border p-4 sm:p-5"
       style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
     >
       <div className="flex items-center justify-between gap-3">
@@ -335,29 +340,60 @@ function NextCallCard({
       </div>
 
       {call ? (
-        <div className="mt-4">
-          <p className="text-[14px] font-bold text-[#f5f5f4]">{call.title}</p>
-          <p className="mt-1.5 text-[12.5px] leading-relaxed" style={{ color: DASHBOARD.textSecondary }}>
-            {call.whenLabel}
-          </p>
-          {call.durationLabel ? (
-            <span
-              className="mt-3 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+        <div className="mt-4 flex items-center justify-between">
+          <div>
+            <p className="text-[14px] font-bold text-[#f5f5f4]">
+              {call.title}
+            </p>
+
+            <p
+              className="mt-1.5 text-[12.5px] leading-relaxed"
+              style={{ color: DASHBOARD.textSecondary }}
+            >
+              {call.whenLabel}
+            </p>
+
+            {call.durationLabel && (
+              <span
+                className="mt-3 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                style={{
+                  borderColor: DASHBOARD.borderSubtle,
+                  background: DASHBOARD.elevated,
+                  color: DASHBOARD.textSecondary,
+                }}
+              >
+                {call.durationLabel}
+              </span>
+            )}
+          </div>
+
+          {call.clientId && (
+            <button
+              type="button"
+              onClick={() => setIsPanelOpen(true)}
+              aria-label="See summary"
+              aria-expanded={isPanelOpen}
+              className="shrink-0 rounded-lg border px-3 py-2 text-[12px] font-extrabold transition hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/70"
               style={{
-                borderColor: DASHBOARD.borderSubtle,
+                borderColor: DASHBOARD.borderStrong,
                 background: DASHBOARD.elevated,
-                color: DASHBOARD.textSecondary,
+                color: DASHBOARD.text,
               }}
             >
-              {call.durationLabel}
-            </span>
-          ) : null}
+              See Summary
+            </button>
+          )}
         </div>
       ) : (
         <p className="mt-4 text-[13px]" style={{ color: DASHBOARD.textSecondary }}>
           Nothing scheduled.
         </p>
       )}
+      <ClientSummaryPanel
+        isOpen={isPanelOpen}
+        onClose={() => setIsPanelOpen(false)}
+        clientId={call?.clientId ?? null}
+      />
     </section>
   );
 }
