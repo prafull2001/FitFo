@@ -49,7 +49,7 @@ const TEAM = [
     bio: "Leads go-to-market strategy and growth.",
   },
   {
-    name: "Onkare Gore",
+    name: "Onkar Gore",
     role: "CMO & Head of Media",
     bio: "Leads marketing, media production, and content.",
   },
