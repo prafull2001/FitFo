@@ -92,23 +92,14 @@ function progressCaption(challenge: PublicChallengeSummary): string {
   return `${shownText} / ${formatMetricValueCompact(challenge.target_value, challenge.metric_type)}`;
 }
 
-function TimerBlock({
-  label,
-  value,
-  styles,
-}: {
-  label: string;
-  value: string;
-  styles: ReturnType<typeof createStyles>;
-}) {
-  return (
-    <View style={styles.timerBlock}>
-      <Text style={styles.timerValue} translate={false}>
-        {value}
-      </Text>
-      <Text style={styles.timerLabel}>{label}</Text>
-    </View>
-  );
+function countdownLine(parts: CountdownParts): string {
+  if (parts.ended) return "Ended";
+  const days = Number(parts.days);
+  const hours = Number(parts.hours);
+  const minutes = Number(parts.minutes);
+  if (days > 0) return `${days}d ${hours}h left`;
+  if (hours > 0) return `${hours}h ${minutes}m left`;
+  return `${minutes}m left`;
 }
 
 function ChallengeOfTheWeekCard({
@@ -128,6 +119,10 @@ function ChallengeOfTheWeekCard({
   const fraction = publicChallengeProgress(card);
   const starts = challengeStartsLabel(card);
   const countdown = useChallengeCountdown(starts ? null : card.end_at);
+  const metaBits = [
+    starts || (countdown ? countdownLine(countdown) : null),
+    participantCountLabel(card.participant_count),
+  ].filter(Boolean);
 
   return (
     <Pressable
@@ -136,14 +131,9 @@ function ChallengeOfTheWeekCard({
     >
       <View style={styles.creatorRow}>
         <Image source={card.persona.avatar} style={styles.avatar} />
-        <View style={styles.creatorCopy}>
-          <Text numberOfLines={1} style={styles.hostedBy}>
-            Hosted by
-          </Text>
-          <Text numberOfLines={1} style={styles.creatorName} translate={false}>
-            {card.persona.name}
-          </Text>
-        </View>
+        <Text numberOfLines={1} style={styles.creatorName} translate={false}>
+          {card.persona.name}
+        </Text>
         {joined ? (
           <View style={styles.joinedPill}>
             <Text style={styles.joinedPillText}>Joined</Text>
@@ -159,42 +149,14 @@ function ChallengeOfTheWeekCard({
         )}
       </View>
 
-      <Text numberOfLines={2} style={styles.cardTitle} translate={false}>
-        {card.title}
-      </Text>
-      <Text numberOfLines={2} style={styles.cardGoal} translate={false}>
-        {publicChallengeGoalLine(card)}
-      </Text>
-
-      {starts ? (
-        <View style={styles.startsBanner}>
-          <Ionicons color={styles.timerAccent.color} name="calendar-outline" size={16} />
-          <Text style={styles.startsText} translate={false}>
-            {starts}
-          </Text>
-        </View>
-      ) : countdown ? (
-        <View style={styles.timerWrap}>
-          <Text style={styles.timerHeading}>
-            {countdown.ended ? "Challenge ended" : "Time left"}
-          </Text>
-          <View style={styles.timerRow}>
-            <TimerBlock label="Days" value={countdown.days} styles={styles} />
-            <Text style={styles.timerColon} translate={false}>
-              :
-            </Text>
-            <TimerBlock label="Hrs" value={countdown.hours} styles={styles} />
-            <Text style={styles.timerColon} translate={false}>
-              :
-            </Text>
-            <TimerBlock label="Min" value={countdown.minutes} styles={styles} />
-            <Text style={styles.timerColon} translate={false}>
-              :
-            </Text>
-            <TimerBlock label="Sec" value={countdown.seconds} styles={styles} />
-          </View>
-        </View>
-      ) : null}
+      <View style={styles.copyBlock}>
+        <Text numberOfLines={2} style={styles.cardTitle} translate={false}>
+          {card.title}
+        </Text>
+        <Text numberOfLines={1} style={styles.cardGoal} translate={false}>
+          {publicChallengeGoalLine(card)}
+        </Text>
+      </View>
 
       {joined ? (
         <View style={styles.progressBlock}>
@@ -212,9 +174,11 @@ function ChallengeOfTheWeekCard({
         </View>
       ) : null}
 
-      <Text style={styles.cardMeta} translate={false}>
-        {participantCountLabel(card.participant_count)}
-      </Text>
+      {metaBits.length > 0 ? (
+        <Text style={styles.cardMeta} translate={false}>
+          {metaBits.join("  ·  ")}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -328,9 +292,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 16,
     },
     card: {
-      borderRadius: 22,
-      paddingHorizontal: 18,
-      paddingVertical: 18,
+      borderRadius: 18,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
       backgroundColor: theme.colors.surface,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: theme.colors.borderSoft,
@@ -340,146 +304,79 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     creatorRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
+      gap: 10,
     },
     avatar: {
-      width: 48,
-      height: 48,
-      borderRadius: 24,
+      width: 28,
+      height: 28,
+      borderRadius: 14,
       backgroundColor: theme.colors.surfaceMuted,
     },
-    creatorCopy: { flex: 1, minWidth: 0, gap: 2 },
-    hostedBy: {
-      color: theme.colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 12,
-    },
     creatorName: {
+      flex: 1,
+      minWidth: 0,
       color: theme.colors.textPrimary,
       fontFamily: F.semiBold,
-      fontSize: 16,
+      fontSize: 14,
     },
     joinButton: {
       backgroundColor: theme.colors.primary,
       borderRadius: 999,
-      paddingHorizontal: 18,
-      paddingVertical: 10,
-      minWidth: 72,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
       alignItems: "center",
     },
     joinButtonDisabled: { opacity: 0.5 },
-    joinButtonText: { color: "#FFFFFF", fontFamily: F.bold, fontSize: 13 },
+    joinButtonText: { color: "#FFFFFF", fontFamily: F.bold, fontSize: 12 },
     joinedPill: {
       borderRadius: 999,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
       backgroundColor: theme.colors.coachAccentSoft,
-      minWidth: 52,
       alignItems: "center",
     },
     joinedPillText: {
       color: theme.colors.primary,
       fontFamily: F.bold,
-      fontSize: 12,
+      fontSize: 11,
     },
+    copyBlock: { gap: 4 },
     cardTitle: {
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
-      fontSize: 22,
-      letterSpacing: -0.4,
-      lineHeight: 28,
+      fontSize: 18,
+      letterSpacing: -0.3,
+      lineHeight: 23,
     },
     cardGoal: {
       color: theme.colors.textSecondary,
       fontFamily: F.regular,
-      fontSize: 15,
-      lineHeight: 21,
-    },
-    timerWrap: {
-      marginTop: 4,
-      gap: 10,
-      paddingTop: 4,
-    },
-    timerHeading: {
-      color: theme.colors.textMuted,
-      fontFamily: F.semiBold,
-      fontSize: 12.5,
-      letterSpacing: 0.2,
-      textTransform: "uppercase",
-    },
-    timerRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 4,
-    },
-    timerBlock: {
-      flex: 1,
-      alignItems: "center",
-      gap: 4,
-      paddingVertical: 12,
-      borderRadius: 14,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    timerValue: {
-      color: theme.colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 22,
-      letterSpacing: -0.5,
-      fontVariant: ["tabular-nums"],
-    },
-    timerLabel: {
-      color: theme.colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 11,
-    },
-    timerColon: {
-      color: theme.colors.textMuted,
-      fontFamily: F.bold,
-      fontSize: 18,
-      marginBottom: 14,
-    },
-    timerAccent: {
-      color: theme.colors.primary,
-    },
-    startsBanner: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      paddingVertical: 12,
-      paddingHorizontal: 14,
-      borderRadius: 14,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    startsText: {
-      color: theme.colors.textPrimary,
-      fontFamily: F.semiBold,
-      fontSize: 14,
+      fontSize: 13,
+      lineHeight: 18,
     },
     progressBlock: {
-      gap: 8,
-      marginTop: 2,
+      gap: 6,
     },
     progressTrack: {
-      height: 6,
+      height: 4,
       borderRadius: 999,
       backgroundColor: theme.colors.borderSoft,
       overflow: "hidden",
     },
     progressFill: {
-      height: 6,
+      height: 4,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
     },
     progressCaption: {
       color: theme.colors.primary,
       fontFamily: F.semiBold,
-      fontSize: 13,
+      fontSize: 12,
     },
     cardMeta: {
       color: theme.colors.textMuted,
       fontFamily: F.medium,
-      fontSize: 12.5,
+      fontSize: 12,
     },
     emptyCard: {
       borderRadius: 22,
