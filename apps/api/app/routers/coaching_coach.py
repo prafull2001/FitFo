@@ -5,9 +5,10 @@ header via `require_coach`. GET or POST (the SPA uses both); `?client_id=` switc
 to the single-client deep dive.
 """
 
+import json
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 from fastapi import (
     APIRouter,
@@ -22,7 +23,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.services import (
@@ -33,6 +34,7 @@ from app.services import (
     coaching_creator_brain,
     coaching_marketing_batches,
     coaching_nutrition_service,
+    coaching_precall,
     coaching_program_notes,
     coaching_nurture_drafts,
     coaching_reply_suggest,
@@ -2371,6 +2373,44 @@ def me_cohort(
         raise HTTPException(
             status_code=500, detail=f"me_cohort_handler_crash: {exc}"
         ) from exc
+
+
+@router.get("/precall-summary/stream")
+def precall_summary_stream(
+    coach: Dict[str, Any] = Depends(require_coach),
+    client_id: str = Query(...),
+) -> StreamingResponse:
+    """Streams an AI-generated pre-call recap for a client as SSE.
+
+    Generated fresh on every call — nothing is persisted server-side. The
+    caller (the coach dashboard) is responsible for any client-side caching.
+    """
+    try:
+        context = coaching_precall.get_precall_context(coach, client_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if context is None:
+        raise HTTPException(status_code=404, detail="client_not_found")
+
+    async def event_stream() -> AsyncIterator[bytes]:
+        try:
+            async for token in coaching_precall.stream_precall_summary(context):
+                yield f"event: chunk\ndata: {json.dumps({'text': token})}\n\n".encode("utf-8")
+        except Exception as exc:
+            _LOG.exception("precall_summary_stream_failed client_id=%s", client_id)
+            yield f"event: error\ndata: {json.dumps({'detail': str(exc)[:300]})}\n\n".encode("utf-8")
+            return
+        yield f"event: done\ndata: {json.dumps({})}\n\n".encode("utf-8")
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 # ─── Program / workout assignment ───────────────────────────────────────

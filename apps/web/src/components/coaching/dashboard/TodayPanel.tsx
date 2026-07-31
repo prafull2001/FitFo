@@ -46,6 +46,7 @@ interface UpcomingCall {
   title: string;
   whenLabel: string;
   durationLabel: string | null;
+  clientId: string | null;
 }
 
 function parseUpcomingCall(sessions: Record<string, unknown>[]): UpcomingCall | null {
@@ -74,7 +75,8 @@ function parseUpcomingCall(sessions: Record<string, unknown>[]): UpcomingCall | 
   });
   const durationLabel =
     typeof s.duration_min === "number" && s.duration_min > 0 ? `${s.duration_min} min` : null;
-  return { title, whenLabel, durationLabel };
+  const clientId = typeof s.client_id === "string" && s.client_id.trim() ? s.client_id : null;
+  return { title, whenLabel, durationLabel, clientId };
 }
 
 interface SnapshotCell {
@@ -360,27 +362,33 @@ function NextCallCard({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsPanelOpen(true)}
-            aria-label="See summary"
-            aria-expanded={isPanelOpen}
-            className="shrink-0 rounded-lg border px-3 py-2 text-[12px] font-extrabold transition hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/70"
-            style={{
-              borderColor: DASHBOARD.borderStrong,
-              background: DASHBOARD.elevated,
-              color: DASHBOARD.text,
-            }}
-          >
-            See Summary
-          </button>
+          {call.clientId && (
+            <button
+              type="button"
+              onClick={() => setIsPanelOpen(true)}
+              aria-label="See summary"
+              aria-expanded={isPanelOpen}
+              className="shrink-0 rounded-lg border px-3 py-2 text-[12px] font-extrabold transition hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/70"
+              style={{
+                borderColor: DASHBOARD.borderStrong,
+                background: DASHBOARD.elevated,
+                color: DASHBOARD.text,
+              }}
+            >
+              See Summary
+            </button>
+          )}
         </div>
       ) : (
         <p className="mt-4 text-[13px]" style={{ color: DASHBOARD.textSecondary }}>
           Nothing scheduled.
         </p>
       )}
-      <ClientSummaryPanel isOpen={isPanelOpen} onClose={() => setIsPanelOpen(false)} />
+      <ClientSummaryPanel
+        isOpen={isPanelOpen}
+        onClose={() => setIsPanelOpen(false)}
+        clientId={call?.clientId ?? null}
+      />
     </section>
   );
 }
