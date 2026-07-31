@@ -13007,6 +13007,9 @@ export default function App() {
         visible={hubQuickAccessBaseVisible && isSavedLibraryVisible}
       >
         <SavedLibraryScreen
+          accessToken={accessToken}
+          coachId={hubPlanCoach?.id ?? null}
+          coachName={hubPlanCoach?.brand_name || hubPlanCoach?.name || null}
           completedWorkouts={completedWorkouts}
           deletingCompletedWorkoutId={deletingCompletedWorkoutId}
           historyError={completedWorkoutsError}

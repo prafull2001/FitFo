@@ -21,12 +21,15 @@ import {
   fetchCohort,
   fetchCoachLiveCallNotes,
   fetchCoachLiveSessions,
+  fetchScheduledCalls,
   processCoachLiveNotes,
   reannounceCoachLiveSession,
+  startScheduledCall,
   updateCoachLiveSession,
   type CohortClient,
   type CoachLiveCallNotes,
   type CoachLiveSession,
+  type ScheduledCall,
 } from "@/lib/coachingApi";
 import { DASHBOARD } from "./dashboardTheme";
 
@@ -176,6 +179,34 @@ function isOneOnOneEligible(c: CohortClient): boolean {
   return true;
 }
 
+/**
+ * "Up next" spans both call models: community live sessions and the 1:1
+ * appointments booked over in Schedule. A coach should not have to check two
+ * screens to know what is coming.
+ */
+type UpNextItem =
+  | { kind: "live"; at: string; session: CoachLiveSession }
+  | { kind: "oneToOne"; at: string; call: ScheduledCall };
+
+const OPEN_SCHEDULED = new Set(["pending", "confirmed"]);
+
+/** Open 1:1s that have not already finished, soonest first. */
+function pickUpcomingOneToOnes(calls: ScheduledCall[]): ScheduledCall[] {
+  const now = Date.now();
+  return calls
+    .filter((c) => OPEN_SCHEDULED.has(String(c.status)))
+    .filter((c) => {
+      const start = new Date(c.scheduled_start_at).getTime();
+      if (Number.isNaN(start)) return false;
+      return start + (c.duration_minutes || 30) * 60_000 >= now;
+    })
+    .sort(
+      (a, b) =>
+        new Date(a.scheduled_start_at).getTime() -
+        new Date(b.scheduled_start_at).getTime(),
+    );
+}
+
 function pickUpcomingScheduled(sessions: CoachLiveSession[]): CoachLiveSession[] {
   const now = Date.now();
   return sessions
@@ -211,11 +242,14 @@ type Props = {
   notesRefreshKey: number;
   /** Open live studio (title / public / HD) without going live yet. */
   onOpenCommunityStudio: (opts?: { title?: string; isPublic?: boolean }) => void;
+  /** Jump to Schedule, where a 1:1 is rescheduled or cancelled. */
+  onNavigateToSchedule?: () => void;
 };
 
 export function CallsHub({
   notesRefreshKey,
   onOpenCommunityStudio,
+  onNavigateToSchedule,
 }: Props) {
   const [modal, setModal] = useState<Modal>(null);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -223,6 +257,12 @@ export function CallsHub({
 
   const [scheduled, setScheduled] = useState<CoachLiveSession[]>([]);
   const [scheduledLoading, setScheduledLoading] = useState(true);
+  const [oneToOnes, setOneToOnes] = useState<ScheduledCall[]>([]);
+  const [oneToOnesLoading, setOneToOnesLoading] = useState(true);
+  /** A 1:1 appointment being turned into a live ring from this screen. */
+  const [ringingScheduled, setRingingScheduled] = useState<ScheduledCall | null>(
+    null,
+  );
   const [schedActionId, setSchedActionId] = useState<string | null>(null);
   const [reannounceNote, setReannounceNote] = useState<string | null>(null);
 
@@ -261,6 +301,18 @@ export function CallsHub({
     }
   }, []);
 
+  const loadOneToOnes = useCallback(async () => {
+    try {
+      const payload = await fetchScheduledCalls();
+      setOneToOnes(pickUpcomingOneToOnes(payload.calls ?? []));
+    } catch {
+      // The rail still has value with just live sessions; stay quiet.
+      setOneToOnes([]);
+    } finally {
+      setOneToOnesLoading(false);
+    }
+  }, []);
+
   const loadRecent = useCallback(async () => {
     setRecentError(null);
     try {
@@ -286,13 +338,37 @@ export function CallsHub({
 
   useEffect(() => {
     void loadScheduled();
+    void loadOneToOnes();
     void loadRecent();
     void loadPeople();
-  }, [loadScheduled, loadRecent, loadPeople]);
+  }, [loadScheduled, loadOneToOnes, loadRecent, loadPeople]);
 
   useEffect(() => {
     void loadRecent();
   }, [notesRefreshKey, loadRecent]);
+
+  /** Both call models on one timeline, soonest first. */
+  const upNext = useMemo<UpNextItem[]>(() => {
+    const items: UpNextItem[] = [
+      ...scheduled
+        .filter((s) => s.scheduled_start_at)
+        .map((s) => ({
+          kind: "live" as const,
+          at: String(s.scheduled_start_at),
+          session: s,
+        })),
+      ...oneToOnes.map((c) => ({
+        kind: "oneToOne" as const,
+        at: c.scheduled_start_at,
+        call: c,
+      })),
+    ];
+    return items.sort(
+      (a, b) => new Date(a.at).getTime() - new Date(b.at).getTime(),
+    );
+  }, [scheduled, oneToOnes]);
+
+  const upNextLoading = scheduledLoading || oneToOnesLoading;
 
   useEffect(() => {
     const pending = recent.some((s) =>
@@ -568,6 +644,28 @@ export function CallsHub({
         />
       ) : null}
 
+      {/* Starting from here still goes through the appointment, so the row
+          records started_at and links the private call it spawned. */}
+      {ringingScheduled ? (
+        <CoachPrivateCallOverlay
+          open
+          clientId={ringingScheduled.client_id}
+          peerLabel={ringingScheduled.client_name?.trim() || "Client"}
+          mediaMode={ringingScheduled.media_mode === "audio" ? "audio" : "video"}
+          cohortClient={
+            people.find((c) => c.id === ringingScheduled.client_id) ?? null
+          }
+          startCall={async () => {
+            const res = await startScheduledCall(ringingScheduled.id);
+            return res.call;
+          }}
+          onClose={() => {
+            setRingingScheduled(null);
+            void loadOneToOnes();
+          }}
+        />
+      ) : null}
+
       {/* Primary call actions */}
       <div
         className="mb-8 flex flex-col gap-4 rounded-xl border p-5 sm:flex-row sm:items-center sm:justify-between"
@@ -584,7 +682,8 @@ export function CallsHub({
             className="mt-1 text-[13.5px] leading-relaxed"
             style={{ color: DASHBOARD.textSecondary }}
           >
-            Start any call now. Community calls can also be scheduled.
+            Start any call now, or schedule a community one. Book a 1-on-1 over
+            in Schedule.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -628,17 +727,94 @@ export function CallsHub({
           </p>
         ) : null}
 
-        {scheduledLoading ? (
+        {upNextLoading ? (
           <p className="text-sm" style={{ color: DASHBOARD.textMuted }}>
             Loading upcoming…
           </p>
-        ) : scheduled.length === 0 ? (
+        ) : upNext.length === 0 ? (
           <p className="py-1 text-sm" style={{ color: DASHBOARD.textMuted }}>
             No calls scheduled.
           </p>
         ) : (
           <div className="flex flex-wrap gap-3.5">
-            {scheduled.map((item) => {
+            {upNext.map((entry) => {
+              if (entry.kind === "oneToOne") {
+                const call = entry.call;
+                const pending = call.status === "pending";
+                const who = call.client_name?.trim() || "Client";
+                return (
+                  <div
+                    key={`1v1-${call.id}`}
+                    className="flex min-w-[230px] flex-1 flex-col gap-3.5 rounded-xl border p-5"
+                    style={cardStyle}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl"
+                        style={iconChipStyle}
+                      >
+                        <User size={17} />
+                      </span>
+                      <span
+                        className="text-[13px] font-medium"
+                        style={{ color: DASHBOARD.textSecondary }}
+                      >
+                        {formatWhen(call.scheduled_start_at)}
+                      </span>
+                    </div>
+                    <div>
+                      <div
+                        className="mb-0.5 text-[15px] font-bold tracking-tight"
+                        style={{ color: DASHBOARD.text }}
+                      >
+                        {who}
+                      </div>
+                      <div
+                        className="text-[12.5px]"
+                        style={{ color: DASHBOARD.textFaint }}
+                      >
+                        {call.duration_minutes} min · 1-on-1
+                        {pending ? " · waiting on client" : ""}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {call.can_start && !pending ? (
+                        <button
+                          type="button"
+                          onClick={() => setRingingScheduled(call)}
+                          className={btnPrimary}
+                          style={{ background: DASHBOARD.accent }}
+                        >
+                          <Video size={14} />
+                          Start
+                        </button>
+                      ) : (
+                        <span
+                          className="text-[12.5px] font-semibold"
+                          style={{ color: DASHBOARD.yellow }}
+                        >
+                          Waiting on {who.split(" ")[0]}
+                        </span>
+                      )}
+                      {/* Reschedule and cancel live in Schedule so there is one
+                          place that owns an appointment's lifecycle. */}
+                      {onNavigateToSchedule ? (
+                        <button
+                          type="button"
+                          onClick={onNavigateToSchedule}
+                          className={btnQuiet}
+                          style={{ color: DASHBOARD.textSecondary }}
+                        >
+                          <CalendarDays size={14} />
+                          Manage in Schedule
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              }
+
+              const item = entry.session;
               const busy = schedActionId === item.id;
               return (
                 <div
@@ -1157,7 +1333,9 @@ export function CallsHub({
                       id="calls-schedule-title"
                       className="m-0 text-[19px] font-bold tracking-tight"
                     >
-                      {editingSessionId ? "Edit call" : "Schedule a community call"}
+                      {editingSessionId
+                        ? "Edit community call"
+                        : "Schedule a community call"}
                     </h2>
                     <p className="mt-1 text-[13.5px]" style={{ color: DASHBOARD.textSecondary }}>
                       Pick a date and time, then choose who gets the announcement.

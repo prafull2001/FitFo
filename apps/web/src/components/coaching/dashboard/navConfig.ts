@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Brain,
   BriefcaseBusiness,
+  CalendarDays,
   Globe2,
   ImagePlus,
   Inbox,
@@ -38,6 +39,8 @@ export function buildNavSections(opts: {
   clientsAtRisk: number;
   plansNeedingReview: number;
   missingDailyLogs?: number;
+  /** Scheduled calls still waiting on a client to confirm. */
+  callsAwaitingClient?: number;
   brainEnabled: boolean;
 }): NavSection[] {
   const coaching: NavItem[] = [
@@ -58,6 +61,13 @@ export function buildNavSections(opts: {
       matchViews: ["checkins", "plans"],
     },
     { key: "calls", label: "Calls", icon: Video },
+    {
+      key: "schedule",
+      label: "Schedule",
+      icon: CalendarDays,
+      count: opts.callsAwaitingClient,
+      badgeTone: "accent",
+    },
   ];
 
   const tools: NavItem[] = [
@@ -124,6 +134,7 @@ export const VIEW_TITLES: Record<DashboardView, string> = {
   checkins: "Check-ins",
   plans: "Plans",
   calls: "Calls",
+  schedule: "Schedule",
   webinars: "Growth",
   brain: "Brain",
   growth: "Growth",
@@ -140,6 +151,7 @@ export const VIEW_CATEGORIES: Record<DashboardView, string> = {
   checkins: "Coach clients",
   plans: "Coach clients",
   calls: "Coach clients",
+  schedule: "Coach clients",
   webinars: "Build your business",
   brain: "Build your business",
   growth: "Build your business",

@@ -579,6 +579,219 @@ def notify_private_call_ringing(
     )
 
 
+def _client_name(client_id: str) -> str:
+    """Client's display name for coach-facing copy (preferred > name)."""
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_clients")
+            .select("name, preferred_name")
+            .eq("id", client_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            row = rows[0]
+            name = str(row.get("preferred_name") or row.get("name") or "").strip()
+            if name:
+                return name
+    except Exception:
+        pass
+    return "A client"
+
+
+def notify_client_call_scheduled(
+    *,
+    coach_id: str,
+    profile_id: str,
+    client_id: str,
+    scheduled_call_id: str,
+    scheduled_start_at: Optional[str],
+    needs_approval: bool,
+) -> None:
+    """Coach booked a 1:1 call. Ask the client to confirm, or just tell them."""
+    if not profile_id or not scheduled_call_id:
+        return
+    coach_label = _coach_name(coach_id)
+    when = _format_scheduled_when(scheduled_start_at)
+    if needs_approval:
+        title = f"{coach_label} wants to schedule a call"
+        body = f"Tap to confirm {when}." if when else "Tap to confirm the time."
+    else:
+        title = f"{coach_label} scheduled a call"
+        body = f"You're booked for {when}." if when else "Check your schedule for the time."
+    create_notification(
+        client_id=client_id,
+        kind="scheduled_call_requested" if needs_approval else "scheduled_call_booked",
+        title=title,
+        body=body,
+        link_path="/coaching",
+    )
+    _push_to_profile(
+        profile_id,
+        title=title,
+        body=body,
+        data={
+            "type": "coaching_scheduled_call",
+            "kind": "scheduled-call",
+            "scheduledCallId": scheduled_call_id,
+            "coachId": coach_id,
+            "needsApproval": needs_approval,
+        },
+    )
+
+
+def notify_client_call_rescheduled(
+    *,
+    coach_id: str,
+    profile_id: str,
+    client_id: str,
+    scheduled_call_id: str,
+    scheduled_start_at: Optional[str],
+    needs_approval: bool,
+) -> None:
+    """Coach moved a booked call to a new time."""
+    if not profile_id or not scheduled_call_id:
+        return
+    coach_label = _coach_name(coach_id)
+    when = _format_scheduled_when(scheduled_start_at)
+    title = f"{coach_label} moved your call"
+    if needs_approval:
+        body = f"New time is {when}. Tap to confirm." if when else "Tap to confirm the new time."
+    else:
+        body = f"New time is {when}." if when else "Check your schedule for the new time."
+    create_notification(
+        client_id=client_id,
+        kind="scheduled_call_moved",
+        title=title,
+        body=body,
+        link_path="/coaching",
+    )
+    _push_to_profile(
+        profile_id,
+        title=title,
+        body=body,
+        data={
+            "type": "coaching_scheduled_call",
+            "kind": "scheduled-call",
+            "scheduledCallId": scheduled_call_id,
+            "coachId": coach_id,
+            "needsApproval": needs_approval,
+        },
+    )
+
+
+def notify_coach_call_response(
+    *,
+    coach_id: str,
+    client_id: str,
+    scheduled_call_id: str,
+    scheduled_start_at: Optional[str],
+    accepted: bool,
+) -> None:
+    """Client accepted or declined a call the coach asked them to confirm."""
+    if not coach_id or not scheduled_call_id:
+        return
+    name = _client_name(client_id)
+    when = _format_scheduled_when(scheduled_start_at)
+    if accepted:
+        title = f"{name} confirmed your call"
+        body = f"Locked in for {when}." if when else "The call is locked in."
+    else:
+        title = f"{name} declined your call"
+        body = f"They can't do {when}. Pick another time." if when else "Pick another time."
+    create_notification(
+        coach_id=coach_id,
+        client_id=client_id,
+        kind="scheduled_call_accepted" if accepted else "scheduled_call_declined",
+        title=title,
+        body=body,
+        link_path="/coaching/dashboard?view=schedule",
+    )
+    profile_id = _coach_profile_id(coach_id)
+    if profile_id:
+        _push_to_profile(
+            profile_id,
+            title=title,
+            body=body,
+            data={
+                "type": "coaching_scheduled_call_response",
+                "scheduledCallId": scheduled_call_id,
+                "client_id": client_id,
+                "accepted": accepted,
+            },
+        )
+
+
+def notify_scheduled_call_cancelled(
+    *,
+    coach_id: str,
+    client_id: str,
+    profile_id: str,
+    scheduled_call_id: str,
+    scheduled_start_at: Optional[str],
+    cancelled_by: str,
+) -> None:
+    """Tell the other side a booked call is off."""
+    if not scheduled_call_id:
+        return
+    when = _format_scheduled_when(scheduled_start_at)
+    if cancelled_by == "coach":
+        # Coach called it off, so the client is the one who needs to know.
+        if not profile_id:
+            return
+        coach_label = _coach_name(coach_id)
+        title = f"{coach_label} cancelled your call"
+        body = f"The {when} call is off." if when else "The call is off."
+        create_notification(
+            client_id=client_id,
+            kind="scheduled_call_cancelled",
+            title=title,
+            body=body,
+            link_path="/coaching",
+        )
+        _push_to_profile(
+            profile_id,
+            title=title,
+            body=body,
+            data={
+                "type": "coaching_scheduled_call",
+                "kind": "scheduled-call",
+                "scheduledCallId": scheduled_call_id,
+                "coachId": coach_id,
+                "cancelled": True,
+            },
+        )
+        return
+
+    name = _client_name(client_id)
+    title = f"{name} cancelled your call"
+    body = f"The {when} call is off." if when else "The call is off."
+    create_notification(
+        coach_id=coach_id,
+        client_id=client_id,
+        kind="scheduled_call_cancelled",
+        title=title,
+        body=body,
+        link_path="/coaching/dashboard?view=schedule",
+    )
+    coach_profile_id = _coach_profile_id(coach_id)
+    if coach_profile_id:
+        _push_to_profile(
+            coach_profile_id,
+            title=title,
+            body=body,
+            data={
+                "type": "coaching_scheduled_call_response",
+                "scheduledCallId": scheduled_call_id,
+                "client_id": client_id,
+                "cancelled": True,
+            },
+        )
+
+
 def notify_client_nutrition_ready(*, profile_id: str, client_id: str) -> None:
     """Let a client know their coach published a nutrition / meal plan."""
     title = "Your coach sent your nutrition plan"
@@ -701,4 +914,74 @@ def mark_plan_needs_review_read(*, coach_id: str, client_id: str) -> None:
             coach_id,
             client_id,
             exc,
+        )
+
+
+def notify_call_starting_soon(
+    *,
+    coach_id: str,
+    profile_id: str,
+    client_id: str,
+    scheduled_call_id: str,
+    scheduled_start_at: Optional[str],
+    minutes_until: int,
+) -> None:
+    """Nudge both sides shortly before a confirmed 1:1 begins.
+
+    Sent once per appointment; ``reminder_sent_at`` on the row is the guard.
+    Both parties get it because either one forgetting wastes the slot.
+    """
+    if not scheduled_call_id:
+        return
+    coach_label = _coach_name(coach_id)
+    lead = (
+        "in a few minutes"
+        if minutes_until <= 1
+        else f"in {minutes_until} minutes"
+    )
+
+    if profile_id:
+        title = f"Call with {coach_label} {lead}"
+        body = "Tap when you're ready to join."
+        create_notification(
+            client_id=client_id,
+            kind="scheduled_call_reminder",
+            title=title,
+            body=body,
+            link_path="/coaching",
+        )
+        _push_to_profile(
+            profile_id,
+            title=title,
+            body=body,
+            data={
+                "type": "coaching_scheduled_call_reminder",
+                "kind": "scheduled-call",
+                "scheduledCallId": scheduled_call_id,
+                "coachId": coach_id,
+            },
+        )
+
+    coach_profile_id = _coach_profile_id(coach_id)
+    name = _client_name(client_id)
+    coach_title = f"Call with {name} {lead}"
+    coach_body = "Open the dashboard to start it."
+    create_notification(
+        coach_id=coach_id,
+        client_id=client_id,
+        kind="scheduled_call_reminder",
+        title=coach_title,
+        body=coach_body,
+        link_path="/coaching/dashboard?view=schedule",
+    )
+    if coach_profile_id:
+        _push_to_profile(
+            coach_profile_id,
+            title=coach_title,
+            body=coach_body,
+            data={
+                "type": "coaching_scheduled_call_reminder",
+                "scheduledCallId": scheduled_call_id,
+                "client_id": client_id,
+            },
         )

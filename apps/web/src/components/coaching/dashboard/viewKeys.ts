@@ -5,6 +5,7 @@ export type DashboardView =
   | "checkins"
   | "plans"
   | "calls"
+  | "schedule"
   | "webinars"
   | "brain"
   | "growth"
@@ -27,6 +28,7 @@ const VIEW_INTENTS: Record<DashboardView, DashboardIntent> = {
   checkins: "coaching",
   plans: "coaching",
   calls: "coaching",
+  schedule: "coaching",
   webinars: "business",
   brain: "business",
   growth: "business",
@@ -52,6 +54,8 @@ const LEGACY: Record<string, DashboardView> = {
   programs: "plans",
   plans: "plans",
   calls: "calls",
+  schedule: "schedule",
+  appointments: "schedule",
   webinars: "webinars",
   "webinar-followups": "webinars",
   followups: "webinars",

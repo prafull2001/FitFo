@@ -17,6 +17,7 @@ import { fetchClientDailyDashboard } from "../../lib/api";
 import type { CoachingProgram, CoachingProgramCardioSession } from "../../types";
 import { resolveCoachingWorkoutToStart } from "../../lib/coachingProgramPlan";
 import { HubCoachHeader } from "./HubCoachHeader";
+import { ScheduledCallCard } from "./ScheduledCallCard";
 import { formatIntakeGoal } from "../../lib/coachIntakeDisplay";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 
@@ -322,6 +323,14 @@ export function TodayScreen({
           onMessagePress={onOpenCoach}
         />
       ) : null}
+
+      <ScheduledCallCard
+        accessToken={accessToken}
+        active={active}
+        coachId={coachId}
+        coachName={hubCoach?.name ?? null}
+        themeMode={themeMode}
+      />
 
       {/* HERO — do this now */}
       <HeroCard
