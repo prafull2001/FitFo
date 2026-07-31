@@ -81,7 +81,7 @@
 
     /* ================= HERO ================= */
     /* Deep-water gradient sits behind the video, so the hero still looks
-       intentional before nirv-bg.mp4 / nirv-bg-poster.jpg are dropped in. */
+       intentional before /assets/nirv.mp4 loads. */
     .hero{
       position:relative; min-height:100svh; display:flex; align-items:flex-end; overflow:hidden;
       background:linear-gradient(185deg, #0E2433 0%, #0A1A26 55%, #07121B 100%);
@@ -313,7 +313,7 @@
   </header>
 
   <section class="hero" id="top" style="padding:0;">
-    <video src="/nirv/nirv-bg.mp4" poster="/nirv/nirv-bg-poster.jpg" autoplay muted loop playsinline webkit-playsinline disableremoteplayback disablepictureinpicture preload="auto" onerror="this.style.display='none'"></video>
+    <video src="/assets/nirv.mp4" autoplay muted loop playsinline webkit-playsinline disableremoteplayback disablepictureinpicture preload="auto" onerror="this.style.display='none'"></video>
     <div class="shade"></div>
     <div class="wrap hero-in">
       <span class="label hero-kicker">1-on-1 Swim Coaching</span>
