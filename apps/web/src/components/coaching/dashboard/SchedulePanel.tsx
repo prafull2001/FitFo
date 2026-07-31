@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   CalendarPlus,
@@ -57,13 +57,35 @@ function buildMonthGrid(monthStart: Date): Date[] {
   });
 }
 
-type ScheduleView = "day" | "week" | "month";
+type ScheduleView = "week" | "month";
 
 const VIEW_OPTIONS: { key: ScheduleView; label: string }[] = [
-  { key: "day", label: "Day" },
   { key: "week", label: "Week" },
   { key: "month", label: "Month" },
 ];
+
+/** Pixels per hour in the week time grid. 24h => 1272px of scrollable day. */
+const HOUR_HEIGHT = 53;
+/** Width of the hour-label gutter down the left of the week grid. */
+const TIME_GUTTER_PX = 52;
+/** Where the grid scrolls to on open, so the morning is in view but 6am is reachable. */
+const INITIAL_SCROLL_HOUR = 7;
+
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+
+function hourLabel(hour: number): string {
+  if (hour === 0) return "";
+  const suffix = hour < 12 ? "AM" : "PM";
+  const display = hour % 12 === 0 ? 12 : hour % 12;
+  return `${display} ${suffix}`;
+}
+
+/** Minutes from local midnight, used to place an event in the time grid. */
+function minutesIntoDay(iso: string): number {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 0;
+  return d.getHours() * 60 + d.getMinutes();
+}
 
 /** Sunday to Saturday for the week containing `anchor`. */
 export function buildWeekDays(anchor: Date): Date[] {
@@ -162,7 +184,13 @@ export function SchedulePanel({
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const [view, setView] = useState<ScheduleView>("month");
+  const [view, setView] = useState<ScheduleView>("week");
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  // Drives the "now" line. Re-ticks every minute so it does not drift.
+  const [nowMinutes, setNowMinutes] = useState(() => {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  });
   const [monthStart, setMonthStart] = useState(() => {
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -262,13 +290,6 @@ export function SchedulePanel({
         year: "numeric",
       });
     }
-    if (view === "day") {
-      return dateFromKey(selectedKey).toLocaleDateString(undefined, {
-        weekday: "long",
-        month: "long",
-        day: "numeric",
-      });
-    }
     const first = weekDays[0];
     const last = weekDays[6];
     const sameMonth = first.getMonth() === last.getMonth();
@@ -292,12 +313,26 @@ export function SchedulePanel({
       );
       return;
     }
-    const step = view === "week" ? 7 : 1;
     const next = dateFromKey(selectedKey);
-    next.setDate(next.getDate() + delta * step);
+    next.setDate(next.getDate() + delta * 7);
     setSelectedKey(dateKeyOf(next));
     setMonthStart(new Date(next.getFullYear(), next.getMonth(), 1));
   };
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const d = new Date();
+      setNowMinutes(d.getHours() * 60 + d.getMinutes());
+    }, 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Open the week on the working day rather than at midnight.
+  useEffect(() => {
+    if (view !== "week" || loading) return;
+    const el = gridRef.current;
+    if (el) el.scrollTop = INITIAL_SCROLL_HOUR * HOUR_HEIGHT;
+  }, [view, loading]);
 
   const goToToday = () => {
     const now = new Date();
@@ -589,103 +624,196 @@ export function SchedulePanel({
               ) : null}
 
               {view === "week" ? (
-                <div className="grid grid-cols-7 gap-1.5">
-                  {weekDays.map((day) => {
-                    const key = dateKeyOf(day);
-                    const dayCalls = openByDay.get(key) ?? [];
-                    const isSelected = key === selectedKey;
-                    const isToday = key === todayKey;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setSelectedKey(key)}
-                        aria-pressed={isSelected}
-                        aria-label={`${day.toDateString()}, ${dayCalls.length} call${
-                          dayCalls.length === 1 ? "" : "s"
-                        }`}
-                        className="flex min-h-[132px] flex-col gap-1.5 rounded-[10px] border p-2 text-left transition hover:bg-white/[0.05]"
-                        style={{
-                          borderColor: isSelected
-                            ? DASHBOARD.accent
-                            : DASHBOARD.border,
-                          background: isSelected
-                            ? DASHBOARD.accentMutedBg
-                            : isToday
-                              ? DASHBOARD.grayBg
-                              : "transparent",
-                        }}
-                      >
-                        <span
-                          className="text-[10.5px] font-bold uppercase tracking-[0.08em]"
-                          style={{ color: DASHBOARD.textFaint }}
+                <div>
+                  {/* Day headers stay put; only the hour grid below scrolls. */}
+                  <div
+                    className="grid border-b pb-2"
+                    style={{
+                      gridTemplateColumns: `${TIME_GUTTER_PX}px repeat(7, minmax(0,1fr))`,
+                      borderColor: DASHBOARD.border,
+                    }}
+                  >
+                    <span />
+                    {weekDays.map((day) => {
+                      const key = dateKeyOf(day);
+                      const isToday = key === todayKey;
+                      const isSelected = key === selectedKey;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setSelectedKey(key)}
+                          aria-pressed={isSelected}
+                          className="flex flex-col items-center gap-1 rounded-[8px] py-1 transition hover:bg-white/[0.05]"
                         >
-                          {WEEKDAYS[day.getDay()]}
-                        </span>
-                        <span
-                          className="text-[15px]"
-                          style={{
-                            color: DASHBOARD.text,
-                            fontWeight: isToday || isSelected ? 700 : 400,
-                          }}
-                        >
-                          {day.getDate()}
-                        </span>
-                        <span className="flex flex-col gap-1">
-                          {dayCalls.slice(0, 3).map((call) => (
-                            <span
-                              key={call.id}
-                              className="flex flex-col rounded-[6px] px-1.5 py-1 text-[11px] font-bold leading-tight"
-                              style={{
-                                background:
-                                  call.status === "pending"
-                                    ? DASHBOARD.yellowBg
-                                    : DASHBOARD.accentMutedBg,
-                                color:
-                                  call.status === "pending"
-                                    ? DASHBOARD.yellow
-                                    : DASHBOARD.accent,
-                              }}
-                            >
-                              {/* Stacked: a 7-column week is too narrow to fit
-                                  time and name on one line without eliding the
-                                  name down to a single letter. */}
-                              <span>{formatTime(call.scheduled_start_at)}</span>
-                              <span className="truncate font-semibold opacity-90">
-                                {call.client_name?.trim() || "Client"}
-                              </span>
-                            </span>
-                          ))}
-                          {dayCalls.length > 3 ? (
-                            <span
-                              className="px-1.5 text-[10.5px]"
-                              style={{ color: DASHBOARD.textFaint }}
-                            >
-                              +{dayCalls.length - 3} more
-                            </span>
-                          ) : null}
-                        </span>
-                      </button>
-                    );
-                  })}
+                          <span
+                            className="text-[10.5px] font-bold uppercase tracking-[0.08em]"
+                            style={{
+                              color: isToday
+                                ? DASHBOARD.accent
+                                : DASHBOARD.textFaint,
+                            }}
+                          >
+                            {WEEKDAYS[day.getDay()]}
+                          </span>
+                          <span
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-[16px]"
+                            style={{
+                              background: isToday
+                                ? DASHBOARD.accent
+                                : isSelected
+                                  ? DASHBOARD.accentMutedBg
+                                  : "transparent",
+                              color: isToday
+                                ? "#000"
+                                : isSelected
+                                  ? DASHBOARD.accent
+                                  : DASHBOARD.text,
+                              fontWeight: isToday || isSelected ? 700 : 400,
+                            }}
+                          >
+                            {day.getDate()}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    ref={gridRef}
+                    className="overflow-y-auto"
+                    style={{ maxHeight: 520 }}
+                  >
+                    <div
+                      className="relative grid"
+                      style={{
+                        gridTemplateColumns: `${TIME_GUTTER_PX}px repeat(7, minmax(0,1fr))`,
+                        height: 24 * HOUR_HEIGHT,
+                      }}
+                    >
+                      {/* Hour labels, sitting on their gridline. */}
+                      <div className="relative">
+                        {HOURS.map((h) => (
+                          <span
+                            key={h}
+                            className="absolute right-2 -translate-y-1/2 text-[10.5px]"
+                            style={{
+                              top: h * HOUR_HEIGHT,
+                              color: DASHBOARD.textFaint,
+                            }}
+                          >
+                            {hourLabel(h)}
+                          </span>
+                        ))}
+                      </div>
+
+                      {weekDays.map((day) => {
+                        const key = dateKeyOf(day);
+                        const dayCalls = openByDay.get(key) ?? [];
+                        const isToday = key === todayKey;
+                        return (
+                          <div
+                            key={key}
+                            className="relative border-l"
+                            style={{
+                              borderColor: DASHBOARD.border,
+                              background: isToday
+                                ? DASHBOARD.grayBg
+                                : "transparent",
+                            }}
+                          >
+                            {HOURS.map((h) => (
+                              <span
+                                key={h}
+                                className="pointer-events-none absolute left-0 w-full border-t"
+                                style={{
+                                  top: h * HOUR_HEIGHT,
+                                  borderColor: DASHBOARD.border,
+                                  opacity: 0.5,
+                                }}
+                              />
+                            ))}
+
+                            {isToday ? (
+                              <span
+                                className="pointer-events-none absolute left-0 z-20 w-full border-t-2"
+                                style={{
+                                  top: (nowMinutes / 60) * HOUR_HEIGHT,
+                                  borderColor: DASHBOARD.red,
+                                }}
+                              />
+                            ) : null}
+
+                            {/* Conflict detection stops a coach double-booking,
+                                so open calls never overlap and each block can
+                                take the full column width. */}
+                            {dayCalls.map((call) => {
+                              const pending = call.status === "pending";
+                              const top =
+                                (minutesIntoDay(call.scheduled_start_at) / 60) *
+                                HOUR_HEIGHT;
+                              const height = Math.max(
+                                24,
+                                ((call.duration_minutes || 30) / 60) *
+                                  HOUR_HEIGHT,
+                              );
+                              return (
+                                <button
+                                  key={call.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedKey(key);
+                                    openEdit(call);
+                                  }}
+                                  title={`${call.client_name?.trim() || "Client"} · ${formatTime(
+                                    call.scheduled_start_at,
+                                  )} to ${endTimeLabel(call)}`}
+                                  className="absolute left-0.5 right-0.5 z-10 flex flex-col overflow-hidden rounded-[6px] border-l-[3px] px-1.5 py-1 text-left leading-tight transition hover:brightness-125"
+                                  style={{
+                                    top,
+                                    height,
+                                    background: pending
+                                      ? DASHBOARD.yellowBg
+                                      : DASHBOARD.accentMutedBg,
+                                    borderColor: pending
+                                      ? DASHBOARD.yellow
+                                      : DASHBOARD.accent,
+                                    color: pending
+                                      ? DASHBOARD.yellow
+                                      : DASHBOARD.accent,
+                                  }}
+                                >
+                                  <span className="truncate text-[11.5px] font-bold">
+                                    {call.client_name?.trim() || "Client"}
+                                  </span>
+                                  {height > 34 ? (
+                                    <span className="truncate text-[10.5px] opacity-90">
+                                      {formatTime(call.scheduled_start_at)}
+                                    </span>
+                                  ) : null}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               ) : null}
             </div>
 
             <div className="rounded-2xl border p-4" style={cardStyle}>
-              {/* Day view already names the day in the toolbar above. */}
-              {view === "day" ? null : (
-                <div className="mb-3 flex items-center gap-2">
-                  <CalendarDays size={15} style={{ color: DASHBOARD.accentSoft }} />
-                  <p className="m-0 text-[14.5px] font-bold">
-                    {dateFromKey(selectedKey).toLocaleDateString(undefined, {
-                      weekday: "long",
-                      month: "long",
-                      day: "numeric",
-                    })}
-                  </p>
-                </div>
-              )}
+              <div className="mb-3 flex items-center gap-2">
+                <CalendarDays size={15} style={{ color: DASHBOARD.accentSoft }} />
+                <p className="m-0 text-[14.5px] font-bold">
+                  {dateFromKey(selectedKey).toLocaleDateString(undefined, {
+                    weekday: "long",
+                    month: "long",
+                    day: "numeric",
+                  })}
+                </p>
+              </div>
               {selectedDayCalls.length === 0 ? (
                 <div className="py-8 text-center">
                   <p className="m-0 text-[13px]" style={{ color: DASHBOARD.textFaint }}>
