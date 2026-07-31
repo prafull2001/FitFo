@@ -5,6 +5,7 @@ import { SITE_URL } from "@/lib/siteUrls";
 /** Paths that are noindex, authenticated, or non-marketing — keep out of search crawlers. */
 const DISALLOW = [
   "/admin",
+  "/adminlogin",
   "/api/",
   "/demo",
   "/coaching/dashboard",

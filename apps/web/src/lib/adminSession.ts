@@ -152,6 +152,66 @@ export async function proxyAdminApi(
   });
 }
 
+const ADMIN_MAGIC_LINK_PURPOSE = "admin-magic-hour-v1";
+const MS_PER_HOUR = 60 * 60 * 1000;
+
+export function currentAdminMagicHourBucket(now = Date.now()): number {
+  return Math.floor(now / MS_PER_HOUR);
+}
+
+function signAdminMagicHour(hourBucket: number): string {
+  const secret = env("ADMIN_SESSION_SECRET");
+  if (!secret) {
+    throw new Error("ADMIN_SESSION_SECRET is not configured.");
+  }
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`${ADMIN_MAGIC_LINK_PURPOSE}:${hourBucket}`)
+    .digest("base64url");
+}
+
+/** HMAC token valid for the current UTC hour only; rotates on the hour. */
+export function createAdminMagicLinkToken(now = Date.now()): string | null {
+  if (!env("ADMIN_SESSION_SECRET")) {
+    return null;
+  }
+  const hour = currentAdminMagicHourBucket(now);
+  return `${hour}.${signAdminMagicHour(hour)}`;
+}
+
+export function verifyAdminMagicLinkToken(
+  token: string,
+  now = Date.now(),
+): boolean {
+  if (!token || !env("ADMIN_SESSION_SECRET")) {
+    return false;
+  }
+
+  const [hourStr, signature, extra] = token.split(".");
+  if (!hourStr || !signature || extra) {
+    return false;
+  }
+
+  const hour = Number(hourStr);
+  if (!Number.isInteger(hour) || hour < 0) {
+    return false;
+  }
+  if (hour !== currentAdminMagicHourBucket(now)) {
+    return false;
+  }
+
+  try {
+    return timingSafeEqual(signature, signAdminMagicHour(hour));
+  } catch {
+    return false;
+  }
+}
+
+/** Instant the current hourly magic link stops working. */
+export function adminMagicLinkExpiresAt(now = Date.now()): Date {
+  return new Date((currentAdminMagicHourBucket(now) + 1) * MS_PER_HOUR);
+}
+
 export async function proxyAdminMultipart(
   targetUrl: string,
   formData: FormData,
