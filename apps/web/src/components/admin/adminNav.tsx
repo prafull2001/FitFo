@@ -4,6 +4,7 @@ import {
   Code2,
   Filter,
   Gauge,
+  Banknote,
   KeyRound,
   Mail,
   Megaphone,
@@ -105,6 +106,14 @@ export const ADMIN_NAV: AdminNavItem[] = [
     icon: Bell,
     description: "Send and schedule push broadcasts.",
     category: "Operations",
+  },
+  {
+    label: "Payouts",
+    href: "/admin/payouts",
+    icon: Banknote,
+    description:
+      "Send a one-off payment to a creator over Stripe Connect — three-stage authorization before money moves.",
+    category: "Business",
   },
   {
     label: "Campaigns",

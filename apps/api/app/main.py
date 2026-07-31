@@ -26,6 +26,7 @@ from app.routers import (
     discord_interactions,
     admin_library,
     admin_notifications,
+    admin_payouts,
     admin_pipeline,
     admin_posthog,
     admin_power_users,
@@ -267,6 +268,7 @@ app.include_router(admin_costs.router)
 app.include_router(admin_notifications.router)
 app.include_router(admin_sms.router)
 app.include_router(admin_campaigns.router)
+app.include_router(admin_payouts.router)
 app.include_router(admin_lead_drip.router)
 app.include_router(admin_vc_outreach.router)
 app.include_router(chat.router)

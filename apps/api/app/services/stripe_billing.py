@@ -276,6 +276,29 @@ def create_coach_transfer(
     return str(transfer.id)
 
 
+def available_balance_cents(currency: str = "usd") -> Optional[int]:
+    """Platform available balance, or None when Stripe isn't reachable.
+
+    A Transfer draws on the *available* balance, not the total — funds still in
+    the pending window can't be sent. Checking first turns "insufficient funds"
+    into a preflight warning instead of a failed payout.
+    """
+    try:
+        stripe = _stripe()
+        balance = stripe.Balance.retrieve()
+    except Exception:  # not configured, network, auth — caller degrades
+        _LOG.warning("stripe: balance lookup failed", exc_info=True)
+        return None
+    wanted = (currency or "usd").lower()
+    total = 0
+    found = False
+    for entry in balance.get("available") or []:
+        if str(entry.get("currency") or "").lower() == wanted:
+            total += int(entry.get("amount") or 0)
+            found = True
+    return total if found else 0
+
+
 def get_account_status(account_id: str) -> Dict[str, Any]:
     """Fetch live Connect status. Returns the normalized status fields we store."""
     return normalize_account_status(retrieve_account(account_id))
