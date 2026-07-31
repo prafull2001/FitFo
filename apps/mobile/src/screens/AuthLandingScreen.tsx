@@ -93,14 +93,34 @@ import {
   normalizeEquipmentList,
   type EquipmentToken,
 } from "../lib/equipment";
+import {
+  buildTrainingProfile,
+  type OnboardingPersonalityAnswers,
+} from "../lib/onboardingTrainingProfile";
+import {
+  BeforeAfterSlide,
+  PERSONALITY_QUIZ_QUESTIONS,
+  PersonalityQuizSlide,
+  PlanBlueprintSlide,
+  ProfileBuildingSlide,
+  TrainingMethodSlide,
+  TrainingProfileRevealSlide,
+} from "./PersonalizedOnboardingSlides";
 
 // WELCOME(0) → SIGNUP INTRO(1, login-without-account) → SEX(2) → DOB(3) → GOALS(4)
 // → GOAL INSIGHT(5) → WEIGHT(6) → HEIGHT(7) → EXPERIENCE(8) → FREQUENCY(9)
-// → LOCK-IN(10) → HANDLE(11) → AUTH(12).
+// → PERSONALITY QUIZ(10-14) → BUILD(15) → PROFILE(16) → BEFORE/AFTER(17)
+// → METHOD(18) → PLAN(19) → HANDLE(20) → AUTH(21).
 const SIGNUP_INTRO_SLIDE_INDEX = 1;
 const FIRST_ONBOARDING_SLIDE_INDEX = 2;
-const AUTH_SLIDE_INDEX = 12;
-const ONBOARDING_STEP_COUNT = 10;
+const PROFILE_BUILD_SLIDE_INDEX = 15;
+const PROFILE_REVEAL_SLIDE_INDEX = 16;
+const BEFORE_AFTER_SLIDE_INDEX = 17;
+const METHOD_SLIDE_INDEX = 18;
+const PLAN_BLUEPRINT_SLIDE_INDEX = 19;
+const HANDLE_SLIDE_INDEX = 20;
+const AUTH_SLIDE_INDEX = 21;
+const ONBOARDING_STEP_COUNT = 15;
 /** Equal breathing room above the step chrome and below the footer CTAs. */
 const ONBOARDING_EDGE_PAD = 24;
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
@@ -475,6 +495,14 @@ export function AuthLandingScreen({
   const [daysPerWeek, setDaysPerWeek] = useState<number>(
     initialOnboardingPayload?.days_per_week ?? 4,
   );
+  const [personalityAnswers, setPersonalityAnswers] =
+    useState<OnboardingPersonalityAnswers>({
+      energyWindow: null,
+      friction: null,
+      motivation: null,
+      setback: null,
+      minimumCommitment: null,
+    });
   const selectedEquipment = useMemo<EquipmentToken[]>(() => {
     const normalized = normalizeEquipmentList(
       initialOnboardingPayload?.available_equipment,
@@ -600,7 +628,7 @@ export function AuthLandingScreen({
     const to = activeIndex;
     previousIndexRef.current = to;
     // Welcome ↔ auth (Log in / back) must jump instantly. Animated scroll across
-    // ~12 slides is unreliable with scrollEnabled={false} and can leave the
+    // the full deck is unreliable with scrollEnabled={false} and can leave the
     // pager stuck on the login slide after activeIndex already moved to 0.
     const jumpDistance = Math.abs(from - to);
     const animated = jumpDistance <= 1;
@@ -934,7 +962,17 @@ export function AuthLandingScreen({
         return experienceLevel;
       case 9:
         return String(daysPerWeek);
+      case 10:
+        return personalityAnswers.energyWindow ?? "";
       case 11:
+        return personalityAnswers.friction ?? "";
+      case 12:
+        return personalityAnswers.motivation ?? "";
+      case 13:
+        return personalityAnswers.setback ?? "";
+      case 14:
+        return personalityAnswers.minimumCommitment ?? "";
+      case HANDLE_SLIDE_INDEX:
         return `${cleanProposedUsername}|${usernameAvailability ?? ""}`;
       default:
         return "";
@@ -956,7 +994,17 @@ export function AuthLandingScreen({
       case 8:
       case 9:
         return true;
+      case 10:
+        return Boolean(personalityAnswers.energyWindow);
       case 11:
+        return Boolean(personalityAnswers.friction);
+      case 12:
+        return Boolean(personalityAnswers.motivation);
+      case 13:
+        return Boolean(personalityAnswers.setback);
+      case 14:
+        return Boolean(personalityAnswers.minimumCommitment);
+      case HANDLE_SLIDE_INDEX:
         return canContinueFromUsername;
       default:
         return false;
@@ -964,7 +1012,12 @@ export function AuthLandingScreen({
   };
 
   const onboardingAutoAdvanceDelayMs = (slideIndex: number): number => {
-    if (slideIndex === 3 || slideIndex === 6 || slideIndex === 7 || slideIndex === 11) {
+    if (
+      slideIndex === 3 ||
+      slideIndex === 6 ||
+      slideIndex === 7 ||
+      slideIndex === HANDLE_SLIDE_INDEX
+    ) {
       return 500;
     }
     return 350;
@@ -1003,7 +1056,7 @@ export function AuthLandingScreen({
       return;
     }
 
-    // Milestones, multi-select, DOB, weight, height, frequency, handle — wait for Continue.
+    // Milestones, multi-select, measurements, frequency, and handle wait for Continue.
     if (
       activeIndex === 3 ||
       activeIndex === 4 ||
@@ -1011,8 +1064,12 @@ export function AuthLandingScreen({
       activeIndex === 6 ||
       activeIndex === 7 ||
       activeIndex === 9 ||
-      activeIndex === 10 ||
-      activeIndex === 11
+      activeIndex === PROFILE_BUILD_SLIDE_INDEX ||
+      activeIndex === PROFILE_REVEAL_SLIDE_INDEX ||
+      activeIndex === BEFORE_AFTER_SLIDE_INDEX ||
+      activeIndex === METHOD_SLIDE_INDEX ||
+      activeIndex === PLAN_BLUEPRINT_SLIDE_INDEX ||
+      activeIndex === HANDLE_SLIDE_INDEX
     ) {
       return;
     }
@@ -1059,6 +1116,7 @@ export function AuthLandingScreen({
     heightFeet,
     heightInches,
     isThemeModalVisible,
+    personalityAnswers,
     selectedGoals,
     sex,
     unitSystem,
@@ -1278,15 +1336,21 @@ export function AuthLandingScreen({
 
   const primaryGoalValue = selectedGoals[0] ?? "build_muscle";
   const primaryGoalHelp = goalHelpCopy[primaryGoalValue];
-  const experienceLabel =
-    experienceOptions.find((option) => option.value === experienceLevel)?.label ??
-    "Intermediate";
   const primaryGoalLabel =
     GOAL_OPTIONS.find((goal) => selectedGoalOptionIds.includes(goal.id))
       ?.label ??
     GOAL_OPTIONS.find((goal) => goal.value === primaryGoalValue)?.label ??
     goals.find((goal) => goal.value === primaryGoalValue)?.label ??
     "your goals";
+  const trainingProfile = useMemo(
+    () =>
+      buildTrainingProfile({
+        answers: personalityAnswers,
+        daysPerWeek,
+        experienceLevel,
+      }),
+    [daysPerWeek, experienceLevel, personalityAnswers],
+  );
 
   return (
     <AuthThemeContext.Provider value={authTheme}>
@@ -1709,31 +1773,87 @@ export function AuthLandingScreen({
           <Text style={styles.daySelectorSub}>{daysPerWeekSub(daysPerWeek)}</Text>
         </StepSlide>
 
-        {/* 09 / LOCK-IN — validation before handle */}
-        <OnboardingMilestoneSlide
-          back={back}
-          code="LOCKIN"
-          index={9}
-          isActive={activeIndex === 10}
-          next={next}
-          subtitle="Your training profile is ready."
-          title="We built your starting point."
-          width={width}
-        >
-          <ProfileAssemblyAnimation
-            daysPerWeek={daysPerWeek}
-            experienceLabel={experienceLabel}
-            goalLabel={primaryGoalLabel}
-            isActive={activeIndex === 10}
-          />
-        </OnboardingMilestoneSlide>
+        {PERSONALITY_QUIZ_QUESTIONS.map((question, questionIndex) => {
+          const selectedValue = personalityAnswers[question.key];
+          return (
+            <PersonalityQuizSlide
+              key={question.key}
+              back={back}
+              currentStep={9 + questionIndex}
+              next={next}
+              onSelect={(value) =>
+                setPersonalityAnswers((current) => ({
+                  ...current,
+                  [question.key]: value,
+                }) as OnboardingPersonalityAnswers)
+              }
+              question={question}
+              selectedValue={selectedValue}
+              themeMode={themeMode}
+              totalSteps={ONBOARDING_STEP_COUNT}
+              width={width}
+            />
+          );
+        })}
 
-        {/* 10 / HANDLE */}
+        <ProfileBuildingSlide
+          back={back}
+          currentStep={13}
+          isActive={activeIndex === PROFILE_BUILD_SLIDE_INDEX}
+          next={next}
+          themeMode={themeMode}
+          totalSteps={ONBOARDING_STEP_COUNT}
+          width={width}
+        />
+
+        <TrainingProfileRevealSlide
+          back={back}
+          currentStep={13}
+          isActive={activeIndex === PROFILE_REVEAL_SLIDE_INDEX}
+          next={next}
+          profile={trainingProfile}
+          themeMode={themeMode}
+          totalSteps={ONBOARDING_STEP_COUNT}
+          width={width}
+        />
+
+        <BeforeAfterSlide
+          back={back}
+          currentStep={14}
+          next={next}
+          themeMode={themeMode}
+          totalSteps={ONBOARDING_STEP_COUNT}
+          width={width}
+        />
+
+        <TrainingMethodSlide
+          back={back}
+          currentStep={14}
+          next={next}
+          themeMode={themeMode}
+          totalSteps={ONBOARDING_STEP_COUNT}
+          width={width}
+        />
+
+        <PlanBlueprintSlide
+          back={back}
+          commitment={personalityAnswers.minimumCommitment}
+          currentStep={14}
+          daysPerWeek={daysPerWeek}
+          goalLabel={primaryGoalLabel}
+          next={next}
+          profile={trainingProfile}
+          themeMode={themeMode}
+          totalSteps={ONBOARDING_STEP_COUNT}
+          width={width}
+        />
+
+        {/* 15 / HANDLE */}
         <StepSlide
           back={back}
           canContinue={canContinueFromUsername}
           code="HANDLE"
-          index={10}
+          index={15}
           next={next}
           title="Claim your handle."
           subtitle="Your identifier on Fitfo. Locked when you sign up."
@@ -2645,105 +2765,6 @@ function OnboardingMilestoneSlide({
           </Pressable>
           <PrimaryButton label="Continue" onPress={next} />
         </View>
-      </View>
-    </View>
-  );
-}
-
-function ProfileAssemblyAnimation({
-  daysPerWeek,
-  experienceLabel,
-  goalLabel,
-  isActive,
-}: {
-  daysPerWeek: number;
-  experienceLabel: string;
-  goalLabel: string;
-  isActive: boolean;
-}) {
-  const { colors, styles } = useAuthTheme();
-  const ringProgress = useRef(new Animated.Value(0)).current;
-  const cards = useRef([
-    new Animated.Value(0),
-    new Animated.Value(0),
-    new Animated.Value(0),
-  ]).current;
-
-  useEffect(() => {
-    if (!isActive) {
-      ringProgress.setValue(0);
-      cards.forEach((card) => card.setValue(0));
-      return;
-    }
-
-    Animated.timing(ringProgress, {
-      toValue: 1,
-      duration: 900,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start();
-
-    const cardAnimations = cards.map((card, cardIndex) =>
-      Animated.timing(card, {
-        toValue: 1,
-        duration: 360,
-        delay: 160 + cardIndex * 100,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    );
-    Animated.stagger(60, cardAnimations).start();
-  }, [cards, isActive, ringProgress]);
-
-  const ringWidth = ringProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0%", "100%"],
-  });
-
-  const chips = [
-    { icon: "flag-outline" as const, label: "Focus", value: goalLabel },
-    { icon: "fitness-outline" as const, label: "Level", value: experienceLabel },
-    {
-      icon: "calendar-outline" as const,
-      label: "Schedule",
-      value: `${daysPerWeek} days / week`,
-    },
-  ];
-
-  return (
-    <View style={styles.profileAssembly}>
-      <View style={styles.profileAssemblyRingTrack}>
-        <Animated.View style={[styles.profileAssemblyRingFill, { width: ringWidth }]} />
-      </View>
-      <Text style={styles.profileAssemblyRingLabel}>Profile mapped</Text>
-
-      <View style={styles.profileAssemblyCards}>
-        {chips.map((chip, chipIndex) => {
-          const card = cards[chipIndex];
-          const translateY = card.interpolate({
-            inputRange: [0, 1],
-            outputRange: [12, 0],
-          });
-          return (
-            <Animated.View
-              key={chip.label}
-              style={[
-                styles.profileAssemblyCard,
-                chipIndex < chips.length - 1 ? styles.profileAssemblyCardDivider : null,
-                {
-                  opacity: card,
-                  transform: [{ translateY }],
-                },
-              ]}
-            >
-              <Ionicons color={colors.accent} name={chip.icon} size={16} />
-              <View style={styles.profileAssemblyCardCopy}>
-                <Text style={styles.profileAssemblyCardEyebrow}>{chip.label}</Text>
-                <Text style={styles.profileAssemblyCardValue}>{chip.value}</Text>
-              </View>
-            </Animated.View>
-          );
-        })}
       </View>
     </View>
   );
