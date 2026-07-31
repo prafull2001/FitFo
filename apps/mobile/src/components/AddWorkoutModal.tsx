@@ -546,9 +546,6 @@ export function AddWorkoutModal({
               useCreateWorkoutSheet ? styles.createSheetContent : styles.cardContent,
               !useCreateWorkoutSheet && isCompactPhone ? styles.cardContentCompact : null,
               isCompiling ? styles.cardContentCompiling : null,
-              useCreateWorkoutSheet && !hasImportedWorkout && !isCompiling
-                ? styles.cardContentHero
-                : null,
               // Android-only: lift all interactive content above the system
               // navigation bar; the added space below is dead scroll area with
               // nothing to tap. (iOS layout unchanged.)
@@ -557,10 +554,9 @@ export function AddWorkoutModal({
                 : null,
               useCreateWorkoutSheet
                 ? {
-                    // Scroll slack below Cardio (root already applies safe-area
-                    // paddingBottom on the sheet). Kept small so the hero fits
-                    // on one screen instead of pushing Cardio below the fold.
-                    paddingBottom: 20,
+                    // Room to scroll Cardio fully above the home indicator —
+                    // avoid the half-cut peek at the bottom of the sheet.
+                    paddingBottom: 28,
                   }
                 : null,
             ]}
@@ -1422,16 +1418,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       width: 44,
     },
     createSheetContent: {
-      flexGrow: 1,
       gap: 4,
       paddingBottom: 8,
       paddingHorizontal: 20,
       paddingTop: 8,
     },
     createWorkoutHeroLayout: {
-      // Grow to fill short sheets, but don't flex-shrink — that clipped Cardio
-      // under a tall Push preview. Natural height lets the ScrollView scroll.
-      flexGrow: 1,
+      // Natural height only — flexGrow pinned Cardio into a half-cut peek
+      // at the bottom of the sheet.
       width: "100%",
     },
     pageSafeArea: {
@@ -1476,9 +1470,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       paddingHorizontal: 20,
       paddingTop: 10,
       paddingBottom: 48,
-    },
-    cardContentHero: {
-      flexGrow: 1,
     },
     scheduleRow: {
       alignItems: "center",
