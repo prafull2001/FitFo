@@ -38,6 +38,7 @@ import {
   savePlanReview,
   sendClientNutritionPlan,
   updateClientNutritionPlan,
+  fetchCoachProfile,
   updateProgram,
   type BulkAssignResult,
   type ClientDeepDive,
@@ -51,6 +52,7 @@ import {
   type PlanReviewDetail,
   type ProgramMessageNote,
   type ProgramWeek,
+  type SwimSession,
 } from "@/lib/coachingApi";
 import { ExerciseCombobox } from "./ExerciseCombobox";
 import { cueForCatalogExercise } from "@/lib/exerciseCues";
@@ -62,6 +64,15 @@ import {
   deriveExerciseConflictContext,
   getExerciseConflictWarning,
 } from "./ProgramEditor";
+import { SwimSessionEditor } from "./SwimSessionEditor";
+import {
+  emptySwimSession,
+  isSwimCoach,
+  isSwimProgram,
+  isSwimWorkout,
+  normalizeSwimSessionForSave,
+  normalizeSport,
+} from "@/lib/swimProgram";
 import { NutritionAgentPanel, type NutritionAgentStateChange } from "./NutritionAgentPanel";
 import { NutritionPlanDocumentView } from "./NutritionPlanDocumentView";
 import { resolveNutritionDocument, type NutritionDocument } from "@/lib/nutritionDocument";
@@ -87,7 +98,11 @@ interface DraftWorkout {
   name: string;
   /** Coach's custom note for the whole workout, shown in-app before it starts. */
   note?: string;
+  /** Present for swim sessions; lift days leave this unset. */
+  kind?: "swim" | string;
   exercises: DraftExercise[];
+  /** Swim session payload. Always paired with empty exercises when kind is swim. */
+  swim?: SwimSession;
 }
 interface DraftCardioSession {
   id: string;
@@ -108,6 +123,10 @@ interface DraftCardioTarget {
 }
 interface DraftWeek {
   label: string;
+  /** Preserve lock/reveal status so swim rolling weeks survive a coach save. */
+  status?: string;
+  theme?: string;
+  focus?: string;
   workouts: DraftWorkout[];
   cardio: DraftCardioSession[];
   cardioTarget?: DraftCardioTarget;
@@ -117,6 +136,8 @@ interface Draft {
   name: string;
   description: string;
   weeks: DraftWeek[];
+  /** Vertical discriminator. Missing/unknown means lift. */
+  sport?: "lift" | "swim" | string | null;
   /** Program Agent V2 staged week — Publish approves+activates instead of assign-bulk. */
   programAgentVersion?: number;
   lifecycleProgramId?: string;
@@ -125,6 +146,17 @@ interface Draft {
   requiresCoachReview?: boolean;
   reviewReasons?: string[];
   publishRequired?: boolean;
+}
+
+function isSwimDraft(draft: Draft | null | undefined): boolean {
+  if (!draft) return false;
+  if (normalizeSport(draft.sport) === "swim") return true;
+  return draft.weeks.some((week) =>
+    week.workouts.some(
+      (day) =>
+        String(day.kind ?? "").toLowerCase() === "swim" || Boolean(day.swim),
+    ),
+  );
 }
 
 type Step = "start" | "build" | "review" | "done";
@@ -148,20 +180,34 @@ function blankManualDraft(
   name = "New program",
   weeks = 1,
   daysPerWeek = 3,
+  sport: "lift" | "swim" = "lift",
 ): Draft {
   const weekCount = Math.max(1, Math.round(weeks));
   const workoutCount = Math.max(1, Math.round(daysPerWeek));
+  const swim = sport === "swim";
   return {
     id: null,
     name,
     description: "",
+    sport: swim ? "swim" : "lift",
     weeks: Array.from({ length: weekCount }, (_, weekIndex) => ({
       label: `Week ${weekIndex + 1}`,
-      workouts: Array.from({ length: workoutCount }, (_, dayIndex) => ({
-        name: `Day ${dayIndex + 1}`,
-        note: "",
-        exercises: [emptyExercise()],
-      })),
+      status: "generated",
+      workouts: Array.from({ length: workoutCount }, (_, dayIndex) =>
+        swim
+          ? {
+              name: `Session ${dayIndex + 1}`,
+              note: "",
+              kind: "swim" as const,
+              exercises: [],
+              swim: emptySwimSession("yd"),
+            }
+          : {
+              name: `Day ${dayIndex + 1}`,
+              note: "",
+              exercises: [emptyExercise()],
+            },
+      ),
       cardio: [],
     })),
   };
@@ -213,101 +259,207 @@ function stripEmDash(text: string): string {
   return text.replace(/\s*—\s*/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function programToWeeks(p: CoachProgram | { weeks: ProgramWeek[] }): DraftWeek[] {
+function programToWeeks(
+  p: CoachProgram | { weeks: ProgramWeek[]; sport?: string | null; metadata?: Record<string, unknown> | null },
+): DraftWeek[] {
+  const swimProgram = isSwimProgram(p as CoachProgram);
   return (p.weeks ?? [])
-    .filter((w) => (w.workouts ?? []).length > 0 || (w.cardio ?? []).length > 0 || Boolean(w.cardio_target))
+    .filter(
+      (w) =>
+        // Keep locked swim weeks (empty workouts) so coaches can edit reveal state.
+        swimProgram ||
+        (w.workouts ?? []).length > 0 ||
+        (w.cardio ?? []).length > 0 ||
+        Boolean(w.cardio_target) ||
+        String(w.status || "") === "locked",
+    )
     .map((w, wi) => ({
-    label: stripEmDash(w.label || `Week ${w.week ?? wi + 1}`),
-    workouts: (w.workouts ?? []).map((d, di) => ({
-      name: d.name || `Day ${d.day ?? di + 1}`,
-      note: d.note ?? "",
-      exercises: (d.exercises ?? []).map((e) => ({
-        name: e.name ?? "",
-        sets: e.sets ?? "",
-        reps: e.reps ?? "",
-        notes: e.notes ?? "",
-        coachReviewWarning: e.coach_review_warning ?? undefined,
-        exerciseId: e.exercise_id ?? undefined,
-        posterUrl: e.poster_url ?? undefined,
-      })),
-    })),
-    cardio: (w.cardio ?? [])
-      .filter((c) => c && typeof c.weekday === "number" && String(c.modality || "").trim())
-      .map((c, ci) => ({
-        id: String(c.id || `cardio-${c.weekday}-${ci}`),
-        weekday: Math.max(0, Math.min(6, Number(c.weekday))),
-        modality: String(c.modality || ""),
-        duration_min: Math.max(5, Math.min(180, Number(c.duration_min) || 20)),
-        notes: String(c.notes || ""),
-      })),
-    cardioTarget: w.cardio_target?.mode === "weekly_target"
-      ? {
-          mode: "weekly_target",
-          total_minutes: Math.max(5, Number(w.cardio_target.total_minutes) || 150),
-          recommended_modality: String(w.cardio_target.recommended_modality || ""),
-          recommended_session_minutes: Math.max(5, Number(w.cardio_target.recommended_session_minutes) || 30),
-          min_session_minutes: Math.max(0, Number(w.cardio_target.min_session_minutes) || 0),
-          max_session_minutes: Math.max(0, Number(w.cardio_target.max_session_minutes) || 0),
-          allow_client_modality: Boolean(w.cardio_target.allow_client_modality),
-          notes: String(w.cardio_target.notes || ""),
+      label: stripEmDash(w.label || `Week ${w.week ?? wi + 1}`),
+      status: w.status,
+      theme:
+        typeof (w as { theme?: unknown }).theme === "string"
+          ? String((w as { theme?: string }).theme)
+          : undefined,
+      focus:
+        typeof (w as { focus?: unknown }).focus === "string"
+          ? String((w as { focus?: string }).focus)
+          : undefined,
+      workouts: (w.workouts ?? []).map((d, di) => {
+        if (isSwimWorkout(d) || (swimProgram && d.swim)) {
+          const swim = d.swim ?? emptySwimSession("yd");
+          return {
+            name: d.name || `Session ${d.day ?? di + 1}`,
+            note: d.note ?? "",
+            kind: "swim" as const,
+            exercises: [],
+            swim: {
+              version: swim.version ?? 1,
+              unit: swim.unit === "m" ? "m" : "yd",
+              pool_length: swim.pool_length ?? 25,
+              environment:
+                swim.environment === "open_water" ? "open_water" : "pool",
+              total_distance: swim.total_distance,
+              estimated_minutes: swim.estimated_minutes,
+              target_rpe: swim.target_rpe,
+              blocks: (swim.blocks ?? []).map((b) => ({
+                kind: b.kind || "main",
+                label: b.label || "Set",
+                text: b.text || "",
+                distance: b.distance,
+                rationale: b.rationale || "",
+              })),
+              rationale: swim.rationale || "",
+            },
+          };
         }
-      : undefined,
-  }));
+        return {
+          name: d.name || `Day ${d.day ?? di + 1}`,
+          note: d.note ?? "",
+          exercises: (d.exercises ?? []).map((e) => ({
+            name: e.name ?? "",
+            sets: e.sets ?? "",
+            reps: e.reps ?? "",
+            notes: e.notes ?? "",
+            coachReviewWarning: e.coach_review_warning ?? undefined,
+            exerciseId: e.exercise_id ?? undefined,
+            posterUrl: e.poster_url ?? undefined,
+          })),
+        };
+      }),
+      cardio: (w.cardio ?? [])
+        .filter(
+          (c) =>
+            c && typeof c.weekday === "number" && String(c.modality || "").trim(),
+        )
+        .map((c, ci) => ({
+          id: String(c.id || `cardio-${c.weekday}-${ci}`),
+          weekday: Math.max(0, Math.min(6, Number(c.weekday))),
+          modality: String(c.modality || ""),
+          duration_min: Math.max(5, Math.min(180, Number(c.duration_min) || 20)),
+          notes: String(c.notes || ""),
+        })),
+      cardioTarget:
+        w.cardio_target?.mode === "weekly_target"
+          ? {
+              mode: "weekly_target" as const,
+              total_minutes: Math.max(5, Number(w.cardio_target.total_minutes) || 150),
+              recommended_modality: String(
+                w.cardio_target.recommended_modality || "",
+              ),
+              recommended_session_minutes: Math.max(
+                5,
+                Number(w.cardio_target.recommended_session_minutes) || 30,
+              ),
+              min_session_minutes: Math.max(
+                0,
+                Number(w.cardio_target.min_session_minutes) || 0,
+              ),
+              max_session_minutes: Math.max(
+                0,
+                Number(w.cardio_target.max_session_minutes) || 0,
+              ),
+              allow_client_modality: Boolean(w.cardio_target.allow_client_modality),
+              notes: String(w.cardio_target.notes || ""),
+            }
+          : undefined,
+    }));
 }
 
 function draftToWeeks(d: Draft): ProgramWeek[] {
-  return d.weeks.map((w, wi) => ({
-    week: wi + 1,
-    label: w.label.trim() || `Week ${wi + 1}`,
-    workouts: w.workouts.map((day, di) => ({
-      day: di + 1,
-      name: day.name.trim() || `Day ${di + 1}`,
-      ...(day.note?.trim() ? { note: day.note.trim() } : {}),
-      exercises: day.exercises
-        .filter((e) => e.name.trim())
-        .map((e) => ({
-          name: e.name.trim(),
-          sets: e.sets.trim(),
-          reps: e.reps.trim(),
-          notes: e.notes.trim(),
-          ...(e.exerciseId ? { exercise_id: e.exerciseId } : {}),
-          ...(e.posterUrl ? { poster_url: e.posterUrl } : {}),
-        })),
-    })),
-    ...(w.cardio.length
-      ? {
-          cardio: w.cardio
-            .filter((c) => c.modality.trim())
-            .map((c) => ({
-              id: c.id || newCardioId(),
-              weekday: c.weekday,
-              modality: c.modality.trim(),
-              duration_min: Math.max(5, Math.min(180, c.duration_min || 20)),
-              ...(c.notes.trim() ? { notes: c.notes.trim() } : {}),
-            })),
-        }
-      : {}),
-    ...(w.cardioTarget
-      ? {
-          cardio_target: {
-            mode: "weekly_target" as const,
-            total_minutes: Math.max(5, Math.min(1440, w.cardioTarget.total_minutes || 150)),
-            ...(w.cardioTarget.recommended_modality.trim()
-              ? { recommended_modality: w.cardioTarget.recommended_modality.trim() }
-              : {}),
-            recommended_session_minutes: Math.max(5, Math.min(180, w.cardioTarget.recommended_session_minutes || 30)),
-            ...(w.cardioTarget.min_session_minutes > 0
-              ? { min_session_minutes: Math.min(180, w.cardioTarget.min_session_minutes) }
-              : {}),
-            ...(w.cardioTarget.max_session_minutes > 0
-              ? { max_session_minutes: Math.min(360, w.cardioTarget.max_session_minutes) }
-              : {}),
-            allow_client_modality: w.cardioTarget.allow_client_modality,
-            ...(w.cardioTarget.notes.trim() ? { notes: w.cardioTarget.notes.trim() } : {}),
-          },
-        }
-      : {}),
-  }));
+  const swim = isSwimDraft(d);
+  return d.weeks.map((w, wi) => {
+    const workouts = w.workouts.map((day, di) => {
+      if (swim || day.kind === "swim" || day.swim) {
+        return normalizeSwimSessionForSave(day, di + 1);
+      }
+      return {
+        day: di + 1,
+        name: day.name.trim() || `Day ${di + 1}`,
+        ...(day.note?.trim() ? { note: day.note.trim() } : {}),
+        exercises: day.exercises
+          .filter((e) => e.name.trim())
+          .map((e) => ({
+            name: e.name.trim(),
+            sets: e.sets.trim(),
+            reps: e.reps.trim(),
+            notes: e.notes.trim(),
+            ...(e.exerciseId ? { exercise_id: e.exerciseId } : {}),
+            ...(e.posterUrl ? { poster_url: e.posterUrl } : {}),
+          })),
+      };
+    });
+
+    // Locked weeks with no sessions stay locked; filling them in unlocks.
+    let status = w.status;
+    if (swim) {
+      if (workouts.length === 0) status = "locked";
+      else if (status === "locked") status = "generated";
+      else status = status || "generated";
+    }
+
+    return {
+      week: wi + 1,
+      label: w.label.trim() || `Week ${wi + 1}`,
+      ...(status ? { status } : {}),
+      ...(w.theme?.trim() ? { theme: w.theme.trim() } : {}),
+      ...(w.focus?.trim() ? { focus: w.focus.trim() } : {}),
+      workouts,
+      ...(!swim && w.cardio.length
+        ? {
+            cardio: w.cardio
+              .filter((c) => c.modality.trim())
+              .map((c) => ({
+                id: c.id || newCardioId(),
+                weekday: c.weekday,
+                modality: c.modality.trim(),
+                duration_min: Math.max(5, Math.min(180, c.duration_min || 20)),
+                ...(c.notes.trim() ? { notes: c.notes.trim() } : {}),
+              })),
+          }
+        : {}),
+      ...(!swim && w.cardioTarget
+        ? {
+            cardio_target: {
+              mode: "weekly_target" as const,
+              total_minutes: Math.max(
+                5,
+                Math.min(1440, w.cardioTarget.total_minutes || 150),
+              ),
+              ...(w.cardioTarget.recommended_modality.trim()
+                ? {
+                    recommended_modality:
+                      w.cardioTarget.recommended_modality.trim(),
+                  }
+                : {}),
+              recommended_session_minutes: Math.max(
+                5,
+                Math.min(180, w.cardioTarget.recommended_session_minutes || 30),
+              ),
+              ...(w.cardioTarget.min_session_minutes > 0
+                ? {
+                    min_session_minutes: Math.min(
+                      180,
+                      w.cardioTarget.min_session_minutes,
+                    ),
+                  }
+                : {}),
+              ...(w.cardioTarget.max_session_minutes > 0
+                ? {
+                    max_session_minutes: Math.min(
+                      360,
+                      w.cardioTarget.max_session_minutes,
+                    ),
+                  }
+                : {}),
+              allow_client_modality: w.cardioTarget.allow_client_modality,
+              ...(w.cardioTarget.notes.trim()
+                ? { notes: w.cardioTarget.notes.trim() }
+                : {}),
+            },
+          }
+        : {}),
+    };
+  });
 }
 
 /** Relink free-text rows (e.g. "DB Press" + "Low incline") to catalog names/media. */
@@ -356,9 +508,18 @@ async function linkDraftExercisesToCatalog(draft: Draft): Promise<Draft> {
 function countTotals(d: Draft) {
   let workouts = 0;
   let exercises = 0;
+  const swim = isSwimDraft(d);
   for (const w of d.weeks) {
     workouts += w.workouts.length;
-    for (const day of w.workouts) exercises += day.exercises.filter((e) => e.name.trim()).length;
+    for (const day of w.workouts) {
+      if (swim || day.kind === "swim" || day.swim) {
+        exercises += (day.swim?.blocks ?? []).filter((b) =>
+          String(b.text ?? "").trim(),
+        ).length;
+      } else {
+        exercises += day.exercises.filter((e) => e.name.trim()).length;
+      }
+    }
   }
   return { weeks: d.weeks.length, workouts, exercises };
 }
@@ -371,11 +532,20 @@ function loadExistingProgramDraft(
   if (!program?.id || !program.weeks?.length) {
     return null;
   }
+  const sport =
+    typeof (program as { sport?: unknown }).sport === "string"
+      ? String((program as { sport?: string }).sport)
+      : undefined;
   return {
     id: String(program.id),
     name: String(program.name || `${clientDisplayName(client)} program`),
     description: String(program.description ?? ""),
-    weeks: programToWeeks({ weeks: program.weeks as unknown as ProgramWeek[] }),
+    sport,
+    weeks: programToWeeks({
+      weeks: program.weeks as unknown as ProgramWeek[],
+      sport,
+      metadata: (program as { metadata?: Record<string, unknown> | null }).metadata,
+    }),
   };
 }
 
@@ -384,6 +554,7 @@ function coachProgramToDraft(program: CoachProgram): Draft {
     id: program.id,
     name: program.name || "Program",
     description: String(program.description ?? ""),
+    sport: program.sport ?? (isSwimProgram(program) ? "swim" : "lift"),
     weeks: programToWeeks(program),
   };
 }
@@ -710,12 +881,29 @@ export function ProgramsPanel({
   const pendingEditorTabRef = useRef<"workout" | "cardio" | "nutrition" | null>(
     initialEditorTab ?? null,
   );
+  /** Coach vertical from /me. Swim coaches get the swim editor by default. */
+  const [coachSport, setCoachSport] = useState<"lift" | "swim">("lift");
 
   useEffect(() => {
     if (initialEditorTab) {
       pendingEditorTabRef.current = initialEditorTab;
     }
   }, [initialEditorTab]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchCoachProfile()
+      .then((res) => {
+        if (cancelled) return;
+        setCoachSport(isSwimCoach(res.coach) ? "swim" : "lift");
+      })
+      .catch(() => {
+        // Non-fatal: editor still works; sport inferred from program shape.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // After a deep-link opens the build editor, land on cardio/nutrition when asked.
   useEffect(() => {
@@ -1483,6 +1671,7 @@ export function ProgramsPanel({
         description: draft.description.trim(),
         weeks: draftToWeeks(draft),
         status: "active",
+        ...(isSwimDraft(draft) ? { sport: "swim" } : {}),
       });
       setBulkResult(null);
       setLastSaveMode("update");
@@ -1536,12 +1725,14 @@ export function ProgramsPanel({
         return;
       }
       const weeks = draftToWeeks(draft);
+      const sport = isSwimDraft(draft) ? "swim" : undefined;
       if (draft.id) {
         await updateProgram(draft.id, {
           name: draft.name.trim(),
           description: draft.description.trim(),
           weeks,
           status: "active",
+          ...(sport ? { sport } : {}),
         });
         setBulkResult(null);
         setLastSaveMode("update");
@@ -1568,6 +1759,7 @@ export function ProgramsPanel({
           description: draft.description.trim(),
           weeks,
           is_template: true,
+          ...(sport ? { sport } : {}),
         });
         setDraft((d) => ({ ...d, id: created.id }));
         setBulkResult(null);
@@ -1682,17 +1874,19 @@ export function ProgramsPanel({
                 )}
                 {importing ? "Importing…" : "Import"}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  resetFlow();
-                  setCreationMode("fitfo");
-                  setShowScratch(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-3 py-2 text-[12.5px] font-semibold text-text-primary transition hover:border-primary/40"
-              >
-                Draft with FitFo
-              </button>
+              {coachSport !== "swim" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetFlow();
+                    setCreationMode("fitfo");
+                    setShowScratch(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-3 py-2 text-[12.5px] font-semibold text-text-primary transition hover:border-primary/40"
+                >
+                  Draft with FitFo
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => {
@@ -1769,6 +1963,7 @@ export function ProgramsPanel({
                 name,
                 manualSetup.weeks,
                 manualSetup.daysPerWeek,
+                coachSport === "swim" ? "swim" : "lift",
               ),
             );
             setGenWarnings([]);
@@ -4055,6 +4250,7 @@ function BuildStep(props: {
     onNutritionMarkdownChange,
     onPollNutritionRefresh,
   } = props;
+  const swim = isSwimDraft(draft);
   const selectedWeekIndex = Math.min(
     activeWeek,
     Math.max(0, draft.weeks.length - 1),
@@ -4073,6 +4269,11 @@ function BuildStep(props: {
   const isPlanReview = Boolean(reviewingJobId);
   const isExistingProgram = Boolean(draft.id && onSaveExisting && !isPlanReview);
   const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
+
+  useEffect(() => {
+    // Swim plans don't use the lift cardio tab.
+    if (swim && editorTab === "cardio") onEditorTabChange("workout");
+  }, [swim, editorTab, onEditorTabChange]);
 
   const mealPlanReady = isMealPlanReady(
     mealPlanDirty,
@@ -4132,10 +4333,12 @@ function BuildStep(props: {
                     className="text-[22px] font-semibold tracking-[-0.35px] text-text-primary"
                     style={{ fontFamily: "var(--font-display)" }}
                   >
-                    Workouts
+                    {swim ? "Swim sessions" : "Workouts"}
                   </h3>
                   <p className="mt-1 text-[13px] text-text-secondary">
-                    All weeks and days are shown below. Nothing is hidden behind a tab.
+                    {swim
+                      ? "Edit plain-text sets the member sees in the app. Locked weeks stay locked until they have sessions."
+                      : "All weeks and days are shown below. Nothing is hidden behind a tab."}
                   </p>
                 </div>
                 <div className="flex max-w-full items-center gap-2 overflow-x-auto pb-0.5">
@@ -4156,6 +4359,7 @@ function BuildStep(props: {
                       }`}
                     >
                       {stripEmDash(week.label) || `Week ${weekIndex + 1}`}
+                      {swim && week.status === "locked" ? " · locked" : ""}
                     </button>
                   ))}
                   {!reviewingJobId ? (
@@ -4164,9 +4368,23 @@ function BuildStep(props: {
                       onClick={() => {
                         const nextWeek = draft.weeks.length;
                         mutate((current) => {
+                          const unit =
+                            current.weeks[0]?.workouts[0]?.swim?.unit === "m"
+                              ? "m"
+                              : "yd";
                           current.weeks.push({
                             label: `Week ${current.weeks.length + 1}`,
-                            workouts: [{ name: "Day 1", exercises: [emptyExercise()] }],
+                            status: "generated",
+                            workouts: [
+                              swim
+                                ? {
+                                    name: "Session 1",
+                                    kind: "swim",
+                                    exercises: [],
+                                    swim: emptySwimSession(unit),
+                                  }
+                                : { name: "Day 1", exercises: [emptyExercise()] },
+                            ],
                             cardio: [],
                           });
                         });
@@ -4198,10 +4416,17 @@ function BuildStep(props: {
                     <div className="min-w-0 flex-1">
                       <h4 className="text-[16px] font-semibold text-text-primary">
                         {stripEmDash(week.label) || `Week ${wi + 1}`}
+                        {swim && week.status === "locked" ? (
+                          <span className="ml-2 text-[12px] font-medium text-text-muted">
+                            locked
+                          </span>
+                        ) : null}
                       </h4>
                       <p className="mt-0.5 text-[12px] text-text-secondary">
-                        {week.workouts.length} workout day
-                        {week.workouts.length === 1 ? "" : "s"} · cardio for this week is below
+                        {week.workouts.length}{" "}
+                        {swim
+                          ? `session${week.workouts.length === 1 ? "" : "s"}`
+                          : `workout day${week.workouts.length === 1 ? "" : "s"} · cardio for this week is below`}
                       </p>
                     </div>
                     {draft.weeks.length > 1 ? (
@@ -4219,7 +4444,15 @@ function BuildStep(props: {
                   </header>
 
                   <div className="space-y-4 p-3 sm:p-4">
-                    {week.workouts.map((day, di) => (
+                    {week.workouts.map((day, di) => {
+                      const isSwimDay =
+                        swim ||
+                        day.kind === "swim" ||
+                        Boolean(day.swim);
+                      const blockCount = (day.swim?.blocks ?? []).filter((b) =>
+                        String(b.text ?? "").trim(),
+                      ).length;
+                      return (
                       <div
                         key={di}
                         className="overflow-hidden rounded-xl border border-border-soft bg-bg/45"
@@ -4237,12 +4470,19 @@ function BuildStep(props: {
                                     event.target.value),
                               )
                             }
-                            placeholder="Day name (e.g. Lower body)"
+                            placeholder={
+                              isSwimDay
+                                ? "Session name (e.g. Aerobic base)"
+                                : "Day name (e.g. Lower body)"
+                            }
                             className="min-w-0 flex-1 border-none bg-transparent text-[15px] font-semibold text-text-primary outline-none"
                           />
                           <span className="shrink-0 text-[12px] text-text-muted">
-                            {day.exercises.length} exercise
-                            {day.exercises.length === 1 ? "" : "s"}
+                            {isSwimDay
+                              ? `${blockCount} set${blockCount === 1 ? "" : "s"}`
+                              : `${day.exercises.length} exercise${
+                                  day.exercises.length === 1 ? "" : "s"
+                                }`}
                           </span>
                           {week.workouts.length > 1 ? (
                             <button
@@ -4261,6 +4501,20 @@ function BuildStep(props: {
                           ) : null}
                         </div>
 
+                        {isSwimDay ? (
+                          <SwimSessionEditor
+                            session={day.swim ?? emptySwimSession("yd")}
+                            onChange={(next) =>
+                              mutate((current) => {
+                                const target = current.weeks[wi].workouts[di];
+                                target.kind = "swim";
+                                target.exercises = [];
+                                target.swim = next;
+                              })
+                            }
+                          />
+                        ) : (
+                          <>
                         <div className="border-b border-border-soft/60 px-4 py-2.5">
                           <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
                             Workout note
@@ -4477,8 +4731,11 @@ function BuildStep(props: {
                             <Plus size={15} /> Add exercise
                           </button>
                         </div>
+                          </>
+                        )}
                       </div>
-                    ))}
+                      );
+                    })}
 
                     {!reviewingJobId || reviewSource === "scratch" ? (
                       <button
@@ -4486,42 +4743,56 @@ function BuildStep(props: {
                         onClick={() =>
                           mutate((current) => {
                             const workouts = current.weeks[wi].workouts;
-                            workouts.push({
-                              name: `Day ${workouts.length + 1}`,
-                              exercises: [emptyExercise()],
-                            });
+                            if (swim || isSwimDraft(current)) {
+                              const unit =
+                                workouts[0]?.swim?.unit === "m" ? "m" : "yd";
+                              workouts.push({
+                                name: `Session ${workouts.length + 1}`,
+                                kind: "swim",
+                                exercises: [],
+                                swim: emptySwimSession(unit),
+                              });
+                            } else {
+                              workouts.push({
+                                name: `Day ${workouts.length + 1}`,
+                                exercises: [emptyExercise()],
+                              });
+                            }
                           })
                         }
                         className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-soft px-4 py-3 text-[13px] font-semibold text-text-secondary transition hover:border-white/25 hover:text-text-primary"
                       >
-                        <Plus size={15} /> Add workout day
+                        <Plus size={15} />{" "}
+                        {swim ? "Add swim session" : "Add workout day"}
                       </button>
                     ) : null}
 
-                    <section
-                      ref={wi === 0 ? cardioRef : undefined}
-                      className="scroll-mt-32 space-y-4 rounded-xl border border-border-soft bg-surface-muted/20 p-4"
-                    >
-                      <div>
-                        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
-                          Week {wi + 1} cardio
-                        </p>
-                        <h5 className="mt-1 text-[16px] font-semibold text-text-primary">
-                          Schedule conditioning
-                        </h5>
-                        <p className="mt-1 text-[12.5px] leading-relaxed text-text-secondary">
-                          Monday–Sunday are calendar days. They are separate from the workout
-                          day numbers above.
-                        </p>
-                      </div>
-                      <CardioWeekEditor
-                        key={`${wi}-${week.label}`}
-                        week={week}
-                        weekIndex={wi}
-                        fieldInput={fieldInput}
-                        mutate={mutate}
-                      />
-                    </section>
+                    {!swim ? (
+                      <section
+                        ref={wi === 0 ? cardioRef : undefined}
+                        className="scroll-mt-32 space-y-4 rounded-xl border border-border-soft bg-surface-muted/20 p-4"
+                      >
+                        <div>
+                          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
+                            Week {wi + 1} cardio
+                          </p>
+                          <h5 className="mt-1 text-[16px] font-semibold text-text-primary">
+                            Schedule conditioning
+                          </h5>
+                          <p className="mt-1 text-[12.5px] leading-relaxed text-text-secondary">
+                            Monday–Sunday are calendar days. They are separate from the workout
+                            day numbers above.
+                          </p>
+                        </div>
+                        <CardioWeekEditor
+                          key={`${wi}-${week.label}`}
+                          week={week}
+                          weekIndex={wi}
+                          fieldInput={fieldInput}
+                          mutate={mutate}
+                        />
+                      </section>
+                    ) : null}
                   </div>
                 </article>
               ))}
@@ -4607,10 +4878,25 @@ function BuildStep(props: {
                 <p className="px-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-text-muted">
                   Jump to
                 </p>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div
+                  className={`grid gap-1.5 ${
+                    swim
+                      ? showNutritionTab
+                        ? "grid-cols-2"
+                        : "grid-cols-1"
+                      : showNutritionTab
+                        ? "grid-cols-3"
+                        : "grid-cols-2"
+                  }`}
+                >
                   {[
-                    { key: "workout" as const, label: "Workouts" },
-                    { key: "cardio" as const, label: "Cardio" },
+                    {
+                      key: "workout" as const,
+                      label: swim ? "Sessions" : "Workouts",
+                    },
+                    ...(!swim
+                      ? [{ key: "cardio" as const, label: "Cardio" }]
+                      : []),
                     ...(showNutritionTab
                       ? [{ key: "nutrition" as const, label: "Nutrition" }]
                       : []),
@@ -4647,16 +4933,22 @@ function BuildStep(props: {
       </div>
 
       <div className="sticky bottom-0 z-30 mt-auto -mx-1 border-t border-border-soft bg-bg/95 px-1 py-3 backdrop-blur supports-[backdrop-filter]:bg-bg/85">
-        <AiProgramEditBox
-          variant="dock"
-          source={{
-            programId: reviewingJobId ? undefined : draft.id ?? undefined,
-            planReviewJobId: reviewingJobId ?? undefined,
-            clientId: selectedClientId,
-            weeks: draftToWeeks(draft),
-          }}
-          onApply={onApplyAiWeeks}
-        />
+        {!swim ? (
+          <AiProgramEditBox
+            variant="dock"
+            source={{
+              programId: reviewingJobId ? undefined : draft.id ?? undefined,
+              planReviewJobId: reviewingJobId ?? undefined,
+              clientId: selectedClientId,
+              weeks: draftToWeeks(draft),
+            }}
+            onApply={onApplyAiWeeks}
+          />
+        ) : (
+          <p className="mb-3 text-[12.5px] text-text-secondary">
+            Edit swim sets above, then save. Lift AI editing stays off for swim plans.
+          </p>
+        )}
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <button

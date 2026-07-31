@@ -67,7 +67,7 @@ export function WelcomeLandingCopy({
           numberOfLines={1}
           style={[styles.headline, compact && styles.headlineCompact, !isDark && styles.headlineLight]}
         >
-          Train with Creators
+          Train with Experts
           <Text style={styles.headlineAccent}>.</Text>
         </Text>
         <Text

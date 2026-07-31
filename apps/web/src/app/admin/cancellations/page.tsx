@@ -25,7 +25,11 @@ interface Cancellation {
   answers: Record<string, CancellationAnswer> | null;
   user_agent: string | null;
   created_at: string;
+  product?: string | null;
+  source?: string | null;
 }
+
+type ProductFilter = "coaching" | "pro" | "all";
 
 function fmtDate(iso: string): string {
   const d = new Date(iso);
@@ -46,12 +50,13 @@ export default function CancellationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
+  const [product, setProduct] = useState<ProductFilter>("coaching");
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(API, { cache: "no-store" });
+      const res = await fetch(`${API}?product=${product}`, { cache: "no-store" });
       if (res.status === 401) {
         setNeedsLogin(true);
         return;
@@ -66,7 +71,7 @@ export default function CancellationsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [product]);
 
   useEffect(() => {
     void load();
@@ -105,6 +110,29 @@ export default function CancellationsPage() {
           ← Users
         </Link>
       </AdminPageHeader>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {(
+          [
+            ["coaching", "Coaching (exit interview)"],
+            ["pro", "FitFo Pro"],
+            ["all", "All"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setProduct(id)}
+            className={
+              product === id
+                ? "rounded-full border border-primary bg-primary/15 px-3 py-1 text-xs font-semibold text-primary"
+                : "rounded-full border border-border px-3 py-1 text-xs text-text-secondary hover:text-text-primary"
+            }
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
       {/* Why people cancel */}
       <section className="mt-6 rounded-2xl border border-border bg-surface p-4 sm:p-5">

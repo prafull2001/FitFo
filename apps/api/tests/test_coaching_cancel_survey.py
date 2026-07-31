@@ -65,7 +65,7 @@ def _valid_survey() -> dict:
         "anything_else": _long(
             "I liked the programming structure overall, but support lag made "
             "the price hard to justify.",
-            60,
+            80,
         ),
         "confirm_period_end": True,
         "confirm_considered_retention": True,
@@ -93,6 +93,14 @@ def test_structure_rejects_filler() -> None:
     with pytest.raises(survey.CancelSurveyError) as exc:
         survey.validate_survey_structure(payload)
     assert "anything_else" in exc.value.field_errors
+
+
+def test_structure_rejects_letter_spam() -> None:
+    payload = _valid_survey()
+    payload["primary_reason_detail"] = "asdfqwerzxcv " * 12
+    with pytest.raises(survey.CancelSurveyError) as exc:
+        survey.validate_survey_structure(payload)
+    assert "primary_reason_detail" in exc.value.field_errors
 
 
 def test_structure_requires_confirmations() -> None:

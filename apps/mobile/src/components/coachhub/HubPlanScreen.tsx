@@ -18,6 +18,8 @@ import {
   isFitFoProPlatformCoach,
   isWaitingForCoachDelivery,
 } from "../../lib/coachingWaitState";
+import { isSwimProgram } from "../../lib/swimProgram";
+import { SwimPlanScreen } from "./SwimPlanScreen";
 import type {
   CoachingCardioLog,
   CoachingIntakeSubmission,
@@ -94,12 +96,42 @@ interface HubPlanScreenProps {
   onStartCardio?: (session: CoachingProgramCardioSession, weekNumber: number) => void;
   presalePreview?: boolean;
   presaleLaunchAt?: string | null;
+  /** Required only for swim programs — the swim surface calls its own API. */
+  accessToken?: string;
+}
+
+/**
+ * Plan surface for the member's vertical.
+ *
+ * Swim programs render `SwimPlanScreen`; everything else renders the lift view
+ * below, unchanged. `isSwimProgram` treats a missing or unrecognised `sport` as
+ * lift, so every existing program keeps the default path. Dispatching between
+ * two components (rather than branching inside one) keeps each hook order
+ * independent and means the lift view never has to know swim exists.
+ */
+export function HubPlanScreen(props: HubPlanScreenProps) {
+  if (isSwimProgram(props.program) && props.accessToken) {
+    return (
+      <SwimPlanScreen
+        accessToken={props.accessToken}
+        themeMode={props.themeMode}
+        coachName={props.coachName}
+        program={props.program}
+        currentWeek={props.currentWeek}
+        embedded={props.embedded}
+        onBack={props.onBack}
+        onRefresh={props.onRefresh}
+        onOpenCheckIn={props.onOpenCheckIn}
+      />
+    );
+  }
+  return <LiftPlanScreen {...props} />;
 }
 
 /**
  * The hub plan detail: this week's training sessions.
  */
-export function HubPlanScreen({
+function LiftPlanScreen({
   themeMode,
   coachName,
   program,

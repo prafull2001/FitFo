@@ -208,10 +208,10 @@ class CancelSubscriptionRequest(BaseModel):
     # active coaching subscription. With exactly one, both can be omitted.
     entitlement_id: Optional[str] = None
     coach_id: Optional[str] = None
-    # Legacy free-text; ignored unless survey is absent (survey is required).
+    # Legacy free-text; ignored — survey is always required.
     reason: Optional[str] = Field(default=None, max_length=1000)
     # Required comprehensive exit survey (choices + long free-text answers).
-    survey: Optional[Dict[str, Any]] = None
+    survey: Dict[str, Any] = Field(...)
 
 
 class ReactivateSubscriptionRequest(BaseModel):

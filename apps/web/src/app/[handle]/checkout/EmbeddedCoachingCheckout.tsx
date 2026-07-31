@@ -57,6 +57,11 @@ export function EmbeddedCoachingCheckout({
   const prefillPhone = (searchParams.get("phone") || "").trim();
   const fromApply = searchParams.get("from_apply") === "1";
   const discountParam = (searchParams.get("discount") || "").trim();
+  // Catalog offer id when the apply flow already picked a price tier (Nirv's
+  // 3-month prepaid plan). Absent on every existing link, so those checkouts
+  // keep resolving the coach's default priced offer exactly as before — and a
+  // stale id falls back to that default inside startCoachingCheckout.
+  const offerIdParam = (searchParams.get("offer_id") || "").trim();
 
   const [email, setEmail] = useState(prefillEmail);
   const [starting, setStarting] = useState(false);
@@ -95,6 +100,7 @@ export function EmbeddedCoachingCheckout({
         referralCode: readReferralCode() ?? undefined,
         communityInviteCode: readCommunityInviteCode() ?? undefined,
         discountCode: readDiscountCode() ?? undefined,
+        offerId: offerIdParam || undefined,
       });
       // Fire mid-funnel before checkout_started so ordered people counts work
       // when buyers arrive from the static apply flow (or land here cold).

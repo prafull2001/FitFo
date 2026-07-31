@@ -489,6 +489,7 @@ export function CoachingTabScreen({
     return (
       <HubPlanScreen
         embedded
+        accessToken={accessToken}
         themeMode={themeMode}
         coachName={coachName}
         coachHandle={planCoach?.handle ?? me.coach?.handle ?? null}

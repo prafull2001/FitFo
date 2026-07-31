@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -16,14 +16,19 @@ import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   acceptCoachingRetentionOffer,
+  cancelCoachingSubscription,
   fetchCommunityInvite,
   reactivateCoachingSubscription,
   type CoachingHubEntitlement,
+  type CoachingSubscriptionState,
   type CommunityInviteSummary,
 } from "../../lib/api";
 import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
 import { HubScreenHeader } from "./HubScreenHeader";
-import { openCoachingCancelForm } from "../../lib/helpEmail";
+import {
+  CancelCoachingSubscriptionModal,
+  type CancelCoachingSubmit,
+} from "../CancelCoachingSubscriptionModal";
 
 interface ManageSubscriptionScreenProps {
   accessToken: string;
@@ -88,6 +93,75 @@ export function ManageSubscriptionScreen({
   };
 
   const [step, setStep] = useState<"idle" | "retention">("idle");
+  const [cancelModalVisible, setCancelModalVisible] = useState(false);
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const [cancelSubmitError, setCancelSubmitError] = useState<string | null>(null);
+  const [cancelFieldErrors, setCancelFieldErrors] = useState<Record<
+    string,
+    string
+  > | null>(null);
+
+  const cancelSubscriptions = useMemo((): CoachingSubscriptionState[] => {
+    if (!entitlement.id) return [];
+    return [
+      {
+        entitlementId: entitlement.id,
+        coachId: entitlement.coach?.id ?? null,
+        status: sub?.status ?? null,
+        accessActive: true,
+        cancelAtPeriodEnd: cancelPending,
+        currentPeriodEnd: sub?.currentPeriodEnd ?? null,
+        cancelRequestedAt: null,
+        coachName,
+        offerName: planLabel,
+      },
+    ];
+  }, [
+    cancelPending,
+    coachName,
+    entitlement.coach?.id,
+    entitlement.id,
+    planLabel,
+    sub?.currentPeriodEnd,
+    sub?.status,
+  ]);
+
+  const openInAppCancelSurvey = useCallback(() => {
+    setCancelSubmitError(null);
+    setCancelFieldErrors(null);
+    setCancelModalVisible(true);
+  }, []);
+
+  const submitInAppCancel = useCallback(
+    async (payload: CancelCoachingSubmit) => {
+      if (cancelSubmitting) return;
+      setCancelSubmitting(true);
+      setCancelSubmitError(null);
+      setCancelFieldErrors(null);
+      try {
+        await cancelCoachingSubscription(accessToken, {
+          entitlementId: payload.entitlementId,
+          survey: payload.survey,
+        });
+        setCancelModalVisible(false);
+        setStep("idle");
+        onChanged();
+      } catch (e: unknown) {
+        const err = e as {
+          message?: string;
+          fieldErrors?: Record<string, string>;
+        };
+        setCancelSubmitError(
+          err.message ||
+            (e instanceof Error ? e.message : "Couldn't cancel right now."),
+        );
+        setCancelFieldErrors(err.fieldErrors ?? null);
+      } finally {
+        setCancelSubmitting(false);
+      }
+    },
+    [accessToken, cancelSubmitting, onChanged],
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<"resumed" | "retained" | null>(null);
@@ -139,8 +213,9 @@ export function ManageSubscriptionScreen({
     inviteCopiedTimeout.current = setTimeout(() => setInviteCopied(false), 1600);
   }, [invite]);
 
+  /** Always the in-app exit interview — same min chars / real-words friction. */
   const openCancelForm = () => {
-    openCoachingCancelForm();
+    openInAppCancelSurvey();
   };
 
   const doAcceptRetention = async () => {
@@ -276,8 +351,8 @@ export function ManageSubscriptionScreen({
             <View style={s.note}>
               <Ionicons name="information-circle-outline" size={18} color={c.textMuted} />
               <Text style={s.noteText}>
-                Your coaching subscription is active. To cancel, complete the short interview at
-                fitfo.app/coaching/cancel.
+                Your coaching subscription is active. To cancel, complete the full
+                in-app exit interview — every answer is required.
               </Text>
             </View>
             {showWebCancel ? (
@@ -286,7 +361,7 @@ export function ManageSubscriptionScreen({
                 onPress={openCancelForm}
                 accessibilityRole="button"
               >
-                <Ionicons name="open-outline" size={18} color={c.error} />
+                <Ionicons name="close-circle-outline" size={18} color={c.error} />
                 <Text style={s.cancelLinkText}>Cancel coaching subscription</Text>
               </Pressable>
             ) : null}
@@ -348,7 +423,7 @@ export function ManageSubscriptionScreen({
               disabled={busy}
               accessibilityRole="button"
             >
-              <Text style={s.ghostText}>Continue to cancel form</Text>
+              <Text style={s.ghostText}>Continue to exit interview</Text>
             </Pressable>
             <Pressable style={s.ghostBtn} onPress={() => setStep("idle")} disabled={busy}>
               <Text style={s.ghostText}>Never mind</Text>
@@ -367,6 +442,22 @@ export function ManageSubscriptionScreen({
 
         {error ? <Text style={s.error}>{error}</Text> : null}
       </View>
+
+      <CancelCoachingSubscriptionModal
+        visible={cancelModalVisible}
+        subscriptions={cancelSubscriptions}
+        isSubmitting={cancelSubmitting}
+        submitError={cancelSubmitError}
+        fieldErrors={cancelFieldErrors}
+        onSubmit={(payload) => {
+          void submitInAppCancel(payload);
+        }}
+        onClose={() => {
+          if (cancelSubmitting) return;
+          setCancelModalVisible(false);
+        }}
+        themeMode={themeMode}
+      />
     </View>
   );
 }

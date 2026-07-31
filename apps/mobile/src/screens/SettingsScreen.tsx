@@ -25,11 +25,16 @@ import { UsernameEditModal } from "../components/profile/UsernameEditModal";
 import { WorkoutImportModal } from "../components/WorkoutImportModal";
 
 import {
+  cancelCoachingSubscription,
   listCoachingSubscriptions,
   type CoachingSubscriptionState,
 } from "../lib/api";
+import {
+  CancelCoachingSubscriptionModal,
+  type CancelCoachingSubmit,
+} from "../components/CancelCoachingSubscriptionModal";
 import { openFeatureSuggestion } from "../lib/featureSuggestion";
-import { openCoachingCancelForm, openHelpEmail } from "../lib/helpEmail";
+import { openHelpEmail } from "../lib/helpEmail";
 import {
   getRecoveryTipsNotificationsEnabled,
   setRecoveryTipsNotificationsEnabled,
@@ -281,6 +286,13 @@ export function SettingsScreen({
   const [coachingCancelNotice, setCoachingCancelNotice] = useState<string | null>(
     null,
   );
+  const [cancelModalVisible, setCancelModalVisible] = useState(false);
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const [cancelSubmitError, setCancelSubmitError] = useState<string | null>(null);
+  const [cancelFieldErrors, setCancelFieldErrors] = useState<Record<
+    string,
+    string
+  > | null>(null);
   const [recoveryTipsNotificationsEnabled, setRecoveryTipsNotificationsEnabledState] =
     useState(true);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
@@ -303,6 +315,37 @@ export function SettingsScreen({
       setCoachingSubs([]);
     }
   }, [accessToken]);
+
+  const submitCoachingCancel = useCallback(
+    async (payload: CancelCoachingSubmit) => {
+      if (!accessToken || cancelSubmitting) return;
+      setCancelSubmitting(true);
+      setCancelSubmitError(null);
+      setCancelFieldErrors(null);
+      try {
+        await cancelCoachingSubscription(accessToken, {
+          entitlementId: payload.entitlementId,
+          survey: payload.survey,
+        });
+        setCancelModalVisible(false);
+        setCoachingCancelNotice("Cancellation scheduled");
+        void refreshCoachingSubs();
+      } catch (e: unknown) {
+        const err = e as {
+          message?: string;
+          fieldErrors?: Record<string, string>;
+        };
+        setCancelSubmitError(
+          err.message ||
+            (e instanceof Error ? e.message : "Couldn't cancel right now."),
+        );
+        setCancelFieldErrors(err.fieldErrors ?? null);
+      } finally {
+        setCancelSubmitting(false);
+      }
+    },
+    [accessToken, cancelSubmitting, refreshCoachingSubs],
+  );
 
   useEffect(() => {
     void refreshCoachingSubs();
@@ -618,10 +661,10 @@ export function SettingsScreen({
               icon="people-outline"
               onPress={() => {
                 setCoachingCancelNotice(null);
-                openCoachingCancelForm({
-                  capture: (event) => posthog.capture(event),
-                });
-                setCoachingCancelNotice("Opens cancel form");
+                setCancelSubmitError(null);
+                setCancelFieldErrors(null);
+                posthog.capture("coaching_cancel_survey_opened");
+                setCancelModalVisible(true);
               }}
               themeMode={themeMode}
               title="Cancel coaching subscription"
@@ -631,7 +674,7 @@ export function SettingsScreen({
                   .map((s) => s.coachName || s.offerName)
                   .filter(Boolean)
                   .join(", ") ||
-                "fitfo.app/coaching/cancel"
+                "Exit interview required"
               }
             />
           ) : null}
@@ -775,6 +818,22 @@ export function SettingsScreen({
             }
           });
         }}
+      />
+
+      <CancelCoachingSubscriptionModal
+        visible={cancelModalVisible}
+        subscriptions={coachingSubs}
+        isSubmitting={cancelSubmitting}
+        submitError={cancelSubmitError}
+        fieldErrors={cancelFieldErrors}
+        onSubmit={(payload) => {
+          void submitCoachingCancel(payload);
+        }}
+        onClose={() => {
+          if (cancelSubmitting) return;
+          setCancelModalVisible(false);
+        }}
+        themeMode={themeMode}
       />
 
       {onUpdateUsername ? (

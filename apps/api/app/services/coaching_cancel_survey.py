@@ -13,6 +13,7 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from app.services import llm_json
+from app.services.cancel_text_quality import text_quality_issue
 from app.services.cancellation_feedback import normalize_reason_code
 
 _LOG = logging.getLogger(__name__)
@@ -26,7 +27,17 @@ _MIN_TEXT = {
     "most_frustrating": 80,
     "coach_feedback": 80,
     "product_feedback": 100,
-    "anything_else": 60,
+    "anything_else": 80,
+}
+_MIN_WORDS = {
+    "primary_reason_detail": 14,
+    "retention_needs": 14,
+    "what_we_could_do_differently": 14,
+    "least_valuable": 12,
+    "most_frustrating": 12,
+    "coach_feedback": 12,
+    "product_feedback": 14,
+    "anything_else": 12,
 }
 
 _TEXT_PROMPTS: Dict[str, str] = {
@@ -137,16 +148,6 @@ TALKED_TO_COACH_OPTIONS = (
     "no_didnt_know_how",
 )
 
-_FILLER = re.compile(
-    r"^(n/?a|na|none|nothing|idk|i\s*don'?t\s*know|nope|no|yes|asdf+|qwer+|zxcv+|"
-    r"test|testing|blah|meh|ok|okay|fine|whatever|same|see\s*above|dunno|"
-    r"not\s*sure|no\s*comment|skip|pass)[.!?\s]*$",
-    re.I,
-)
-_REPEATED_CHAR = re.compile(r"(.)\1{5,}")
-_REPEATED_WORD = re.compile(r"\b(\w+)(?:\s+\1){3,}\b", re.I)
-
-
 class CancelSurveyError(Exception):
     """Raised when the exit survey is missing, incomplete, or low quality."""
 
@@ -241,24 +242,13 @@ def _require_true(survey: Mapping[str, Any], key: str, message: str) -> None:
 
 
 def _heuristic_text_issue(field_id: str, text: str, prompt: str) -> Optional[str]:
-    min_chars = _MIN_TEXT[field_id]
-    if len(text) < min_chars:
-        return f"Write at least {min_chars} characters ({len(text)} so far)."
-    if _FILLER.match(text):
-        return "Please give a real answer, not a short filler."
-    if _REPEATED_CHAR.search(text) or _REPEATED_WORD.search(text):
-        return "That looks like filler. Write a real answer."
-    words = re.findall(r"[a-zA-Z']{2,}", text)
-    if len(words) < 12:
-        return "Add more detail so we can understand your experience."
-    unique = {w.lower() for w in words}
-    if len(unique) < 8:
-        return "Use more specific wording about your situation."
-    prompt_words = {w.lower() for w in re.findall(r"[a-zA-Z']{3,}", prompt)}
-    overlap = sum(1 for w in unique if w in prompt_words)
-    if overlap >= max(6, int(len(unique) * 0.7)):
-        return "Don't paste the question back. Answer in your own words."
-    return None
+    return text_quality_issue(
+        text,
+        min_chars=_MIN_TEXT[field_id],
+        min_words=_MIN_WORDS.get(field_id, 12),
+        min_unique_words=max(7, _MIN_WORDS.get(field_id, 12) // 2),
+        prompt=prompt,
+    )
 
 
 def validate_survey_structure(survey: Optional[Mapping[str, Any]]) -> Dict[str, Any]:

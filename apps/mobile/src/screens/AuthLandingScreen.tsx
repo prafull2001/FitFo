@@ -1455,7 +1455,7 @@ export function AuthLandingScreen({
                     compactWelcome ? styles.welcomeHeroHeadlineCompact : null,
                   ]}
                 >
-                  Train with creators.
+                  Train with experts.
                 </Text>
                 <Text
                   numberOfLines={1}
@@ -1564,7 +1564,7 @@ export function AuthLandingScreen({
                   style={[styles.sexOptionRow, active && styles.sexOptionRowActive]}
                 >
                   <MaterialCommunityIcons
-                    color={active ? colors.accent : colors.textMuted}
+                    color={active ? colors.accent : colors.text}
                     name={option.icon}
                     size={28}
                   />
@@ -4442,7 +4442,7 @@ function createAuthStyles(colors: AuthColors) {
     textAlign: "center",
   },
   optionList: {
-    gap: 6,
+    gap: 10,
   },
   optionRow: {
     minHeight: 58,
@@ -4461,23 +4461,21 @@ function createAuthStyles(colors: AuthColors) {
   },
   sexOptionRow: {
     alignItems: "center",
-    backgroundColor: "transparent",
-    borderColor: colors.border,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: colors.isDark ? "rgba(255,255,255,0.08)" : colors.surface,
+    borderColor: colors.isDark ? "rgba(255,255,255,0.22)" : colors.borderStrong,
+    borderRadius: 14,
+    borderWidth: 1.5,
     flexDirection: "row",
     gap: 14,
-    minHeight: 72,
+    minHeight: 78,
     paddingHorizontal: 18,
     paddingVertical: 18,
   },
   sexOptionRowActive: {
     backgroundColor: colors.isDark
-      ? "rgba(255,255,255,0.04)"
+      ? "rgba(255,255,255,0.12)"
       : colors.accentSoft,
-    borderColor: colors.isDark
-      ? "rgba(255,255,255,0.16)"
-      : colors.accentBorder,
+    borderColor: colors.accent,
   },
   sexOptionCopy: {
     flex: 1,
@@ -4485,8 +4483,8 @@ function createAuthStyles(colors: AuthColors) {
     minWidth: 0,
   },
   sexOptionLabel: {
-    color: colors.textSecondary,
-    fontFamily: F.medium,
+    color: colors.text,
+    fontFamily: F.semiBold,
     fontSize: 18,
     lineHeight: 24,
   },
@@ -4494,17 +4492,17 @@ function createAuthStyles(colors: AuthColors) {
     color: colors.text,
   },
   sexOptionSub: {
-    color: colors.textMuted,
+    color: colors.textSecondary,
     fontFamily: F.regular,
     fontSize: 13,
     lineHeight: 18,
   },
   sexRadio: {
-    width: 24,
-    height: 24,
+    width: 26,
+    height: 26,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth * 2,
-    borderColor: colors.borderStrong,
+    borderWidth: 2,
+    borderColor: colors.isDark ? "rgba(255,255,255,0.35)" : colors.borderStrong,
     alignItems: "center",
     justifyContent: "center",
   },

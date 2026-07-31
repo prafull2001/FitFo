@@ -1,9 +1,9 @@
 /**
- * "Help us improve before you cancel" sheet shown when an active subscriber
- * taps Manage / Cancel. Captures one reason + free-text and posts to a
- * Google Sheet via the Apps Script webhook. Per Apple's guidelines we must
- * NOT block cancellation if the user skips feedback — both buttons proceed
- * to Apple Subscriptions.
+ * Mandatory cancel feedback for FitFo Pro. Reason + detailed free-text are
+ * both required — there is no skip. Closing the sheet abandons cancel (does
+ * not open Apple Subscriptions).
+ *
+ * Coaching cancels use CancelCoachingSubscriptionModal instead.
  */
 
 import {
@@ -28,6 +28,10 @@ import { BlurView } from "expo-blur";
 import { Ionicons } from "@expo/vector-icons";
 
 import { CANCEL_REASONS, type CancelReasonId } from "../lib/cancelFeedback";
+import {
+  cancelTextQualityIssue,
+  countCancelWords,
+} from "../lib/cancelTextQuality";
 import { getTheme, type ThemeMode } from "../theme";
 
 export interface CancellationFeedbackSubmit {
@@ -38,25 +42,27 @@ export interface CancellationFeedbackSubmit {
 interface CancellationFeedbackModalProps {
   visible: boolean;
   isSubmitting?: boolean;
+  /** Server-side rejection message (e.g. spam / too short). */
+  submitError?: string | null;
   /**
    * Fired with the chosen reason + free text. Caller is responsible for
    * posting to the webhook AND continuing to Apple Subscriptions.
    */
   onSubmit: (payload: CancellationFeedbackSubmit) => void;
-  /** Fired when the user taps "Skip and continue to cancellation". */
-  onSkip: () => void;
-  /** Fired on backdrop tap / hardware back: dismiss without proceeding. */
+  /** Fired on backdrop tap / hardware back: dismiss without cancelling. */
   onClose: () => void;
   themeMode?: ThemeMode;
 }
 
 const MAX_FREE_TEXT = 600;
+const MIN_FREE_TEXT = 80;
+const MIN_FREE_WORDS = 12;
 
 export function CancellationFeedbackModal({
   visible,
   isSubmitting = false,
+  submitError = null,
   onSubmit,
-  onSkip,
   onClose,
   themeMode = "dark",
 }: CancellationFeedbackModalProps) {
@@ -96,14 +102,23 @@ export function CancellationFeedbackModal({
     ]).start();
   }, [cardOpacity, cardTranslate, visible]);
 
+  const freeTextTrimmed = freeText.trim();
+  const wordCount = countCancelWords(freeTextTrimmed);
+  const freeTextIssue = cancelTextQualityIssue(freeTextTrimmed, {
+    minChars: MIN_FREE_TEXT,
+    minWords: MIN_FREE_WORDS,
+    minUniqueWords: 8,
+    prompt: "Why are you leaving?",
+  });
+
   const handleSubmit = () => {
-    if (!reason || isSubmitting) {
+    if (!reason || isSubmitting || freeTextIssue) {
       return;
     }
-    onSubmit({ reason, freeText: freeText.trim() });
+    onSubmit({ reason, freeText: freeTextTrimmed });
   };
 
-  const submitDisabled = !reason || isSubmitting;
+  const submitDisabled = !reason || isSubmitting || Boolean(freeTextIssue);
 
   return (
     <FitFoModal
@@ -207,18 +222,32 @@ export function CancellationFeedbackModal({
                 })}
               </View>
 
+              <Text style={styles.detailHint}>
+                Every answer is required. Use real words — not random letters
+                ({MIN_FREE_TEXT}+ characters, {MIN_FREE_WORDS}+ words).
+              </Text>
               <TextInput
                 editable={!isSubmitting}
                 maxLength={MAX_FREE_TEXT}
                 multiline
-                numberOfLines={3}
+                numberOfLines={4}
                 onChangeText={setFreeText}
-                placeholder="Anything else? (optional)"
+                placeholder="e.g. I expected X, but got Y…"
                 placeholderTextColor={theme.colors.textMuted}
                 style={styles.textBox}
                 textAlignVertical="top"
                 value={freeText}
               />
+              <Text style={styles.charCount}>
+                {freeTextTrimmed.length}/{MIN_FREE_TEXT} chars · {wordCount}/
+                {MIN_FREE_WORDS} words
+              </Text>
+              {freeTextTrimmed.length > 0 && freeTextIssue ? (
+                <Text style={styles.qualityError}>{freeTextIssue}</Text>
+              ) : null}
+              {submitError ? (
+                <Text style={styles.qualityError}>{submitError}</Text>
+              ) : null}
 
               <Pressable
                 accessibilityRole="button"
@@ -239,21 +268,16 @@ export function CancellationFeedbackModal({
                     <Text style={styles.primaryButtonText}>Sending…</Text>
                   </View>
                 ) : (
-                  <Text style={styles.primaryButtonText}>Continue</Text>
+                  <Text style={styles.primaryButtonText}>
+                    Submit and continue to cancel
+                  </Text>
                 )}
               </Pressable>
 
-              <Pressable
-                accessibilityRole="button"
-                disabled={isSubmitting}
-                onPress={onSkip}
-                style={({ pressed }) => [
-                  styles.skipButton,
-                  pressed && !isSubmitting ? styles.skipButtonPressed : null,
-                ]}
-              >
-                <Text style={styles.skipButtonText}>Skip</Text>
-              </Pressable>
+              <Text style={styles.mandatoryNote}>
+                All fields are mandatory. Random letters won&apos;t pass. Close
+                to stay subscribed — there is no skip.
+              </Text>
             </ScrollView>
           </Animated.View>
         </View>
@@ -353,10 +377,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
+    detailHint: {
+      marginTop: 14,
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+    },
     textBox: {
-      marginTop: 12,
-      minHeight: 76,
-      maxHeight: 140,
+      marginTop: 8,
+      minHeight: 96,
+      maxHeight: 160,
       borderRadius: theme.radii.large,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
@@ -366,6 +397,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textPrimary,
       fontSize: 15,
       lineHeight: 21,
+    },
+    charCount: {
+      marginTop: 6,
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Medium",
     },
     primaryButton: {
       marginTop: 16,
@@ -393,19 +430,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       gap: 8,
     },
-    skipButton: {
-      marginTop: 8,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingVertical: 12,
-    },
-    skipButtonPressed: {
-      opacity: 0.7,
-    },
-    skipButtonText: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
+    mandatoryNote: {
+      marginTop: 12,
+      textAlign: "center",
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 17,
       fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
+    },
+    qualityError: {
+      marginTop: 6,
+      color: theme.colors.error,
+      fontSize: 12,
+      lineHeight: 17,
+      fontFamily: "Satoshi-Medium",
     },
   });

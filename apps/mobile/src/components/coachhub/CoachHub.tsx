@@ -1043,6 +1043,7 @@ export function CoachHub({
         visible={view.name === "plan"}
       >
         <HubPlanScreen
+          accessToken={accessToken}
           themeMode={themeMode}
           coachName={coachName}
           coachHandle={active.coach.handle ?? null}

@@ -1952,6 +1952,8 @@ export interface CoachProfile {
   webinar_starts_at?: string | null;
   webinar_location?: string | null;
   webinar_cta_label?: string | null;
+  /** Vertical this coach sells. Missing/unknown means lift. */
+  sport?: "lift" | "swim" | string | null;
   onboarded_at?: string | null;
   created_at?: string | null;
 }
@@ -4724,12 +4726,47 @@ export interface ProgramExercise {
   poster_url?: string;
 }
 
+export type SwimBlockKind =
+  | "warmup"
+  | "drill"
+  | "main"
+  | "pull"
+  | "kick"
+  | "swim"
+  | "cooldown"
+  | "strength"
+  | "test";
+
+export interface SwimBlock {
+  kind: SwimBlockKind | string;
+  label: string;
+  text: string;
+  distance?: number;
+  rationale?: string;
+}
+
+export interface SwimSession {
+  version?: number;
+  unit?: "yd" | "m" | string;
+  pool_length?: number;
+  environment?: "pool" | "open_water" | string;
+  total_distance?: number;
+  estimated_minutes?: number;
+  target_rpe?: number;
+  blocks: SwimBlock[];
+  rationale?: string;
+}
+
 export interface ProgramWorkout {
   day?: number;
   name: string;
   /** Coach's custom note for the whole workout, shown in-app before it starts. */
   note?: string;
+  /** Vertical discriminator on the workout itself. Swim sessions use "swim". */
+  kind?: "swim" | string;
   exercises: ProgramExercise[];
+  /** Swim session payload. Present when kind is swim; exercises stay empty. */
+  swim?: SwimSession;
 }
 
 /** Prescribed cardio session for a program week (Mon=0 … Sun=6). */
@@ -4774,6 +4811,8 @@ export interface CoachProgram {
   start_date?: string | null;
   created_at?: string | null;
   metadata?: Record<string, unknown> | null;
+  /** Vertical discriminator. Missing/unknown means lift. */
+  sport?: "lift" | "swim" | string | null;
   /** Community broadcast rows from /programs/library include member count. */
   client_count?: number;
   is_broadcast?: boolean;
@@ -4787,6 +4826,7 @@ export interface ProgramCreate {
   status?: string;
   description?: string | null;
   metadata?: Record<string, unknown> | null;
+  sport?: "lift" | "swim" | string | null;
 }
 
 export function fetchCoachNotifications(): Promise<{
@@ -4963,7 +5003,9 @@ export function assignTemplateBulk(body: {
 
 export function updateProgram(
   programId: string,
-  patch: Partial<Pick<CoachProgram, "name" | "weeks" | "status" | "description" | "metadata">>,
+  patch: Partial<
+    Pick<CoachProgram, "name" | "weeks" | "status" | "description" | "metadata" | "sport">
+  >,
 ): Promise<CoachProgram> {
   return request<CoachProgram>(`/programs/${encodeURIComponent(programId)}`, {
     auth: "coach",

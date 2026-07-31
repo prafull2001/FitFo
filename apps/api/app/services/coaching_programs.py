@@ -30,7 +30,10 @@ PROGRAM_COLS_BASE = (
     "assigned_at, start_date, created_at, version, metadata, parent_program_id"
 )
 PROGRAM_COLS_WITH_UPDATED = f"{PROGRAM_COLS_BASE}, updated_at"
-PROGRAM_COLS = PROGRAM_COLS_WITH_UPDATED
+# ``sport`` is the vertical discriminator ('lift' | 'swim'), added by
+# 235_swim_vertical.sql. NOT ``program_type`` — that holds the goal taxonomy.
+PROGRAM_COLS_WITH_SPORT = f"{PROGRAM_COLS_WITH_UPDATED}, sport"
+PROGRAM_COLS = PROGRAM_COLS_WITH_SPORT
 
 
 def _is_missing_program_column_error(
@@ -46,6 +49,8 @@ def _is_missing_program_column_error(
 def _normalize_program_row(row: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(row)
     out.setdefault("updated_at", out.get("created_at"))
+    # Pre-swim rows (and unmigrated DBs) are lift by definition.
+    out.setdefault("sport", None)
     return out
 
 
@@ -56,9 +61,9 @@ def _normalize_program_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def _execute_program_select(
     build_query: Callable[[str], Any],
 ) -> List[Dict[str, Any]]:
-    """Select coaching_programs rows, falling back if updated_at isn't migrated."""
+    """Select coaching_programs rows, dropping columns that aren't migrated yet."""
     last_exc: Optional[Exception] = None
-    for cols in (PROGRAM_COLS_WITH_UPDATED, PROGRAM_COLS_BASE):
+    for cols in (PROGRAM_COLS_WITH_SPORT, PROGRAM_COLS_WITH_UPDATED, PROGRAM_COLS_BASE):
         try:
             res = build_query(cols).execute()
             return _normalize_program_rows(list(res.data or []))
@@ -67,7 +72,8 @@ def _execute_program_select(
             if cols == PROGRAM_COLS_BASE or not _is_missing_program_column_error(exc):
                 raise
             _LOG.warning(
-                "coaching_programs select: dropping updated_at (migration 116 pending?)"
+                "coaching_programs select: dropping %s (migration pending?)",
+                "sport (235)" if cols == PROGRAM_COLS_WITH_SPORT else "updated_at (116)",
             )
     if last_exc:
         raise last_exc
@@ -162,6 +168,46 @@ def _run_post_assignment_hooks(client_id: str, assigned: Dict[str, Any]) -> None
         )
 
 
+def resolve_program_sport(
+    *,
+    coach_id: Optional[str] = None,
+    sport: Optional[str] = None,
+    weeks: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[str]:
+    """Return ``'swim'`` when this program belongs on the swim vertical, else None.
+
+    None means omit the column on insert (lift default). Explicit ``sport``,
+    swim-shaped weeks, or a swim coach all stamp swim — so Nirv plans stay
+    on SwimPlanScreen even if the editor forgets the field.
+    """
+    from app.services import swim_program
+
+    if swim_program.normalize_sport(sport) == swim_program.SPORT_SWIM:
+        return swim_program.SPORT_SWIM
+    for week in weeks or []:
+        if not isinstance(week, dict):
+            continue
+        for workout in week.get("workouts") or []:
+            if swim_program.is_swim_workout(workout):
+                return swim_program.SPORT_SWIM
+    if coach_id:
+        try:
+            res = (
+                get_coaching_supabase()
+                .table("coaching_coaches")
+                .select("sport")
+                .eq("id", coach_id)
+                .limit(1)
+                .execute()
+            )
+            row = (res.data or [None])[0]
+            if isinstance(row, dict) and swim_program.is_swim_coach(row):
+                return swim_program.SPORT_SWIM
+        except Exception:  # noqa: BLE001 — column may be unmigrated; treat as lift
+            _LOG.debug("resolve_program_sport: coach sport lookup failed", exc_info=True)
+    return None
+
+
 def create_program(
     coach_id: str,
     *,
@@ -173,6 +219,7 @@ def create_program(
     description: Optional[str] = None,
     start_date: Optional[str] = None,
     metadata: Optional[Dict[str, Any]] = None,
+    sport: Optional[str] = None,
 ) -> Dict[str, Any]:
     is_assigned = bool(client_id) and not is_template
     if is_assigned and status == "active":
@@ -185,6 +232,11 @@ def create_program(
         "is_template": is_template,
         "status": "draft" if is_template else status,
     }
+    # Vertical discriminator. Left off entirely for lift so the insert shape is
+    # byte-identical to before on every existing caller.
+    resolved_sport = resolve_program_sport(coach_id=coach_id, sport=sport, weeks=weeks)
+    if resolved_sport:
+        payload["sport"] = resolved_sport
     if client_id and not is_template:
         payload["client_id"] = client_id
         payload["assigned_at"] = "now()"
@@ -243,6 +295,13 @@ def assign_template_to_client(
         "parent_program_id": template_id,
         "assigned_at": "now()",
     }
+    resolved_sport = resolve_program_sport(
+        coach_id=coach_id,
+        sport=template.get("sport"),
+        weeks=weeks if isinstance(weeks, list) else None,
+    )
+    if resolved_sport:
+        payload["sport"] = resolved_sport
     if start_date:
         payload["start_date"] = start_date
 
@@ -284,6 +343,7 @@ def bulk_assign(
     weeks: Optional[List[Dict[str, Any]]] = None,
     description: Optional[str] = None,
     start_date: Optional[str] = None,
+    sport: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Assign one plan to many clients at once — the community broadcast.
 
@@ -294,6 +354,7 @@ def bulk_assign(
     than aborting the whole broadcast.
     """
     parent_program_id: Optional[str] = None
+    template_sport: Optional[str] = None
     if template_id:
         template = get_program(template_id)
         if template is None or not template.get("is_template"):
@@ -306,11 +367,18 @@ def bulk_assign(
         if description is None:
             description = template.get("description")
         parent_program_id = template_id
+        template_sport = template.get("sport")
     else:
         if not name or not name.strip():
             raise ValueError("name_required")
         name = name.strip()
         weeks = weeks or []
+
+    resolved_sport = resolve_program_sport(
+        coach_id=coach_id,
+        sport=sport or template_sport,
+        weeks=weeks if isinstance(weeks, list) else None,
+    )
 
     supa = get_coaching_supabase()
     assigned: List[Dict[str, Any]] = []
@@ -332,6 +400,8 @@ def bulk_assign(
                 payload["parent_program_id"] = parent_program_id
             if start_date:
                 payload["start_date"] = start_date
+            if resolved_sport:
+                payload["sport"] = resolved_sport
             res = supa.table("coaching_programs").insert(payload).execute()
             if res.data:
                 _run_post_assignment_hooks(str(cid), res.data[0])

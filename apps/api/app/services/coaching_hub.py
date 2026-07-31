@@ -67,7 +67,16 @@ def _hub_coach_display(coach: Optional[Dict[str, Any]]) -> Optional[Dict[str, An
         "name": name,
         "handle": handle,
         "avatarUrl": avatar,
+        # Vertical discriminator the app feature-detects on. Absent column /
+        # unknown value resolves to "lift", which is the default path.
+        "sport": _coach_sport(coach),
     }
+
+
+def _coach_sport(coach: Optional[Dict[str, Any]]) -> str:
+    from app.services.swim_program import normalize_sport
+
+    return normalize_sport((coach or {}).get("sport"))
 
 
 def _hub_person_display(coach: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -546,6 +555,7 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
                     "name": coach.get("name"),
                     "handle": coach.get("handle"),
                     "avatarUrl": coach.get("photo_url"),
+                    "sport": _coach_sport(coach),
                 },
                 # Prefer the tier pinned on the grant itself; fall back to the
                 # resolved offer's tier so legacy grants keep their behavior.

@@ -65,6 +65,9 @@ class ProgramCreateRequest(BaseModel):
     description: Optional[str] = Field(default=None, max_length=2000)
     start_date: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = None
+    # Vertical discriminator ('lift' | 'swim'). Omitted for lift so inserts stay
+    # byte-identical; swim coaches stamp this so the member UI picks SwimPlanScreen.
+    sport: Optional[str] = Field(default=None, max_length=16)
 
 
 class ProgramUpdateRequest(BaseModel):
@@ -73,6 +76,7 @@ class ProgramUpdateRequest(BaseModel):
     status: Optional[str] = None
     description: Optional[str] = Field(default=None, max_length=2000)
     metadata: Optional[Dict[str, Any]] = None
+    sport: Optional[str] = Field(default=None, max_length=16)
 
 
 class PlanReviewEditRequest(BaseModel):
@@ -421,6 +425,7 @@ _COACH_PROFILE_SELECT = (
     "launch_at, calls_enabled, calls_booking_url, calls_note, "
     "webinar_enabled, webinar_title, webinar_description, webinar_starts_at, "
     "webinar_location, webinar_cta_label, "
+    "sport, "
     "onboarded_at, created_at"
 )
 
@@ -437,6 +442,7 @@ _COACH_PROFILE_OPTIONAL_COLS = (
     "webinar_starts_at",
     "webinar_location",
     "webinar_cta_label",
+    "sport",
 )
 
 _COACH_PROFILE_KEYS = [k.strip() for k in _COACH_PROFILE_SELECT.split(",")]
@@ -594,7 +600,12 @@ def _sync_coach_from_onboarding(
 
 
 def _coach_profile_out(row: Dict[str, Any]) -> Dict[str, Any]:
-    return {k: row.get(k) for k in _COACH_PROFILE_KEYS}
+    from app.services.swim_program import normalize_sport
+
+    out = {k: row.get(k) for k in _COACH_PROFILE_KEYS}
+    # Missing/NULL sport means lift — same default as every other surface.
+    out["sport"] = normalize_sport(out.get("sport"))
+    return out
 
 
 @router.get("/me")
@@ -2904,6 +2915,11 @@ def create_program(
             description=body.description,
             start_date=body.start_date,
             metadata=body.metadata,
+            sport=coaching_programs.resolve_program_sport(
+                coach_id=str(coach["id"]),
+                sport=body.sport,
+                weeks=body.weeks,
+            ),
         )
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -2966,6 +2982,10 @@ def assign_program_bulk(
             weeks=body.weeks,
             description=body.description,
             start_date=body.start_date,
+            sport=coaching_programs.resolve_program_sport(
+                coach_id=str(coach["id"]),
+                weeks=body.weeks,
+            ),
         )
     except HTTPException:
         raise

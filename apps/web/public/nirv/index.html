@@ -270,6 +270,28 @@
     }
     .form-done p{ color:rgba(255,255,255,.65); margin:0; font-size:16px; }
 
+    /* Plan picker (monthly vs 3-month prepaid) */
+    .plans{ display:flex; flex-direction:column; gap:12px; margin-top:6px; }
+    .plan{ cursor:pointer; }
+    .plan input{ position:absolute; opacity:0; pointer-events:none; }
+    .plan span{
+      display:block; padding:16px 18px; border:1px solid var(--hairline-inv);
+      transition:background .18s, color .18s, border-color .18s;
+    }
+    .plan input:checked + span{ background:var(--white); color:var(--black); border-color:var(--white); }
+    .plan input:focus-visible + span{ outline:2px solid var(--white); outline-offset:2px; }
+    .plan .plan-name{ display:block; font-weight:600; font-size:16.5px; }
+    .plan .plan-price{ display:block; font-size:13.5px; margin-top:5px; color:rgba(255,255,255,.55); }
+    .plan input:checked + span .plan-price{ color:rgba(13,13,13,.6); }
+
+    .form-checkout{ display:none; padding:0; text-align:left; }
+    .form-checkout .checkout-sub{
+      font-size:14px; line-height:1.55; color:rgba(255,255,255,.55); margin:0 0 22px;
+    }
+    .form-checkout .checkout-sub strong{ color:var(--white); font-weight:600; }
+    #stripeCheckout{ min-height:420px; overflow:hidden; background:#fff; }
+    .form-checkout .m-back{ margin-top:18px; }
+
     /* ================= FOOTER ================= */
     footer{ background:var(--black); color:var(--white); border-top:1px solid var(--hairline-inv); padding:30px 0 38px; }
     .foot-in{ display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
@@ -484,12 +506,32 @@
         </div>
 
         <div class="qstep">
-          <h3 class="m-q">Coaching is a serious investment in yourself. If we're a fit, where are you at?</h3>
+          <h3 class="m-q">Coaching is $50 a month. If we're a fit, where are you at?</h3>
           <div class="choices">
-            <label class="choice"><input type="radio" name="invest" value="Ready to invest now" /><span>Ready to invest now</span></label>
-            <label class="choice"><input type="radio" name="invest" value="Ready, if there is a payment plan" /><span>Ready, if there is a payment plan</span></label>
+            <label class="choice"><input type="radio" name="invest" value="Ready to invest now" /><span>Ready to start now</span></label>
+            <label class="choice"><input type="radio" name="invest" value="Ready, if there is a payment plan" /><span>Ready, but I have questions first</span></label>
             <label class="choice"><input type="radio" name="invest" value="I would need to move some things around" /><span>I would need to move some things around</span></label>
             <label class="choice"><input type="radio" name="invest" value="Just exploring for now" /><span>Just exploring for now</span></label>
+          </div>
+        </div>
+
+        <div class="qstep">
+          <h3 class="m-q">Pick your plan.</h3>
+          <div class="plans">
+            <label class="plan">
+              <input type="radio" name="plan" value="monthly" checked />
+              <span>
+                <span class="plan-name">Monthly</span>
+                <span class="plan-price">$50 per month · cancel anytime</span>
+              </span>
+            </label>
+            <label class="plan">
+              <input type="radio" name="plan" value="quarterly" />
+              <span>
+                <span class="plan-name">3 months up front</span>
+                <span class="plan-price">$135 every 3 months · $45 per month</span>
+              </span>
+            </label>
           </div>
         </div>
 
@@ -512,6 +554,20 @@
         <h3>Application received.</h3>
         <p>A confirmation email is on its way. You'll hear back personally, usually within a day.</p>
       </div>
+
+      <div class="form-checkout" id="formCheckout">
+        <div class="m-head" style="margin-top:0;">
+          <span class="label">The application</span>
+          <span class="m-progress">Checkout</span>
+        </div>
+        <h3 class="m-q">Complete your signup</h3>
+        <p class="checkout-sub" id="checkoutSub">
+          <strong>$50 per month.</strong> Your swim intake and week 1 unlock in the FitFo app
+          as soon as you're in. Cancel anytime.
+        </p>
+        <div id="stripeCheckout"></div>
+        <button class="m-back" type="button" id="checkoutBackBtn">Back</button>
+      </div>
     </div>
   </div>
 
@@ -523,6 +579,7 @@
     </div>
   </footer>
 
+  <script src="https://js.stripe.com/v3/"></script>
   <script>
     // Missing photos (asset folder not filled in yet) collapse to their clean
     // bone-colored placeholder tiles instead of showing broken-image icons.
@@ -544,32 +601,17 @@
       window.addEventListener(ev, playHero, { once:true, passive:true });
     });
 
-    // Applications go through FormSubmit (formsubmit.co):
-    //  1. Every submission is emailed to APPLICATION_INBOX (that's the notification).
-    //  2. The applicant gets the automatic thank-you email below.
-    // NOTE: the very first submission triggers a one-time activation email to
-    // APPLICATION_INBOX. Someone must click the confirm link in it once, or
-    // nothing gets delivered.
-    // TODO: replace with Nirv's real inbox before launch.
-    var APPLICATION_INBOX = "SET-NIRVS-EMAIL-BEFORE-LAUNCH@example.com";
-    // Optional: Google Apps Script web-app URL. When set, every partial lead and
-    // full application is ALSO posted there (lead sheet + instant call-card
-    // notification). Leave "" to skip. See nirv-leads-webhook-setup.md.
-    var LEADS_WEBHOOK = "";
-    function postWebhook(payload){
-      if (!LEADS_WEBHOOK) return;
-      fetch(LEADS_WEBHOOK, {
-        method: "POST",
-        // text/plain avoids the CORS preflight Apps Script can't answer
-        headers: { "Content-Type": "text/plain" },
-        body: JSON.stringify(payload)
-      }).catch(function(){});
-    }
-    var THANK_YOU_EMAIL =
-      "Thanks for applying for 1-on-1 swim coaching. I read every application " +
-      "personally, and you'll hear back from me within a day. In the meantime, think " +
-      "about your goal: the clearer you are on where you want to be, the faster we " +
-      "can get you there. Talk soon. Nirv";
+    // Applications POST to /api/nirv/apply → Nirv's coaching dashboard leads
+    // (coaching_presale_leads), same rail as Jesse and Jacob & Nuno. "Ready to
+    // start now" continues into embedded Stripe Checkout in place; everyone else
+    // lands on the application-received panel and gets a reply.
+    var CREATOR_SLUG = "nirv";
+    var PLAN_COPY = {
+      monthly: "<strong>$50 per month.</strong> Your swim intake and week 1 unlock in the FitFo " +
+               "app as soon as you're in. Cancel anytime.",
+      quarterly: "<strong>$135 every 3 months</strong> — that's $45 a month. Your swim intake and " +
+                 "week 1 unlock in the FitFo app as soon as you're in."
+    };
 
     // ---- Popout quiz ----
     var overlay = document.getElementById("overlay");
@@ -606,8 +648,9 @@
       form.style.display = "flex";
       document.getElementById("formDone").style.display = "none";
       document.getElementById("formError").style.display = "none";
+      hideCheckoutPanel();
       sendBtnEl.disabled = false;
-      sendBtnEl.textContent = "Send my application";
+      syncSendButtonLabel();
       overlay.classList.add("open");
       document.body.style.overflow = "hidden";
       showStep(0);
@@ -615,6 +658,67 @@
     function closeApply(){
       overlay.classList.remove("open");
       document.body.style.overflow = "";
+      destroyStripeCheckout();
+    }
+
+    // ---- Plan + checkout panel ----
+    function picked(name){
+      return (document.querySelector('input[name="' + name + '"]:checked') || {}).value || "";
+    }
+    function selectedPlan(){
+      return picked("plan") === "quarterly" ? "quarterly" : "monthly";
+    }
+    // Only "Ready to start now" continues straight into payment.
+    function wantsPayment(){
+      return picked("invest") === "Ready to invest now";
+    }
+    function syncSendButtonLabel(){
+      sendBtnEl.textContent = wantsPayment()
+        ? "Continue to payment"
+        : "Send my application";
+    }
+
+    var stripeCheckoutInstance = null;
+    function destroyStripeCheckout(){
+      if (stripeCheckoutInstance && typeof stripeCheckoutInstance.destroy === "function") {
+        try { stripeCheckoutInstance.destroy(); } catch (ex) {}
+      }
+      stripeCheckoutInstance = null;
+      var mount = document.getElementById("stripeCheckout");
+      if (mount) mount.innerHTML = "";
+    }
+    function showCheckoutPanel(){
+      document.getElementById("checkoutSub").innerHTML = PLAN_COPY[selectedPlan()];
+      document.getElementById("applyForm").style.display = "none";
+      document.getElementById("formDone").style.display = "none";
+      document.getElementById("formCheckout").style.display = "block";
+    }
+    function hideCheckoutPanel(){
+      document.getElementById("formCheckout").style.display = "none";
+      destroyStripeCheckout();
+    }
+    document.getElementById("checkoutBackBtn").addEventListener("click", function(){
+      hideCheckoutPanel();
+      document.getElementById("applyForm").style.display = "flex";
+      sendBtnEl.disabled = false;
+      syncSendButtonLabel();
+      showStep(steps.length - 1);
+    });
+
+    function loadStripeJs(){
+      if (window.Stripe) return Promise.resolve(window.Stripe);
+      return new Promise(function (resolve, reject) {
+        var existing = document.querySelector('script[src*="js.stripe.com/v3"]');
+        if (existing && window.Stripe) { resolve(window.Stripe); return; }
+        var s = document.createElement("script");
+        s.src = "https://js.stripe.com/v3/";
+        s.onload = function () {
+          if (window.Stripe) resolve(window.Stripe);
+          else reject(new Error("stripe_unavailable"));
+        };
+        s.onerror = function () { reject(new Error("stripe_unavailable")); };
+        document.head.appendChild(s);
+      });
     }
     Array.prototype.forEach.call(document.querySelectorAll(".open-apply"), function(el){
       el.addEventListener("click", openApply);
@@ -625,31 +729,23 @@
     backBtn.addEventListener("click", function(){ if (current > 0) showStep(current - 1); });
 
     // The moment step 1 (name/email/phone) validates, quietly send a partial
-    // lead. If they never finish the application, this is the re-engagement
-    // list. Fire-and-forget: never block the quiz on it, send at most once.
+    // lead so an abandoned application is still reachable. Fire-and-forget:
+    // never block the quiz on it, send at most once. The full application below
+    // upserts the same lead with the quiz answers.
     var leadSent = false;
     function captureLead(){
       if (leadSent) return;
       leadSent = true;
-      fetch("https://formsubmit.co/ajax/" + APPLICATION_INBOX, {
+      fetch("/api/nirv/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
         body: JSON.stringify({
           name: document.getElementById("f-name").value,
           phone: document.getElementById("f-phone").value,
           email: document.getElementById("f-email").value,
-          "Status": "Started the application, has not finished. If no full application follows, re-engage this lead.",
-          _subject: "Lead (incomplete application): " + document.getElementById("f-name").value,
-          _template: "table",
-          _captcha: "false"
+          invest: "partial"
         })
       }).catch(function(){});
-      postWebhook({
-        type: "partial",
-        name: document.getElementById("f-name").value,
-        phone: document.getElementById("f-phone").value,
-        email: document.getElementById("f-email").value
-      });
     }
     nextBtn.addEventListener("click", function(){
       if (!stepValid(current)) return;
@@ -659,8 +755,13 @@
     // Choice pills auto-advance, quiz style
     Array.prototype.forEach.call(document.querySelectorAll('.choice input'), function(r){
       r.addEventListener("change", function(){
+        syncSendButtonLabel();
         if (current < steps.length - 1) setTimeout(function(){ showStep(current + 1); }, 250);
       });
+    });
+    // The plan step is last — picking a plan must not auto-advance past it.
+    Array.prototype.forEach.call(document.querySelectorAll('.plan input'), function(r){
+      r.addEventListener("change", syncSendButtonLabel);
     });
 
     document.getElementById("applyForm").addEventListener("submit", function (e) {
@@ -673,9 +774,7 @@
       btn.disabled = true;
       btn.textContent = "Sending...";
 
-      function picked(name){
-        return (document.querySelector('input[name="' + name + '"]:checked') || {}).value || "";
-      }
+      var goPay = wantsPayment();
       var answers = {
         name: document.getElementById("f-name").value,
         phone: document.getElementById("f-phone").value,
@@ -686,56 +785,13 @@
         coached: picked("coached"),
         struggle: picked("struggle"),
         why: document.getElementById("f-why").value,
-        invest: picked("invest")
+        invest: picked("invest"),
+        plan: selectedPlan()
       };
 
-      // ---- Auto game plan (mirrors the offer cheat sheet; everyone opens weekly) ----
-      var money = answers.invest === "Ready to invest now" ? "HIGH"
-                : answers.invest === "Ready, if there is a payment plan" ? "MID"
-                : answers.invest === "I would need to move some things around" ? "LOW"
-                : "EXPLORING";
-      var urgency = answers.deadline === "Yes, inside 4 months" ? "HIGH"
-                  : answers.deadline === "No deadline yet" ? "LOW" : "MID";
-      // Whole site is swim now; this flag marks technique/beginner leads
-      // (stroke-analysis pitch) vs race-outcome leads.
-      var swimLead = answers.goal === "Faster swim splits" ||
-                     answers.goal === "Open water confidence" ||
-                     answers.goal === "Learning to swim" ||
-                     answers.struggle === "Technique" ||
-                     answers.struggle === "Open water nerves";
-      var style = swimLead ? "C: Swim specialist (lead with stroke analysis)"
-                : answers.struggle === "Staying consistent" ? "B: Accountability (sell the system, not the plan)"
-                : "A: Outcome (sell the race day)";
-      var opening, downsell;
-      if (money === "HIGH" && urgency === "HIGH"){
-        opening = "KONA 6-mo: $4,200 PIF (anchor 6 x $800 = $4,800 first)";
-        downsell = "KONA 3-mo: $2,250 PIF (3 x $850)";
-      } else if (money === "HIGH"){
-        opening = "KONA 3-mo: $2,250 PIF (anchor 3 x $850 first)";
-        downsell = "RACE 3-mo: $1,275 PIF (3 x $475)";
-      } else if (money === "MID"){
-        opening = "KONA 3-mo: lead with installments 3 x $850, PIF $2,250 as the reward";
-        downsell = "RACE 3-mo: 3 x $475";
-      } else if (money === "LOW"){
-        opening = "KONA 3-mo installments, soft anchor. Expect to downsell.";
-        downsell = "BUILD 3 x $325, floor ENGINE $99/mo";
-      } else {
-        opening = "NO hard pitch. Qualify first. Default offer: ENGINE $99/mo, upsell later.";
-        downsell = "ENGINE $99/mo";
-      }
-      var notes = [];
-      if (swimLead) notes.push("SWIM LEAD: best-fit athlete, open confident, pitch one level up.");
-      if (answers.hours === "0 to 3") notes.push("Low training base: start conservative, do not oversell volume.");
-      if (answers.coached === "Yes, 1-on-1 coaching") notes.push("Has paid for 1-on-1 before: knows the value, anchor high.");
-      if (answers.coached === "No, this is my first time") notes.push("First-time buyer: sell safety and the system, payment plan framing helps.");
-      notes.push('Their words: "' + answers.why + '"');
-      var gameplan = {
-        money: money, urgency: urgency, style: style,
-        opening: opening, downsell: downsell, notes: notes.join(" | ")
-      };
-
-      function succeed() {
+      function succeedApplied() {
         form.style.display = "none";
+        hideCheckoutPanel();
         var done = document.getElementById("formDone");
         done.style.display = "block";
         done.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -743,38 +799,77 @@
       function fail() {
         err.style.display = "block";
         btn.disabled = false;
-        btn.textContent = "Send my application";
+        syncSendButtonLabel();
       }
-
-      postWebhook({ type: "application", answers: answers, gameplan: gameplan });
-
-      fetch("https://formsubmit.co/ajax/" + APPLICATION_INBOX, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({
+      function checkoutFallbackPath(){
+        var params = new URLSearchParams({
+          from_apply: "1",
+          email: answers.email,
           name: answers.name,
           phone: answers.phone,
-          email: answers.email,
-          "Training for": answers.goal,
-          "Race / deadline": answers.deadline,
-          "Hours trained per week last month": answers.hours,
-          "Coached before": answers.coached,
-          "Biggest thing holding them back": answers.struggle,
-          "Why this matters to them": answers.why,
-          "Investment readiness": answers.invest,
-          "CALL PLAN 1 - open with": gameplan.opening,
-          "CALL PLAN 2 - downsell": gameplan.downsell,
-          "CALL PLAN 3 - pitch style": gameplan.style,
-          "CALL PLAN 4 - notes": gameplan.notes,
-          _subject: "CALL CARD: " + answers.name + " (" + money + " money, " + urgency + " urgency" + (swimLead ? ", SWIM LEAD" : "") + ")",
-          _template: "table",
-          _captcha: "false",
-          _autoresponse: THANK_YOU_EMAIL
-        })
-      }).then(function (r) {
-        if (!r.ok) throw new Error("send failed");
-        succeed();
-      }).catch(fail);
+          plan: answers.plan
+        });
+        return "/" + CREATOR_SLUG + "/checkout?" + params.toString();
+      }
+
+      function openEmbeddedCheckout(data) {
+        var secret = data && data.client_secret;
+        var pk = data && data.publishable_key;
+        var fallbackPath = (data && data.checkout_path) || checkoutFallbackPath();
+        if (!secret || !pk || !window.Stripe) {
+          window.location.href = fallbackPath;
+          return Promise.resolve();
+        }
+        showCheckoutPanel();
+        destroyStripeCheckout();
+        var stripe = window.Stripe(pk);
+        return stripe
+          .initEmbeddedCheckout({ clientSecret: secret })
+          .then(function (checkout) {
+            stripeCheckoutInstance = checkout;
+            checkout.mount("#stripeCheckout");
+            btn.disabled = false;
+            syncSendButtonLabel();
+          })
+          .catch(function () {
+            window.location.href = fallbackPath;
+          });
+      }
+
+      fetch("/api/nirv/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify(answers)
+      })
+      .then(function (r) {
+        return r.json().then(function (data) {
+          if (!r.ok) throw new Error((data && data.error) || "apply_failed");
+          return data;
+        });
+      })
+      .then(function (data) {
+        if (!(goPay || (data && data.pay))) {
+          succeedApplied();
+          return null;
+        }
+        return loadStripeJs().then(function () {
+          return openEmbeddedCheckout(data);
+        });
+      })
+      .catch(function (errObj) {
+        if (goPay) {
+          // Still try to land them on payment if lead/checkout partially failed.
+          loadStripeJs()
+            .then(function () {
+              return openEmbeddedCheckout({ checkout_path: checkoutFallbackPath() });
+            })
+            .catch(function () {
+              window.location.href = checkoutFallbackPath();
+            });
+          return;
+        }
+        fail(errObj);
+      });
     });
   </script>
 

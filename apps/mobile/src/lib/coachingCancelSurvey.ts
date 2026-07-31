@@ -93,52 +93,61 @@ export type TextFieldId =
 export const TEXT_FIELDS: {
   id: TextFieldId;
   minChars: number;
+  minWords: number;
   prompt: string;
 }[] = [
   {
     id: "primary_reason_detail",
     minChars: 100,
+    minWords: 14,
     prompt:
       "In your own words, why are you cancelling coaching? Be specific about what happened and when.",
   },
   {
     id: "retention_needs",
     minChars: 100,
+    minWords: 14,
     prompt:
       "What would FitFo or your coach need to change for you to stay? Include price, support, programming, communication, or anything else.",
   },
   {
     id: "what_we_could_do_differently",
     minChars: 100,
+    minWords: 14,
     prompt:
       "Looking back, what could we have done differently so you would not be cancelling today?",
   },
   {
     id: "least_valuable",
     minChars: 80,
+    minWords: 12,
     prompt: "What part of coaching felt least valuable to you, and why?",
   },
   {
     id: "most_frustrating",
     minChars: 80,
+    minWords: 12,
     prompt:
       "Describe the most frustrating moment during coaching, with as much detail as you can.",
   },
   {
     id: "coach_feedback",
     minChars: 80,
+    minWords: 12,
     prompt:
       "What feedback would you give your coach directly about how they coached you?",
   },
   {
     id: "product_feedback",
     minChars: 100,
+    minWords: 14,
     prompt:
       "What should the FitFo product team fix or improve based on your experience?",
   },
   {
     id: "anything_else",
-    minChars: 60,
+    minChars: 80,
+    minWords: 12,
     prompt: "Anything else we should know before we process your cancellation?",
   },
 ];

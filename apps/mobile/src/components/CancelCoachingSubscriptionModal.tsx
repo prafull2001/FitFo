@@ -35,6 +35,10 @@ import {
   type ChoiceOption,
   type TextFieldId,
 } from "../lib/coachingCancelSurvey";
+import {
+  cancelTextQualityIssue,
+  countCancelWords,
+} from "../lib/cancelTextQuality";
 import type { CoachingCancelSurveyPayload } from "../lib/api";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -100,6 +104,7 @@ export function CancelCoachingSubscriptionModal({
   const [confirmPeriodEnd, setConfirmPeriodEnd] = useState(false);
   const [confirmRetention, setConfirmRetention] = useState(false);
   const [confirmHonest, setConfirmHonest] = useState(false);
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false);
   const cardOpacity = useRef(new Animated.Value(0)).current;
   const cardTranslate = useRef(new Animated.Value(16)).current;
 
@@ -117,6 +122,7 @@ export function CancelCoachingSubscriptionModal({
     setConfirmPeriodEnd(false);
     setConfirmRetention(false);
     setConfirmHonest(false);
+    setAttemptedSubmit(false);
   };
 
   useEffect(() => {
@@ -162,10 +168,13 @@ export function CancelCoachingSubscriptionModal({
     }
     if (!talkedToCoach) errors.talked_to_coach = "Required";
     for (const field of TEXT_FIELDS) {
-      const len = texts[field.id].trim().length;
-      if (len < field.minChars) {
-        errors[field.id] = `Write at least ${field.minChars} characters (${len} so far)`;
-      }
+      const issue = cancelTextQualityIssue(texts[field.id], {
+        minChars: field.minChars,
+        minWords: field.minWords,
+        minUniqueWords: Math.max(7, Math.floor(field.minWords / 2)),
+        prompt: field.prompt,
+      });
+      if (issue) errors[field.id] = issue;
     }
     if (!confirmPeriodEnd) errors.confirm_period_end = "Required";
     if (!confirmRetention) errors.confirm_considered_retention = "Required";
@@ -197,6 +206,7 @@ export function CancelCoachingSubscriptionModal({
     !isSubmitting;
 
   const handleSubmit = () => {
+    setAttemptedSubmit(true);
     if (!canSubmit || !entitlementId || !tenure || !checkinFrequency) return;
     if (!coachResponsiveness || !valueForMoney || !wouldReturn || !talkedToCoach) {
       return;
@@ -355,11 +365,9 @@ export function CancelCoachingSubscriptionModal({
 
               <Text style={styles.body}>
                 Your coaching access continues until the end of the paid period.
-                Tell us why you&apos;re cancelling, this is required and goes to
-                the FitFo team.
-                Cancellation requires a full exit interview. Every question is
-                required, answers must be detailed, and we review them before
-                your subscription is set to end at period close.
+                Every question below is mandatory — nothing is optional. We
+                review your answers before your subscription is set to end at
+                period close.
               </Text>
 
               {subscriptions.length > 1 ? (
@@ -453,7 +461,18 @@ export function CancelCoachingSubscriptionModal({
               {TEXT_FIELDS.map((field) => {
                 const value = texts[field.id];
                 const len = value.trim().length;
-                const error = mergedErrors[field.id];
+                const words = countCancelWords(value);
+                const qualityIssue = cancelTextQualityIssue(value, {
+                  minChars: field.minChars,
+                  minWords: field.minWords,
+                  minUniqueWords: Math.max(7, Math.floor(field.minWords / 2)),
+                  prompt: field.prompt,
+                });
+                const showError =
+                  Boolean(mergedErrors[field.id] || qualityIssue) &&
+                  (attemptedSubmit || len > 0);
+                const error = mergedErrors[field.id] || qualityIssue;
+                const metFloor = !qualityIssue;
                 return (
                   <View key={field.id} style={styles.textBlock}>
                     <Text style={styles.sectionLabel}>{field.prompt}</Text>
@@ -463,7 +482,7 @@ export function CancelCoachingSubscriptionModal({
                       onChangeText={(next) =>
                         setTexts((prev) => ({ ...prev, [field.id]: next }))
                       }
-                      placeholder={`Minimum ${field.minChars} characters`}
+                      placeholder={`Min ${field.minChars} characters · ${field.minWords} real words`}
                       placeholderTextColor={theme.colors.textMuted}
                       style={styles.textArea}
                       value={value}
@@ -471,12 +490,14 @@ export function CancelCoachingSubscriptionModal({
                     <Text
                       style={[
                         styles.charCount,
-                        len < field.minChars ? styles.charCountShort : null,
+                        !metFloor ? styles.charCountShort : null,
                       ]}
                     >
-                      {len}/{field.minChars} min
+                      {len}/{field.minChars} chars · {words}/{field.minWords} words
                     </Text>
-                    {error ? <Text style={styles.fieldError}>{error}</Text> : null}
+                    {showError && error ? (
+                      <Text style={styles.fieldError}>{error}</Text>
+                    ) : null}
                   </View>
                 );
               })}

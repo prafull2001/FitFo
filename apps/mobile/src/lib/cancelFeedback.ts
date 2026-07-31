@@ -148,9 +148,13 @@ const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
  * best-effort, non-blocking write (Apple forbids gating cancellation on it) —
  * it never throws and resolves to whether the row was stored.
  */
+export type SubmitCancelFeedbackApiResult =
+  | { ok: true }
+  | { ok: false; message: string; rejected: boolean };
+
 export async function submitCancelFeedbackToApi(
   options: SubmitCancelFeedbackOptions,
-): Promise<boolean> {
+): Promise<SubmitCancelFeedbackApiResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FEEDBACK_TIMEOUT_MS);
   try {
@@ -172,22 +176,46 @@ export async function submitCancelFeedbackToApi(
         app_version: options.appVersion ?? null,
         answers: {
           cancel_reason: { question: "Why are you canceling?", value: label },
-          ...(freeText
-            ? { details: { question: "Anything else?", value: freeText } }
-            : {}),
+          details: {
+            question: "Why are you leaving? (required detail)",
+            value: freeText,
+          },
         },
       }),
       signal: controller.signal,
     });
     if (!response.ok) {
-      return false;
+      const body = await response.json().catch(() => null) as
+        | { detail?: { message?: string } | string }
+        | null;
+      const detail = body?.detail;
+      const message =
+        (typeof detail === "object" && detail?.message) ||
+        (typeof detail === "string" ? detail : null) ||
+        "Please write a clearer answer with real words.";
+      return {
+        ok: false,
+        rejected: response.status === 422,
+        message,
+      };
     }
     const json = (await response.json().catch(() => null)) as
       | { ok?: boolean }
       | null;
-    return Boolean(json?.ok);
+    if (!json?.ok) {
+      return {
+        ok: false,
+        rejected: false,
+        message: "Couldn't save your feedback. Please try again.",
+      };
+    }
+    return { ok: true };
   } catch {
-    return false;
+    return {
+      ok: false,
+      rejected: false,
+      message: "Couldn't save your feedback. Please try again.",
+    };
   } finally {
     clearTimeout(timer);
   }

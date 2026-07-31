@@ -63,11 +63,51 @@ class CancellationFeedbackRequest(BaseModel):
     reason_code: Optional[str] = Field(None, max_length=40)
 
 
+class CoachingCancellationRequest(BaseModel):
+    """Public web coaching cancel — comprehensive exit survey required."""
+
+    name: str = Field(..., min_length=1, max_length=200)
+    phone: str = Field(..., min_length=3, max_length=60)
+    email: str = Field(..., min_length=3, max_length=320)
+    survey: dict[str, Any] = Field(...)
+
+
+def _answers_look_like_coaching_survey(answers: dict[str, Any]) -> bool:
+    """True when answers match the comprehensive coaching exit survey shape."""
+    if not isinstance(answers, dict) or not answers:
+        return False
+    if answers.get("survey_version") == 1:
+        return True
+    required_text = (
+        "primary_reason_detail",
+        "retention_needs",
+        "what_we_could_do_differently",
+        "least_valuable",
+        "most_frustrating",
+        "coach_feedback",
+        "product_feedback",
+        "anything_else",
+    )
+    for key in required_text:
+        entry = answers.get(key)
+        if not isinstance(entry, dict):
+            return False
+        value = str(entry.get("value") or "").strip()
+        if len(value) < 60:
+            return False
+    return True
+
+
 @router.post("/cancellation")
 async def submit_cancellation_feedback(
     body: CancellationFeedbackRequest, request: Request
 ) -> dict[str, Any]:
-    """Store one cancellation + pricing-interview submission."""
+    """Store one cancellation + pricing-interview submission.
+
+    Coaching product cancels must use ``/feedback/cancellation/coaching`` (or
+    the authenticated mobile survey). Thin coaching payloads are rejected here
+    so there is no shortcut past the comprehensive exit interview.
+    """
     email = (body.email or "").strip().lower() or None
     # Every row needs a display name (column is NOT NULL); fall back to the
     # best identifier we have for in-app submissions.
@@ -76,6 +116,63 @@ async def submit_cancellation_feedback(
     reason_code = (body.reason_code or "").strip() or None
     if not reason_code or reason_code == "other":
         reason_code = normalize_reason_code(cancel_reason)
+    product = (body.product or "").strip().lower() or None
+    source = (body.source or "").strip() or None
+    answers = body.answers or {}
+    coaching_intent = product == "coaching" or (
+        source is not None and "coaching" in source.lower()
+    )
+    if coaching_intent and not _answers_look_like_coaching_survey(answers):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "cancel_survey_required",
+                "message": (
+                    "Coaching cancellation requires the full exit interview at "
+                    "/coaching/cancel (or in the FitFo app)."
+                ),
+            },
+        )
+    # FitFo Pro / generic cancel forms: reason + real-word free-text required.
+    from app.services.cancel_text_quality import text_quality_issue
+
+    pro_intent = product == "pro" or (
+        source is not None and "pro_cancel" in source.lower()
+    )
+    # Also apply to the public /cancelation form (no product) when details exist.
+    detail_entry = answers.get("details") if isinstance(answers, dict) else None
+    detail_text = ""
+    if isinstance(detail_entry, dict):
+        detail_text = str(detail_entry.get("value") or "").strip()
+    elif isinstance(detail_entry, str):
+        detail_text = detail_entry.strip()
+    needs_detail_gate = pro_intent or bool(detail_text) or bool(
+        answers.get("cancel_reason")
+    )
+    if needs_detail_gate and body.wants_cancellation:
+        if not cancel_reason:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "cancel_feedback_required",
+                    "message": "Pick a reason and explain why you are leaving.",
+                },
+            )
+        quality_issue = text_quality_issue(
+            detail_text,
+            min_chars=80,
+            min_words=12,
+            min_unique_words=8,
+            prompt="Why are you canceling?",
+        )
+        if quality_issue:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "cancel_feedback_low_quality",
+                    "message": quality_issue,
+                },
+            )
     payload = {
         "name": name,
         "phone": (body.phone or "").strip() or None,
@@ -83,11 +180,11 @@ async def submit_cancellation_feedback(
         "wants_cancellation": body.wants_cancellation,
         "cancel_reason": cancel_reason,
         "reason_code": reason_code,
-        "answers": body.answers or {},
+        "answers": answers,
         "user_agent": (request.headers.get("user-agent") or "")[:500] or None,
         "user_id": (body.user_id or "").strip() or None,
-        "product": (body.product or "").strip().lower() or None,
-        "source": (body.source or "").strip() or None,
+        "product": product,
+        "source": source,
         "platform": (body.platform or "").strip().lower() or None,
         "app_version": (body.app_version or "").strip() or None,
     }
@@ -116,6 +213,134 @@ async def submit_cancellation_feedback(
 
     row = (result.data or [{}])[0] if result.data else {}
     return {"ok": True, "id": row.get("id")}
+
+
+@router.post("/cancellation/coaching")
+async def submit_coaching_cancellation(
+    body: CoachingCancellationRequest, request: Request
+) -> dict[str, Any]:
+    """Validate the comprehensive coaching exit survey, then cancel if found.
+
+    Public web path for ``/coaching/cancel``. Survey quality is enforced
+    server-side (length + AI). When a single active Stripe-backed entitlement
+    matches the email, cancellation is applied at period end. Otherwise the
+    survey is stored for ops to process.
+    """
+    from app.services import coaching_cancel_survey, coaching_subscription
+    from app.services.coaching_db import get_coaching_supabase
+    from app.services.stripe_billing import StripeNotConfiguredError
+
+    email = body.email.strip().lower()
+    name = body.name.strip()
+    phone = body.phone.strip()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=422, detail="Enter a valid email.")
+
+    try:
+        normalized = await coaching_cancel_survey.validate_cancel_survey(body.survey)
+    except coaching_cancel_survey.CancelSurveyError as exc:
+        raise HTTPException(status_code=422, detail=exc.http_detail()) from exc
+
+    reason = coaching_cancel_survey.compose_cancellation_reason(normalized)
+    answers = coaching_cancel_survey.feedback_answers_payload(normalized)
+    reason_code = coaching_cancel_survey.reason_code_from_survey(normalized)
+
+    cancelled = False
+    period_end: Optional[str] = None
+    profile_id: Optional[str] = None
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_entitlements")
+            .select(
+                "id, profile_id, email, access_active, stripe_subscription_id, "
+                "cancel_at_period_end, current_period_end"
+            )
+            .ilike("email", email)
+            .eq("access_active", True)
+            .execute()
+            .data
+            or []
+        )
+        cancellable = [
+            r
+            for r in rows
+            if r.get("stripe_subscription_id") and not r.get("cancel_at_period_end")
+        ]
+        if len(cancellable) == 1:
+            ent = cancellable[0]
+            profile_id = (ent.get("profile_id") or "").strip() or None
+            if profile_id:
+                state = coaching_subscription.cancel_subscription(
+                    profile_id,
+                    entitlement_id=ent["id"],
+                    reason=reason,
+                    survey=normalized,
+                )
+                cancelled = True
+                period_end = state.get("currentPeriodEnd")
+    except coaching_subscription.AmbiguousSubscriptionError:
+        cancelled = False
+    except LookupError:
+        cancelled = False
+    except StripeNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception:
+        _log.exception("web coaching cancel stripe step failed email=%s", email)
+        # Still persist the survey so ops can finish cancel manually.
+        cancelled = False
+
+    feedback_payload = {
+        "name": name,
+        "phone": phone or None,
+        "email": email,
+        "wants_cancellation": True,
+        "cancel_reason": reason[:200] if reason else None,
+        "reason_code": reason_code,
+        "answers": answers,
+        "user_agent": (request.headers.get("user-agent") or "")[:500] or None,
+        "user_id": profile_id,
+        "product": "coaching",
+        "source": "web_coaching_cancel_survey",
+        "platform": "web",
+    }
+    try:
+        supa = get_supabase()
+        existing = find_recent_duplicate(supa, email=email, phone=phone or None)
+        if existing:
+            merged = merge_submission_payload(existing, feedback_payload)
+            (
+                supa.table("cancellation_feedback")
+                .update(merged)
+                .eq("id", existing["id"])
+                .execute()
+            )
+            feedback_id = existing["id"]
+        else:
+            inserted = (
+                supa.table("cancellation_feedback").insert(feedback_payload).execute()
+            )
+            feedback_id = ((inserted.data or [{}])[0] or {}).get("id")
+    except Exception as exc:  # noqa: BLE001
+        _log.exception("coaching cancel feedback insert failed")
+        if cancelled:
+            # Stripe already cancelled — don't fail the user on logging.
+            return {
+                "ok": True,
+                "cancelled": True,
+                "current_period_end": period_end,
+                "id": None,
+            }
+        raise HTTPException(
+            status_code=500, detail="Could not submit right now. Please try again."
+        ) from exc
+
+    return {
+        "ok": True,
+        "cancelled": cancelled,
+        "current_period_end": period_end,
+        "id": feedback_id,
+    }
 
 
 _SUGGESTION_MOVEMENTS = {"compound", "isolation", "cardio", "mobility", "stability"}

@@ -1458,19 +1458,57 @@ def list_users(
 def list_cancellations(
     limit: int = Query(200, ge=1, le=1000),
     offset: int = Query(0, ge=0),
+    product: str = Query(
+        "coaching",
+        pattern="^(all|coaching|pro)$",
+        description="Default coaching so thin FitFo Pro cancels don't dominate.",
+    ),
 ) -> dict[str, Any]:
-    """Coaching cancellation + pricing-interview submissions (from /coaching/cancel),
-    newest first, for the admin users dashboard."""
+    """Cancellation exit surveys, newest first, for the admin users dashboard.
+
+    Defaults to ``product=coaching`` (comprehensive exit interview). Use
+    ``product=pro`` for FitFo Pro App Store cancels, or ``all``.
+    """
     supa = get_supabase()
     base = supa.table("cancellation_feedback").select(
         "id, name, phone, email, wants_cancellation, cancel_reason, "
-        "answers, user_agent, created_at"
+        "answers, user_agent, created_at, product, source"
     )
     raw_rows = _safe_rows(base.order("created_at", desc=True).limit(1000))
     deduped = dedupe_cancellation_rows(raw_rows)
+    if product != "all":
+        filtered: list[dict[str, Any]] = []
+        for row in deduped:
+            row_product = (row.get("product") or "").strip().lower()
+            row_source = (row.get("source") or "").strip().lower()
+            is_pro = row_product == "pro" or "pro_cancel" in row_source
+            is_coaching = (
+                row_product == "coaching"
+                or "coaching" in row_source
+                or (
+                    not is_pro
+                    and isinstance(row.get("answers"), dict)
+                    and (
+                        row["answers"].get("survey_version") == 1
+                        or "primary_reason_detail" in row["answers"]
+                        or "intent" in row["answers"]
+                    )
+                )
+            )
+            if product == "pro" and is_pro:
+                filtered.append(row)
+            elif product == "coaching" and is_coaching and not is_pro:
+                filtered.append(row)
+        deduped = filtered
     total = len(deduped)
     rows = deduped[offset : offset + limit]
-    return {"cancellations": rows, "total": total, "limit": limit, "offset": offset}
+    return {
+        "cancellations": rows,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "product": product,
+    }
 
 
 @router.get("/churn", dependencies=[Depends(require_admin_users_access)])

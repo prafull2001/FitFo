@@ -12,6 +12,7 @@ import type {
 } from "./api";
 import type { CoachingPlanDelivery, CoachingProgram } from "../types";
 import { hasTrainableCoachingProgram } from "./coachingProgramPlan";
+import { isSwimWorkout } from "./swimProgram";
 
 const EMPTY_CHECK_IN: CoachingHubEntitlement["checkIn"] = {
   submittedThisWeek: false,
@@ -415,7 +416,12 @@ export function planProgressSummary(
   const thisWeek = weeks[weekNumber - 1];
   const allWorkouts = thisWeek?.workouts ?? [];
   // Treat workouts with exercises as sessions; rest days (no exercises) don't count.
-  const sessions = allWorkouts.filter((w) => (w.exercises?.length ?? 0) > 0);
+  // Swim sessions carry no exercises by design (they hold a `swim` payload
+  // instead), so they're counted through the type guard. Lift weeks are
+  // unaffected — `isSwimWorkout` is false for every lift workout.
+  const sessions = allWorkouts.filter(
+    (w) => (w.exercises?.length ?? 0) > 0 || isSwimWorkout(w),
+  );
   const sessionsThisWeek = sessions.length || allWorkouts.length;
   const sessionDays = new Set(sessions.map((w, i) => w.day ?? i + 1));
   const doneDays = new Set(

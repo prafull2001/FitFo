@@ -27,15 +27,17 @@ export default function CoachingCancelPage() {
 
           <div className="mt-5 space-y-3 text-text-secondary">
             <p>
-              Sorry for any confusion — we&apos;ll make this clean. Fill in your
-              details below and we&apos;ll cancel your coaching and follow up once
-              it&apos;s confirmed.
+              Canceling coaching requires a full exit interview so we understand
+              exactly why you&apos;re leaving. Complete every question below —
+              then we&apos;ll cancel your subscription (access continues until the
+              end of your paid period).
             </p>
             <p className="rounded-lg border border-border bg-surface-muted px-4 py-3 text-sm">
               You will <span className="font-semibold text-text-primary">not</span>{" "}
               be charged again, and you do{" "}
               <span className="font-semibold text-text-primary">not</span> need to
-              send any bank details.
+              send any bank details. Every field is mandatory — there is no skip
+              and no cancel shortcut without this form.
             </p>
           </div>
 

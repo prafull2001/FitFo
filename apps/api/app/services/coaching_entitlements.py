@@ -22,19 +22,33 @@ _ENT_COLS = (
 _ENT_COLS_WITH_TIER = _ENT_COLS + ", tier"
 
 
+_COACH_PUBLIC_COLS = "id, name, handle, brand_name, photo_url, bio"
+# ``sport`` is the vertical discriminator (235_swim_vertical.sql). Selected
+# separately so an unapplied migration degrades to lift rather than breaking
+# the whole hub — same pattern as ``tier`` below.
+_COACH_PUBLIC_COLS_WITH_SPORT = f"{_COACH_PUBLIC_COLS}, sport"
+
+
 def _coach_public(coach_id: Optional[str]) -> Optional[Dict[str, Any]]:
     if not coach_id:
         return None
-    res = (
-        get_coaching_supabase()
-        .table("coaching_coaches")
-        .select("id, name, handle, brand_name, photo_url, bio")
-        .eq("id", coach_id)
-        .limit(1)
-        .execute()
-    )
-    rows = res.data or []
-    return rows[0] if rows else None
+    supa = get_coaching_supabase()
+    for cols in (_COACH_PUBLIC_COLS_WITH_SPORT, _COACH_PUBLIC_COLS):
+        try:
+            res = (
+                supa.table("coaching_coaches")
+                .select(cols)
+                .eq("id", coach_id)
+                .limit(1)
+                .execute()
+            )
+        except Exception:
+            if cols == _COACH_PUBLIC_COLS:
+                raise
+            continue
+        rows = res.data or []
+        return rows[0] if rows else None
+    return None
 
 
 def _offer_public(offer_id: Optional[str]) -> Optional[Dict[str, Any]]:

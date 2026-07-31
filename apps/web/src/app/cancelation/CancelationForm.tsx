@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { trackCancelRefundRequest } from "@/lib/analytics";
+import { cancelTextQualityIssue } from "@/lib/cancelTextQuality";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -51,6 +52,20 @@ export function CancelationForm() {
     setWhat(opt);
   };
 
+  const DETAILS_MIN = 80;
+  const DETAILS_MIN_WORDS = 12;
+
+  const detailsIssue = useMemo(
+    () =>
+      cancelTextQualityIssue(details, {
+        minChars: DETAILS_MIN,
+        minWords: DETAILS_MIN_WORDS,
+        minUniqueWords: 8,
+        prompt: "Why are you canceling?",
+      }),
+    [details],
+  );
+
   const valid = useMemo(
     () =>
       name.trim().length > 0 &&
@@ -58,8 +73,8 @@ export function CancelationForm() {
       phone.trim().length > 0 &&
       what.length > 0 &&
       reason.length > 0 &&
-      details.trim().length > 0,
-    [name, email, phone, what, reason, details],
+      !detailsIssue,
+    [name, email, phone, what, reason, detailsIssue],
   );
 
   const submit = async () => {
@@ -235,13 +250,22 @@ export function CancelationForm() {
           ))}
         </div>
 
-        <Field label="Anything else we should know?" required>
+        <Field
+          label="Tell us exactly why (80+ characters, 12+ real words)"
+          required
+        >
           <textarea
             className={`${inputClass} mt-4 min-h-[96px] resize-y`}
             value={details}
             onChange={(e) => setDetails(e.target.value)}
-            placeholder="Tell us anything that would help — what happened, what you expected…"
+            placeholder="What happened, what you expected, and why you’re canceling…"
           />
+          <p className="mt-1.5 text-xs text-[var(--text-muted)]">
+            {details.trim().length}/80 chars — real words only, no letter spam.
+          </p>
+          {details.trim().length > 0 && detailsIssue ? (
+            <p className="mt-1.5 text-xs text-red-400">{detailsIssue}</p>
+          ) : null}
         </Field>
       </section>
 
@@ -262,8 +286,8 @@ export function CancelationForm() {
         </button>
         {!valid && (
           <p className="text-xs text-[var(--text-muted)]">
-            All fields are required — add your details, pick what you&apos;re
-            canceling and why, and add a short note.
+            Everything is mandatory — contact details, what you&apos;re
+            canceling, why, and a detailed note (80+ characters).
           </p>
         )}
       </div>

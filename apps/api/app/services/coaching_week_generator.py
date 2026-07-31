@@ -135,6 +135,21 @@ def generate_next_week(
     if not program:
         return None
 
+    # Swim programs never touch the lift template/spec/dynamic engines below —
+    # they share the lock/unlock mechanic, not the content builder. Missing or
+    # unknown `sport` is lift, so every existing program falls through.
+    from app.services import swim_program
+
+    if swim_program.is_swim_program(program):
+        from app.services import swim_week_generator
+
+        return swim_week_generator.reveal_next_week(
+            client_id=client_id,
+            profile_id=profile_id,
+            program=program,
+            now=now,
+        )
+
     weeks = program.get("weeks") or []
     generated = _generated_through(weeks)
     next_week = generated + 1

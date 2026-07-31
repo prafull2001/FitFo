@@ -1523,6 +1523,9 @@ export default function App() {
     useState(false);
   const [isCancellationFeedbackSubmitting, setIsCancellationFeedbackSubmitting] =
     useState(false);
+  const [cancellationFeedbackError, setCancellationFeedbackError] = useState<
+    string | null
+  >(null);
   const [discardFeedbackContext, setDiscardFeedbackContext] =
     useState<WorkoutDiscardFeedbackContext | null>(null);
   const [isManageProMenuVisible, setIsManageProMenuVisible] = useState(false);
@@ -6095,6 +6098,7 @@ export default function App() {
       return;
     }
     setPendingCancelReason(null);
+    setCancellationFeedbackError(null);
     setIsCancellationFeedbackVisible(true);
   }, []);
 
@@ -6104,6 +6108,7 @@ export default function App() {
         return;
       }
       setIsCancellationFeedbackSubmitting(true);
+      setCancellationFeedbackError(null);
       setPendingCancelReason(reason);
 
       posthog.capture("trial_cancellation_feedback_submitted", {
@@ -6128,17 +6133,19 @@ export default function App() {
         appVersion: Application.nativeApplicationVersion ?? null,
       };
 
-      // Dual-write: Postgres (admin churn board) + the legacy Google Sheet.
-      // Both are best-effort so a slow/failed write never blocks the cancel.
-      const [storedInApi, sentToSheet] = await Promise.all([
-        submitCancelFeedbackToApi(feedbackOptions),
-        submitCancelFeedback(feedbackOptions),
-      ]);
-
-      if (!storedInApi && !sentToSheet) {
-        console.warn(
-          "[Fitfo] cancel feedback was not confirmed by the API or the sheet",
-        );
+      // Postgres is required for quality gate; sheet is best-effort.
+      const storedInApi = await submitCancelFeedbackToApi(feedbackOptions);
+      if (!storedInApi.ok) {
+        setIsCancellationFeedbackSubmitting(false);
+        setCancellationFeedbackError(storedInApi.message);
+        // Rejected answers (spam / too short) must not continue to cancel.
+        if (storedInApi.rejected) {
+          return;
+        }
+        // Transient API failure: still allow cancel so Apple path isn't stuck,
+        // but keep the local quality gate from the modal as the main friction.
+      } else {
+        void submitCancelFeedback(feedbackOptions);
       }
 
       setIsCancellationFeedbackSubmitting(false);
@@ -6154,20 +6161,12 @@ export default function App() {
     ],
   );
 
-  const handleCancellationFeedbackSkip = useCallback(() => {
-    if (isCancellationFeedbackSubmitting) {
-      return;
-    }
-    posthog.capture("trial_cancellation_feedback_skipped");
-    setPendingCancelReason(null);
-    openCancelRetentionStep();
-  }, [isCancellationFeedbackSubmitting, openCancelRetentionStep, posthog]);
-
   const handleCancellationFeedbackClose = useCallback(() => {
     if (isCancellationFeedbackSubmitting) {
       return;
     }
     posthog.capture("trial_cancellation_feedback_dismissed");
+    setCancellationFeedbackError(null);
     setIsCancellationFeedbackVisible(false);
   }, [isCancellationFeedbackSubmitting, posthog]);
 
@@ -12919,8 +12918,8 @@ export default function App() {
 
       <CancellationFeedbackModal
         isSubmitting={isCancellationFeedbackSubmitting}
+        submitError={cancellationFeedbackError}
         onClose={handleCancellationFeedbackClose}
-        onSkip={handleCancellationFeedbackSkip}
         onSubmit={handleCancellationFeedbackSubmit}
         themeMode={themeMode}
         visible={isCancellationFeedbackVisible}

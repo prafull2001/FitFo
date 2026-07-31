@@ -232,10 +232,45 @@ export interface CoachingProgramExercise {
   reps?: string;
   notes?: string;
 }
+// ── Swim vertical (see docs/swim-vertical.md) ──────────────────────────
+/** One prescribed piece of a swim session, rendered as plain text. */
+export interface SwimBlock {
+  kind:
+    | "warmup"
+    | "drill"
+    | "main"
+    | "pull"
+    | "kick"
+    | "swim"
+    | "cooldown"
+    | "strength"
+    | "test";
+  label: string;
+  text: string;
+  distance?: number;
+  rationale?: string;
+}
+export interface SwimSession {
+  version: number;
+  unit: "yd" | "m";
+  pool_length?: number;
+  environment?: "pool" | "open_water";
+  total_distance?: number;
+  estimated_minutes?: number;
+  target_rpe?: number;
+  blocks: SwimBlock[];
+  rationale?: string;
+}
 export interface CoachingProgramWorkout {
   day?: number;
   name: string;
+  /**
+   * Swim sessions keep `exercises` empty and carry their content in `swim`, so
+   * every lift consumer reads them as a rest day and skips them.
+   */
   exercises: CoachingProgramExercise[];
+  kind?: "swim" | string;
+  swim?: SwimSession;
 }
 /** Prescribed cardio for a program week (Mon=0 … Sun=6). */
 export interface CoachingProgramCardioSession {
@@ -271,6 +306,9 @@ export interface CoachingProgram {
   weeks: CoachingProgramWeek[];
   /** ISO date (YYYY-MM-DD) when the program calendar started; used for week math. */
   start_date?: string | null;
+  /** Vertical discriminator. Missing/unknown means lift — the default path. */
+  sport?: "lift" | "swim" | string | null;
+  metadata?: Record<string, unknown> | null;
 }
 export interface CoachingCardioLog {
   id: string;
@@ -309,6 +347,8 @@ export interface CoachingClientMe {
     brand_name?: string | null;
     photo_url?: string | null;
     bio?: string | null;
+    /** Vertical this coach sells. Missing/unknown means lift. */
+    sport?: "lift" | "swim" | string | null;
   } | null;
   client?: {
     id: string;
