@@ -11197,7 +11197,12 @@ export default function App() {
           isScheduleLoading={scheduledWorkoutsLoading}
           onAddWorkout={handleOpenAddWorkout}
           onBuildCustomProgram={handleOpenCustomProgramBuilder}
-          onOpenCardio={() => setIsLogCardioVisible(true)}
+          onOpenCardio={() => {
+            // Wait for the lazy chunk so the first tap isn't a blank frame.
+            void import("./src/components/LogCardioModal").then(() => {
+              setIsLogCardioVisible(true);
+            });
+          }}
           onOpenProgress={() => setHubSubpage("progress")}
           onOpenCoach={handleOpenCoachChat}
           onOpenCoachingSection={openCoachingSectionFromHome}

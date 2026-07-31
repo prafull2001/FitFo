@@ -2390,9 +2390,13 @@ export function SavedWorkoutsScreen({
         label: "Cardio",
         onPress: todayCardioCompletedWorkout
           ? () => onOpenCompletedSession(todayCardioCompletedWorkout)
-          : hasCoachingProgram && onOpenCoachingSection
-            ? () => onOpenCoachingSection(focusedCardio ? "today" : "plan")
-            : onOpenCardio,
+          : prescribedCardio || focusedCardio
+            ? hasCoachingProgram && onOpenCoachingSection
+              ? () =>
+                  onOpenCoachingSection(focusedCardio ? "today" : "plan")
+              : () => onOpenCardio?.()
+            : // Nothing scheduled — open the cardio logger, don't dump into Plan.
+              () => onOpenCardio?.(),
         state: cardioIsDone
           ? "done"
           : prescribedCardio || focusedCardio
