@@ -19,6 +19,7 @@ import {
   cancelScheduledCall,
   fetchScheduledCalls,
   startScheduledCall,
+  updateScheduledCall,
   type CohortClient,
   type ScheduledCall,
 } from "@/lib/coachingApi";
@@ -70,6 +71,8 @@ const HOUR_HEIGHT = 53;
 const TIME_GUTTER_PX = 52;
 /** Where the grid scrolls to on open, so the morning is in view but 6am is reachable. */
 const INITIAL_SCROLL_HOUR = 7;
+/** Clicks and drags snap to this, so a slot lands on a time worth saying aloud. */
+const SLOT_MINUTES = 15;
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
@@ -199,6 +202,20 @@ export function SchedulePanel({
 
   const [modalOpen, setModalOpen] = useState(false);
   const [presetClientId, setPresetClientId] = useState<string | null>(null);
+  const [presetStartAt, setPresetStartAt] = useState<string | null>(null);
+  /** Call being dragged to a new slot, with the grab offset in minutes. */
+  const [dragging, setDragging] = useState<{
+    call: ScheduledCall;
+    grabOffsetMinutes: number;
+  } | null>(null);
+  const [dragPreview, setDragPreview] = useState<{
+    dayKey: string;
+    startMinutes: number;
+  } | null>(null);
+  /** Mirror of dragPreview: the release handler must not read stale state. */
+  const dragPreviewRef = useRef<{ dayKey: string; startMinutes: number } | null>(
+    null,
+  );
   const [editing, setEditing] = useState<ScheduledCall | null>(null);
   const [ringing, setRinging] = useState<ScheduledCall | null>(null);
 
@@ -274,6 +291,24 @@ export function SchedulePanel({
       .slice(0, 8);
   }, [calls]);
 
+  /**
+   * Declines that have not been dealt with. A declined call drops out of the
+   * calendar entirely, so without this a coach's Friday just quietly empties
+   * and nothing says the client said no.
+   */
+  const declined = useMemo(() => {
+    const floor = Date.now() - 14 * 24 * 60 * 60_000;
+    return calls
+      .filter((c) => c.status === "declined")
+      .filter((c) => new Date(c.scheduled_start_at).getTime() >= floor)
+      .sort(
+        (a, b) =>
+          new Date(b.scheduled_start_at).getTime() -
+          new Date(a.scheduled_start_at).getTime(),
+      )
+      .slice(0, 5);
+  }, [calls]);
+
   const grid = useMemo(() => buildMonthGrid(monthStart), [monthStart]);
   const todayKey = dateKeyOf(new Date());
 
@@ -334,10 +369,91 @@ export function SchedulePanel({
     if (el) el.scrollTop = INITIAL_SCROLL_HOUR * HOUR_HEIGHT;
   }, [view, loading]);
 
+  // One place decides what a release means. Doing this on the column instead
+  // would race the window listener that has to catch releases outside the grid,
+  // and a drop could be silently swallowed depending on which ran first.
+  useEffect(() => {
+    if (!dragging) return;
+    const finish = () => {
+      const target = dragPreviewRef.current;
+      const held = dragging;
+      setDragging(null);
+      setDragPreview(null);
+      dragPreviewRef.current = null;
+      if (target) {
+        void commitDrag(held.call, target.dayKey, target.startMinutes);
+      }
+    };
+    const abandon = () => {
+      setDragging(null);
+      setDragPreview(null);
+      dragPreviewRef.current = null;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") abandon();
+    };
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", abandon);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", abandon);
+      window.removeEventListener("keydown", onKey);
+    };
+    // commitDrag is stable enough for this handler's lifetime (one drag).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragging]);
+
   const goToToday = () => {
     const now = new Date();
     setMonthStart(new Date(now.getFullYear(), now.getMonth(), 1));
     setSelectedKey(dateKeyOf(now));
+  };
+
+  /** Minutes from midnight for a pointer y within a day column, snapped. */
+  const minutesFromPointer = (clientY: number, column: HTMLElement): number => {
+    const rect = column.getBoundingClientRect();
+    const raw = ((clientY - rect.top) / HOUR_HEIGHT) * 60;
+    const snapped = Math.round(raw / SLOT_MINUTES) * SLOT_MINUTES;
+    return Math.max(0, Math.min(24 * 60 - SLOT_MINUTES, snapped));
+  };
+
+  /** Clicking empty space books that slot rather than "an hour from now". */
+  const openSlot = (dayKey: string, minutes: number) => {
+    const when = dateFromKey(dayKey);
+    when.setMinutes(minutes);
+    setSelectedKey(dayKey);
+    setPresetClientId(null);
+    setPresetStartAt(when.toISOString());
+    setEditing(null);
+    setModalOpen(true);
+  };
+
+  /** Commit a drag: same call, new start, everything else untouched. */
+  const commitDrag = async (call: ScheduledCall, dayKey: string, minutes: number) => {
+    const when = dateFromKey(dayKey);
+    when.setMinutes(minutes);
+    const iso = when.toISOString();
+    if (iso === call.scheduled_start_at) return;
+    setBusyId(call.id);
+    setError(null);
+    // Optimistic: the block should follow the cursor, not snap back and jump.
+    setCalls((prev) =>
+      prev.map((c) =>
+        c.id === call.id ? { ...c, scheduled_start_at: iso } : c,
+      ),
+    );
+    try {
+      const updated = await updateScheduledCall(call.id, {
+        scheduled_start_at: iso,
+      });
+      setCalls((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    } catch (err) {
+      setError(friendlyScheduleError(err));
+      void load();
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const openNew = (clientId?: string | null) => {
@@ -721,6 +837,33 @@ export function SchedulePanel({
                                 ? DASHBOARD.grayBg
                                 : "transparent",
                             }}
+                            onClick={(e) => {
+                              // Only empty space books; a block stops its own click.
+                              if (e.defaultPrevented) return;
+                              openSlot(
+                                key,
+                                minutesFromPointer(
+                                  e.clientY,
+                                  e.currentTarget as HTMLElement,
+                                ),
+                              );
+                            }}
+                            onPointerMove={(e) => {
+                              if (!dragging) return;
+                              const at = minutesFromPointer(
+                                e.clientY,
+                                e.currentTarget as HTMLElement,
+                              );
+                              const next = {
+                                dayKey: key,
+                                startMinutes: Math.max(
+                                  0,
+                                  at - dragging.grabOffsetMinutes,
+                                ),
+                              };
+                              dragPreviewRef.current = next;
+                              setDragPreview(next);
+                            }}
                           >
                             {HOURS.map((h) => (
                               <span
@@ -749,9 +892,22 @@ export function SchedulePanel({
                                 take the full column width. */}
                             {dayCalls.map((call) => {
                               const pending = call.status === "pending";
-                              const top =
-                                (minutesIntoDay(call.scheduled_start_at) / 60) *
-                                HOUR_HEIGHT;
+                              const isDragged = dragging?.call.id === call.id;
+                              const previewed =
+                                isDragged &&
+                                dragPreview &&
+                                dragPreview.dayKey === key
+                                  ? dragPreview.startMinutes
+                                  : null;
+                              const startMinutes =
+                                previewed ??
+                                minutesIntoDay(call.scheduled_start_at);
+                              // A dragged block hides in its old column so it
+                              // does not appear twice while crossing days.
+                              if (isDragged && dragPreview && dragPreview.dayKey !== key) {
+                                return null;
+                              }
+                              const top = (startMinutes / 60) * HOUR_HEIGHT;
                               const height = Math.max(
                                 24,
                                 ((call.duration_minutes || 30) / 60) *
@@ -761,17 +917,46 @@ export function SchedulePanel({
                                 <button
                                   key={call.id}
                                   type="button"
-                                  onClick={() => {
+                                  onPointerDown={(e) => {
+                                    // Left button only; let the browser keep
+                                    // sending moves after the pointer leaves.
+                                    if (e.button !== 0) return;
+                                    const column = e.currentTarget
+                                      .parentElement as HTMLElement | null;
+                                    if (!column) return;
+                                    const grabbedAt = minutesFromPointer(
+                                      e.clientY,
+                                      column,
+                                    );
+                                    setDragging({
+                                      call,
+                                      grabOffsetMinutes: Math.max(
+                                        0,
+                                        grabbedAt - startMinutes,
+                                      ),
+                                    });
+                                    dragPreviewRef.current = {
+                                      dayKey: key,
+                                      startMinutes,
+                                    };
+                                    setDragPreview(dragPreviewRef.current);
+                                  }}
+                                  onClick={(e) => {
+                                    // Stop the column beneath booking a slot.
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    if (dragPreview && dragging) return;
                                     setSelectedKey(key);
                                     openEdit(call);
                                   }}
                                   title={`${call.client_name?.trim() || "Client"} · ${formatTime(
                                     call.scheduled_start_at,
-                                  )} to ${endTimeLabel(call)}`}
-                                  className="absolute left-0.5 right-0.5 z-10 flex flex-col overflow-hidden rounded-[6px] border-l-[3px] px-1.5 py-1 text-left leading-tight transition hover:brightness-125"
+                                  )} to ${endTimeLabel(call)} · drag to move`}
+                                  className="absolute left-0.5 right-0.5 z-10 flex cursor-grab flex-col overflow-hidden rounded-[6px] border-l-[3px] px-1.5 py-1 text-left leading-tight transition hover:brightness-125 active:cursor-grabbing"
                                   style={{
                                     top,
                                     height,
+                                    opacity: isDragged ? 0.75 : 1,
                                     background: pending
                                       ? DASHBOARD.yellowBg
                                       : DASHBOARD.accentMutedBg,
@@ -840,6 +1025,62 @@ export function SchedulePanel({
             </div>
           </div>
 
+          <div className="space-y-4">
+          {declined.length > 0 ? (
+            <div
+              className="rounded-2xl border p-4"
+              style={{ borderColor: DASHBOARD.red, background: DASHBOARD.card }}
+            >
+              <div className="mb-3 flex items-center gap-2">
+                <X size={15} style={{ color: DASHBOARD.red }} />
+                <p className="m-0 text-[14.5px] font-bold">Needs rebooking</p>
+              </div>
+              <div className="space-y-2.5">
+                {declined.map((call) => (
+                  <div
+                    key={call.id}
+                    className="rounded-xl border p-3"
+                    style={{
+                      borderColor: DASHBOARD.border,
+                      background: DASHBOARD.cardAlt,
+                    }}
+                  >
+                    <p className="m-0 truncate text-[14px] font-bold">
+                      {call.client_name?.trim() || "Client"}
+                    </p>
+                    <p
+                      className="m-0 mt-0.5 text-[12.5px]"
+                      style={{ color: DASHBOARD.textSecondary }}
+                    >
+                      Declined {formatDayLabel(call.scheduled_start_at)},{" "}
+                      {formatTime(call.scheduled_start_at)}
+                    </p>
+                    {call.decline_reason ? (
+                      <p
+                        className="m-0 mt-1 text-[12.5px] italic"
+                        style={{ color: DASHBOARD.textFaint }}
+                      >
+                        &ldquo;{call.decline_reason}&rdquo;
+                      </p>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => openNew(call.client_id)}
+                      className={`${btnGhost} mt-2.5`}
+                      style={{
+                        borderColor: DASHBOARD.border,
+                        color: DASHBOARD.text,
+                      }}
+                    >
+                      <CalendarPlus size={13} />
+                      Find another time
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           <div className="rounded-2xl border p-4" style={cardStyle}>
             <div className="mb-3 flex items-center gap-2">
               <Check size={15} style={{ color: DASHBOARD.accentSoft }} />
@@ -858,6 +1099,7 @@ export function SchedulePanel({
               </div>
             )}
           </div>
+          </div>
         </div>
       )}
 
@@ -865,11 +1107,13 @@ export function SchedulePanel({
         open={modalOpen}
         clients={clients}
         presetClientId={presetClientId}
+        presetStartAt={presetStartAt}
         editing={editing}
         onClose={() => {
           setModalOpen(false);
           setEditing(null);
           setPresetClientId(null);
+          setPresetStartAt(null);
         }}
         onSaved={(saved) => {
           setCalls((prev) => {

@@ -242,11 +242,14 @@ type Props = {
   notesRefreshKey: number;
   /** Open live studio (title / public / HD) without going live yet. */
   onOpenCommunityStudio: (opts?: { title?: string; isPublic?: boolean }) => void;
+  /** Jump to Schedule, where a 1:1 is rescheduled or cancelled. */
+  onNavigateToSchedule?: () => void;
 };
 
 export function CallsHub({
   notesRefreshKey,
   onOpenCommunityStudio,
+  onNavigateToSchedule,
 }: Props) {
   const [modal, setModal] = useState<Modal>(null);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -795,12 +798,17 @@ export function CallsHub({
                       )}
                       {/* Reschedule and cancel live in Schedule so there is one
                           place that owns an appointment's lifecycle. */}
-                      <span
-                        className="text-[12px]"
-                        style={{ color: DASHBOARD.textFaint }}
-                      >
-                        Manage in Schedule
-                      </span>
+                      {onNavigateToSchedule ? (
+                        <button
+                          type="button"
+                          onClick={onNavigateToSchedule}
+                          className={btnQuiet}
+                          style={{ color: DASHBOARD.textSecondary }}
+                        >
+                          <CalendarDays size={14} />
+                          Manage in Schedule
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 );

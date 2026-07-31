@@ -229,6 +229,62 @@ def find_conflict(
         other_minutes = int(row.get("duration_minutes") or _DEFAULT_DURATION_MINUTES)
         if _overlaps(start_at, duration_minutes, other_start, other_minutes):
             return row
+    return find_live_session_conflict(
+        coach_id, start_at=start_at, duration_minutes=duration_minutes
+    )
+
+
+def find_live_session_conflict(
+    coach_id: str,
+    *,
+    start_at: datetime,
+    duration_minutes: int,
+) -> Optional[Dict[str, Any]]:
+    """A community live session this coach is already committed to.
+
+    A coach cannot host a broadcast and a 1:1 at once, so their live sessions
+    block the slot exactly like another appointment would. Lives carry an
+    explicit ``scheduled_end_at``; when it is missing we assume the same
+    default length an appointment gets.
+    """
+    window_start = start_at - timedelta(minutes=_MAX_DURATION_MINUTES)
+    window_end = start_at + timedelta(minutes=duration_minutes)
+    try:
+        rows = (
+            _db()
+            .table("coaching_live_sessions")
+            .select("id, title, scheduled_start_at, scheduled_end_at, status")
+            .eq("coach_id", coach_id)
+            .in_("status", ["scheduled", "live"])
+            .gte("scheduled_start_at", window_start.isoformat())
+            .lte("scheduled_start_at", window_end.isoformat())
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:  # noqa: BLE001
+        # A booking must not fail because the live table is unreachable.
+        _LOG.info("live session conflict check skipped: %s", exc)
+        return None
+
+    for row in rows:
+        other_start = _parse_dt(row.get("scheduled_start_at"))
+        if not other_start:
+            continue
+        other_end = _parse_dt(row.get("scheduled_end_at"))
+        other_minutes = (
+            max(1, int((other_end - other_start).total_seconds() // 60))
+            if other_end and other_end > other_start
+            else _DEFAULT_DURATION_MINUTES
+        )
+        if _overlaps(start_at, duration_minutes, other_start, other_minutes):
+            return {
+                "id": row.get("id"),
+                "kind": "live_session",
+                "title": row.get("title"),
+                "scheduled_start_at": row.get("scheduled_start_at"),
+                "duration_minutes": other_minutes,
+            }
     return None
 
 
@@ -460,6 +516,11 @@ def update_call(
         )
         if conflict:
             raise ValueError("slot_conflict")
+
+    # A reminder already sent was about the old time, so a moved call earns a
+    # fresh one rather than going out unannounced.
+    if time_changed:
+        patch["reminder_sent_at"] = None
 
     # A moved approval-required call has to be re-confirmed: the client agreed
     # to the old slot, not this one. Turning approval on does the same; turning
@@ -739,3 +800,75 @@ def _notify_cancelled(call: Dict[str, Any], *, actor: str) -> None:
         )
     except Exception as exc:  # noqa: BLE001
         _LOG.info("scheduled call cancel notify skipped: %s", exc)
+
+
+#: How far ahead of a call the reminder fires.
+REMINDER_LEAD_MINUTES = 15
+#: Calls whose start is already further past than this are not worth a nudge —
+#: the job was down, and a "starting in 15 minutes" push about a call that
+#: began half an hour ago is worse than silence.
+_REMINDER_STALE_MINUTES = 20
+
+
+def send_due_reminders(*, now: Optional[datetime] = None, limit: int = 200) -> int:
+    """Push a heads-up for confirmed calls about to start. Returns how many.
+
+    Driven by an interval job, so it must be safe to run at any cadence:
+    ``reminder_sent_at`` is stamped before the push fans out, and only rows
+    still inside the lead window are considered.
+    """
+    from app.services import coaching_notifications
+
+    clock = now or _now()
+    horizon = clock + timedelta(minutes=REMINDER_LEAD_MINUTES)
+    floor = clock - timedelta(minutes=_REMINDER_STALE_MINUTES)
+
+    rows = (
+        _db()
+        .table("coaching_scheduled_calls")
+        .select(_CALL_COLS)
+        .eq("status", "confirmed")
+        .is_("reminder_sent_at", "null")
+        .gte("scheduled_start_at", floor.isoformat())
+        .lte("scheduled_start_at", horizon.isoformat())
+        .order("scheduled_start_at", desc=False)
+        .limit(limit)
+        .execute()
+        .data
+        or []
+    )
+
+    sent = 0
+    for row in rows:
+        call_id = str(row.get("id") or "")
+        if not call_id:
+            continue
+        start = _parse_dt(row.get("scheduled_start_at"))
+        if not start:
+            continue
+        minutes_until = max(0, int((start - clock).total_seconds() // 60))
+
+        # Claim the row first. A double push is worse than a missed one, and a
+        # crash after this point simply means one call goes un-nudged.
+        try:
+            _db().table("coaching_scheduled_calls").update(
+                {"reminder_sent_at": clock.isoformat()}
+            ).eq("id", call_id).is_("reminder_sent_at", "null").execute()
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning("reminder claim failed call=%s: %s", call_id, exc)
+            continue
+
+        try:
+            coaching_notifications.notify_call_starting_soon(
+                coach_id=str(row.get("coach_id") or ""),
+                profile_id=str(row.get("client_profile_id") or ""),
+                client_id=str(row.get("client_id") or ""),
+                scheduled_call_id=call_id,
+                scheduled_start_at=row.get("scheduled_start_at"),
+                minutes_until=minutes_until,
+            )
+            sent += 1
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning("reminder push failed call=%s: %s", call_id, exc)
+
+    return sent

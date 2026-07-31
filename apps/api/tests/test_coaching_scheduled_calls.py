@@ -1358,3 +1358,221 @@ class ScheduledCallEdgeCaseTests(unittest.TestCase):
         self.assertEqual(call["status"], "confirmed")
         stored = _run(db, lambda: svc.list_for_coach("coach-1", now=NOW))
         self.assertEqual(len(stored), 1)
+
+
+class LiveSessionConflictTests(unittest.TestCase):
+    """A coach cannot host a broadcast and a 1:1 in the same slot."""
+
+    def _db_with_live(self, *, start: datetime, end: datetime | None, status="scheduled"):
+        row = {
+            "id": "live-1",
+            "coach_id": "coach-1",
+            "title": "Weekly Q&A",
+            "scheduled_start_at": start.isoformat(),
+            "scheduled_end_at": end.isoformat() if end else None,
+            "status": status,
+        }
+        return _db(coaching_live_sessions=[row])
+
+    def test_booking_over_a_live_session_is_rejected(self):
+        from app.services import coaching_scheduled_calls as svc
+
+        db = self._db_with_live(start=SOON, end=SOON + timedelta(hours=1))
+        with self.assertRaises(ValueError) as ctx:
+            _run(
+                db,
+                lambda: svc.create_call(
+                    "coach-1",
+                    "client-1",
+                    scheduled_start_at=(SOON + timedelta(minutes=30)).isoformat(),
+                    duration_minutes=30,
+                    now=NOW,
+                ),
+            )
+        self.assertEqual(str(ctx.exception), "slot_conflict")
+
+    def test_booking_beside_a_live_session_is_allowed(self):
+        from app.services import coaching_scheduled_calls as svc
+
+        db = self._db_with_live(start=SOON, end=SOON + timedelta(hours=1))
+        call = _run(
+            db,
+            lambda: svc.create_call(
+                "coach-1",
+                "client-1",
+                scheduled_start_at=(SOON + timedelta(hours=1)).isoformat(),
+                duration_minutes=30,
+                now=NOW,
+            ),
+        )
+        self.assertEqual(call["status"], "confirmed")
+
+    def test_a_cancelled_live_session_does_not_block(self):
+        from app.services import coaching_scheduled_calls as svc
+
+        db = self._db_with_live(
+            start=SOON, end=SOON + timedelta(hours=1), status="cancelled"
+        )
+        call = _run(
+            db,
+            lambda: svc.create_call(
+                "coach-1",
+                "client-1",
+                scheduled_start_at=SOON.isoformat(),
+                duration_minutes=30,
+                now=NOW,
+            ),
+        )
+        self.assertEqual(call["status"], "confirmed")
+
+    def test_a_live_without_an_end_time_blocks_the_default_length(self):
+        from app.services import coaching_scheduled_calls as svc
+
+        db = self._db_with_live(start=SOON, end=None)
+        with self.assertRaises(ValueError):
+            _run(
+                db,
+                lambda: svc.create_call(
+                    "coach-1",
+                    "client-1",
+                    scheduled_start_at=(SOON + timedelta(minutes=15)).isoformat(),
+                    duration_minutes=30,
+                    now=NOW,
+                ),
+            )
+        # ...but a slot past that assumed 30 minutes is free.
+        ok = _run(
+            db,
+            lambda: svc.create_call(
+                "coach-1",
+                "client-1",
+                scheduled_start_at=(SOON + timedelta(minutes=30)).isoformat(),
+                duration_minutes=30,
+                now=NOW,
+            ),
+        )
+        self.assertEqual(ok["status"], "confirmed")
+
+    def test_another_coachs_live_session_is_irrelevant(self):
+        from app.services import coaching_scheduled_calls as svc
+
+        db = _db(
+            coaching_live_sessions=[
+                {
+                    "id": "live-other",
+                    "coach_id": "coach-2",
+                    "title": "Not mine",
+                    "scheduled_start_at": SOON.isoformat(),
+                    "scheduled_end_at": (SOON + timedelta(hours=1)).isoformat(),
+                    "status": "scheduled",
+                }
+            ]
+        )
+        call = _run(
+            db,
+            lambda: svc.create_call(
+                "coach-1",
+                "client-1",
+                scheduled_start_at=SOON.isoformat(),
+                now=NOW,
+            ),
+        )
+        self.assertEqual(call["status"], "confirmed")
+
+
+class PreCallReminderTests(unittest.TestCase):
+    """send_due_reminders fires once, only inside the lead window."""
+
+    def _booked(self, db, *, start: datetime):
+        from app.services import coaching_scheduled_calls as svc
+
+        return _run(
+            db,
+            lambda: svc.create_call(
+                "coach-1",
+                "client-1",
+                scheduled_start_at=start.isoformat(),
+                duration_minutes=30,
+                now=NOW,
+            ),
+        )
+
+    def test_a_call_inside_the_lead_window_is_reminded_once(self):
+        from app.services import coaching_scheduled_calls as svc
+
+        db = _db()
+        start = NOW + timedelta(minutes=10)
+        self._booked(db, start=start)
+
+        sent = _run(db, lambda: svc.send_due_reminders(now=NOW))
+        self.assertEqual(sent, 1)
+
+        # Second sweep must not re-notify.
+        again = _run(db, lambda: svc.send_due_reminders(now=NOW))
+        self.assertEqual(again, 0)
+
+    def test_a_call_beyond_the_lead_window_is_left_alone(self):
+        from app.services import coaching_scheduled_calls as svc
+
+        db = _db()
+        self._booked(db, start=NOW + timedelta(hours=3))
+        self.assertEqual(_run(db, lambda: svc.send_due_reminders(now=NOW)), 0)
+
+    def test_a_long_past_call_is_not_reminded(self):
+        from app.services import coaching_scheduled_calls as svc
+
+        # Booked in the future, then swept well after it should have run: the
+        # job was down, and a late "starting soon" is worse than silence.
+        db = _db()
+        self._booked(db, start=NOW + timedelta(minutes=10))
+        way_later = NOW + timedelta(hours=3)
+        self.assertEqual(_run(db, lambda: svc.send_due_reminders(now=way_later)), 0)
+
+    def test_a_pending_call_is_not_reminded(self):
+        from app.services import coaching_scheduled_calls as svc
+
+        db = _db()
+        _run(
+            db,
+            lambda: svc.create_call(
+                "coach-1",
+                "client-1",
+                scheduled_start_at=(NOW + timedelta(minutes=10)).isoformat(),
+                requires_approval=True,
+                now=NOW,
+            ),
+        )
+        self.assertEqual(_run(db, lambda: svc.send_due_reminders(now=NOW)), 0)
+
+    def test_rescheduling_earns_a_fresh_reminder(self):
+        from app.services import coaching_scheduled_calls as svc
+
+        db = _db()
+        call = self._booked(db, start=NOW + timedelta(minutes=10))
+        self.assertEqual(_run(db, lambda: svc.send_due_reminders(now=NOW)), 1)
+
+        moved_to = NOW + timedelta(days=1, minutes=10)
+        _run(
+            db,
+            lambda: svc.update_call(
+                "coach-1",
+                call["id"],
+                scheduled_start_at=moved_to.isoformat(),
+                now=NOW,
+            ),
+        )
+        later = moved_to - timedelta(minutes=10)
+        self.assertEqual(_run(db, lambda: svc.send_due_reminders(now=later)), 1)
+
+    def test_a_cancelled_call_is_not_reminded(self):
+        from app.services import coaching_scheduled_calls as svc
+
+        db = _db()
+        call = self._booked(db, start=NOW + timedelta(minutes=10))
+        _run(
+            db,
+            lambda: svc.cancel_call(
+                actor="coach", actor_id="coach-1", call_id=call["id"], now=NOW
+            ),
+        )
+        self.assertEqual(_run(db, lambda: svc.send_due_reminders(now=NOW)), 0)

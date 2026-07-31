@@ -1710,7 +1710,10 @@ export function CoachDashboard() {
             }}
           />
         ) : view === "calls" ? (
-          <CallsPanel coachId={overview.coach.id} />
+          <CallsPanel
+            coachId={overview.coach.id}
+            onNavigateToSchedule={() => setView("schedule")}
+          />
         ) : view === "schedule" ? (
           <SchedulePanel
             clients={rosterForPrograms}

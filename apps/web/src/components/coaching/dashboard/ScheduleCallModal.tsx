@@ -12,7 +12,53 @@ import {
 } from "@/lib/coachingApi";
 import { DASHBOARD } from "./dashboardTheme";
 
-const DURATION_CHOICES = [15, 30, 45, 60] as const;
+const DURATION_CHOICES = [15, 30, 45, 60, 90, 120] as const;
+
+/** e.g. "EDT" for whichever zone this browser is in. */
+function localZoneAbbrev(): string {
+  try {
+    const parts = new Intl.DateTimeFormat(undefined, {
+      timeZoneName: "short",
+    }).formatToParts(new Date());
+    return parts.find((p) => p.type === "timeZoneName")?.value ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The chosen slot as the client would read it. Returns null when we do not
+ * know their zone or it matches the coach's, so the hint only appears when it
+ * is actually telling you something.
+ */
+function clientLocalTime(
+  date: string,
+  time: string,
+  clientTimezone?: string | null,
+): string | null {
+  const tz = (clientTimezone || "").trim();
+  if (!tz) return null;
+  const start = new Date(`${date}T${time}`);
+  if (Number.isNaN(start.getTime())) return null;
+  try {
+    const here = start.toLocaleString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+      weekday: "short",
+    });
+    const there = start.toLocaleString(undefined, {
+      timeZone: tz,
+      hour: "numeric",
+      minute: "2-digit",
+      weekday: "short",
+      timeZoneName: "short",
+    });
+    return here === there.replace(/\s+\S+$/, "") ? null : there;
+  } catch {
+    // An unrecognised IANA zone should not break booking.
+    return null;
+  }
+}
 
 const cardStyle = {
   borderColor: DASHBOARD.border,
@@ -78,7 +124,7 @@ export function friendlyScheduleError(err: unknown): string {
   const code = err instanceof CoachingApiError ? err.code : "";
   switch (code) {
     case "slot_conflict":
-      return "You already have a call booked in that window. Pick another time.";
+      return "That window clashes with something already on your calendar. Pick another time.";
     case "start_in_past":
       return "Pick a time in the future.";
     case "client_not_linked":
@@ -91,8 +137,6 @@ export function friendlyScheduleError(err: unknown): string {
       return "That call has already started.";
     case "awaiting_client_approval":
       return "Waiting on the client to confirm this time.";
-    case "outside_call_window":
-      return "Too early to start. You can ring 15 minutes before the slot.";
     default:
       return err instanceof CoachingApiError
         ? err.message
@@ -108,6 +152,8 @@ export interface ScheduleCallModalProps {
   presetClientId?: string | null;
   /** Display name for a preset client that is not in `clients`. */
   presetClientName?: string | null;
+  /** ISO start to open on, e.g. the slot the coach clicked in the week grid. */
+  presetStartAt?: string | null;
   /** Pass an existing call to edit/reschedule it instead of booking a new one. */
   editing?: ScheduledCall | null;
   onClose: () => void;
@@ -125,6 +171,7 @@ export function ScheduleCallModal({
   clients,
   presetClientId,
   presetClientName,
+  presetStartAt,
   editing,
   onClose,
   onSaved,
@@ -162,7 +209,13 @@ export function ScheduleCallModal({
       setNeedsApproval(Boolean(editing.requires_approval));
       return;
     }
-    const start = defaultStart();
+    // A slot clicked on the calendar is a stronger signal than "an hour from
+    // now", so it wins when present.
+    const presetStart = presetStartAt ? new Date(presetStartAt) : null;
+    const start =
+      presetStart && !Number.isNaN(presetStart.getTime())
+        ? presetStart
+        : defaultStart();
     setClientId(presetClientId || "");
     setDate(toDateInput(start));
     setTime(toTimeInput(start));
@@ -170,7 +223,7 @@ export function ScheduleCallModal({
     setTitle("");
     setNote("");
     setNeedsApproval(true);
-  }, [open, editing, presetClientId]);
+  }, [open, editing, presetClientId, presetStartAt]);
 
   useEffect(() => {
     if (!open) return;
@@ -203,6 +256,11 @@ export function ScheduleCallModal({
     ? clientDisplayName(selected)
     : (presetClientName || "").trim();
   const firstName = lockedName ? lockedName.split(/\s+/)[0] : "your client";
+  const zoneLabel = useMemo(() => localZoneAbbrev(), []);
+  const theirTime = useMemo(
+    () => clientLocalTime(date, time, selected?.timezone),
+    [date, time, selected?.timezone],
+  );
 
   const save = async () => {
     if (!clientId) {
@@ -254,9 +312,13 @@ export function ScheduleCallModal({
         aria-modal="true"
         aria-labelledby="schedule-call-title"
         tabIndex={-1}
-        className="max-h-[92vh] w-full max-w-[520px] overflow-y-auto rounded-2xl border p-6 shadow-2xl"
+        // Column layout so the actions stay pinned: on a short laptop viewport
+        // the form scrolls past the fold, and a submit button that scrolls away
+        // reads as a dead end.
+        className="flex max-h-[92vh] w-full max-w-[520px] flex-col overflow-hidden rounded-2xl border shadow-2xl"
         style={{ ...cardStyle, color: DASHBOARD.text }}
       >
+        <div className="flex-1 overflow-y-auto p-6">
         <div className="mb-5 flex items-start justify-between gap-3">
           <div>
             <h2
@@ -397,6 +459,25 @@ export function ScheduleCallModal({
           </div>
         </div>
 
+        {/* Whose 6pm? Always name the coach's zone, and add the client's only
+            when it differs, so a cross-timezone booking cannot be misread. */}
+        <p
+          className="-mt-2 mb-4 text-[12.5px]"
+          style={{ color: DASHBOARD.textFaint }}
+        >
+          Times are in your timezone{zoneLabel ? ` (${zoneLabel})` : ""}.
+          {theirTime ? (
+            <>
+              {" "}
+              For {firstName} that is{" "}
+              <span style={{ color: DASHBOARD.textSecondary, fontWeight: 600 }}>
+                {theirTime}
+              </span>
+              .
+            </>
+          ) : null}
+        </p>
+
         <div className="mb-4">
           <label className={fieldLabel} style={{ color: DASHBOARD.textFaint }}>
             Length
@@ -472,32 +553,39 @@ export function ScheduleCallModal({
           </span>
         </label>
 
-        {error ? (
-          <p className="mb-4 text-[13px]" style={{ color: DASHBOARD.red }}>
-            {error}
-          </p>
-        ) : null}
+        </div>
 
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className={btnGhost}
-            style={{ borderColor: DASHBOARD.border, color: DASHBOARD.textSecondary }}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => void save()}
-            disabled={saving || !clientId}
-            className={btnPrimary}
-            style={{ background: DASHBOARD.accent }}
-          >
-            {saving ? <Loader2 size={16} className="animate-spin" /> : null}
-            {editing ? "Save changes" : needsApproval ? "Send request" : "Book call"}
-          </button>
+        <div
+          className="shrink-0 border-t px-6 py-4"
+          style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+        >
+          {error ? (
+            <p className="mb-3 text-[13px]" style={{ color: DASHBOARD.red }}>
+              {error}
+            </p>
+          ) : null}
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className={btnGhost}
+              style={{ borderColor: DASHBOARD.border, color: DASHBOARD.textSecondary }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={saving || !clientId}
+              className={btnPrimary}
+              style={{ background: DASHBOARD.accent }}
+            >
+              {saving ? <Loader2 size={16} className="animate-spin" /> : null}
+              {editing ? "Save changes" : needsApproval ? "Send request" : "Book call"}
+            </button>
+          </div>
         </div>
       </div>
     </div>

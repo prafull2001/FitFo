@@ -915,3 +915,73 @@ def mark_plan_needs_review_read(*, coach_id: str, client_id: str) -> None:
             client_id,
             exc,
         )
+
+
+def notify_call_starting_soon(
+    *,
+    coach_id: str,
+    profile_id: str,
+    client_id: str,
+    scheduled_call_id: str,
+    scheduled_start_at: Optional[str],
+    minutes_until: int,
+) -> None:
+    """Nudge both sides shortly before a confirmed 1:1 begins.
+
+    Sent once per appointment; ``reminder_sent_at`` on the row is the guard.
+    Both parties get it because either one forgetting wastes the slot.
+    """
+    if not scheduled_call_id:
+        return
+    coach_label = _coach_name(coach_id)
+    lead = (
+        "in a few minutes"
+        if minutes_until <= 1
+        else f"in {minutes_until} minutes"
+    )
+
+    if profile_id:
+        title = f"Call with {coach_label} {lead}"
+        body = "Tap when you're ready to join."
+        create_notification(
+            client_id=client_id,
+            kind="scheduled_call_reminder",
+            title=title,
+            body=body,
+            link_path="/coaching",
+        )
+        _push_to_profile(
+            profile_id,
+            title=title,
+            body=body,
+            data={
+                "type": "coaching_scheduled_call_reminder",
+                "kind": "scheduled-call",
+                "scheduledCallId": scheduled_call_id,
+                "coachId": coach_id,
+            },
+        )
+
+    coach_profile_id = _coach_profile_id(coach_id)
+    name = _client_name(client_id)
+    coach_title = f"Call with {name} {lead}"
+    coach_body = "Open the dashboard to start it."
+    create_notification(
+        coach_id=coach_id,
+        client_id=client_id,
+        kind="scheduled_call_reminder",
+        title=coach_title,
+        body=coach_body,
+        link_path="/coaching/dashboard?view=schedule",
+    )
+    if coach_profile_id:
+        _push_to_profile(
+            coach_profile_id,
+            title=coach_title,
+            body=coach_body,
+            data={
+                "type": "coaching_scheduled_call_reminder",
+                "scheduledCallId": scheduled_call_id,
+                "client_id": client_id,
+            },
+        )

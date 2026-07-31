@@ -54,8 +54,10 @@ describe("isSchedulable", () => {
 
 describe("friendlyScheduleError", () => {
   it("explains a double booking in terms the coach can act on", () => {
+    // Deliberately not "another call": a community live session blocks the
+    // slot too, so the copy has to cover the whole calendar.
     expect(friendlyScheduleError(new CoachingApiError(409, "slot_conflict"))).toBe(
-      "You already have a call booked in that window. Pick another time.",
+      "That window clashes with something already on your calendar. Pick another time.",
     );
   });
 
@@ -67,7 +69,6 @@ describe("friendlyScheduleError", () => {
       "call_not_open",
       "call_already_started",
       "awaiting_client_approval",
-      "outside_call_window",
     ];
     for (const code of codes) {
       const copy = friendlyScheduleError(new CoachingApiError(409, code));
