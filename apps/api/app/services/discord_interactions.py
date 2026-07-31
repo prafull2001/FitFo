@@ -70,11 +70,10 @@ COMMAND_NAME = "stats"
 # this text is registered by pasting `command_definition()` into a shell curl,
 # and an apostrophe inside single-quoted JSON turns that into a quoting mess.
 _KIND_CHOICES = {
-    "morning": "full recap of yesterday (complete UTC day)",
-    "midday": "today so far (partial UTC day)",
+    "midday": "daily ledger — yesterday complete, plus today so far",
     "evening": "today near-final wrap",
 }
-_DEFAULT_KIND = "morning"
+_DEFAULT_KIND = "midday"
 
 
 def public_key() -> Optional[str]:
@@ -134,7 +133,7 @@ def verify_signature(body: bytes, signature: Optional[str], timestamp: Optional[
 # Interaction handling
 # ---------------------------------------------------------------------------
 def _requested_kind(interaction: Dict[str, Any]) -> str:
-    """The `kind` option, defaulting to morning. Never trusts the value."""
+    """The `kind` option, defaulting to the ledger. Never trusts the value."""
     data = interaction.get("data") or {}
     for opt in data.get("options") or []:
         if isinstance(opt, dict) and opt.get("name") == "kind":
@@ -228,7 +227,7 @@ def command_definition() -> Dict[str, Any]:
             {
                 "type": 3,  # STRING
                 "name": "kind",
-                "description": "Which report to build (default: yesterday recap)",
+                "description": "Which report to build (default: daily ledger)",
                 "required": False,
                 "choices": [
                     {"name": f"{k} — {desc}", "value": k}

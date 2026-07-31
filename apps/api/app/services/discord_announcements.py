@@ -1,13 +1,19 @@
 """Automated Discord stats announcements (FITFO-679).
 
-Posts the founding team's daily numbers to a Discord channel three times a
-day via an incoming webhook — no gateway bot process, just HTTP:
+Posts the founding team's daily numbers to a Discord channel twice a day via
+an incoming webhook — no gateway bot process, just HTTP:
 
-  * morning  — full recap of YESTERDAY (a complete UTC day): revenue, growth,
-    the subscription/trial funnel, community, alerts, data quality.
-  * midday   — short pulse on today-so-far.
-  * evening  — end-of-day wrap for today (the UTC day is ~96% complete at
-    the default 23:00 UTC slot).
+  * midday  — the Daily Ledger: a full recap of YESTERDAY (a complete UTC
+    day) covering revenue, growth, the subscription/trial funnel, community,
+    alerts and data quality, followed by a bare today-so-far snapshot.
+  * evening — end-of-day wrap for today (the UTC day is ~96% complete at the
+    default 23:00 UTC slot).
+
+Yesterday leads the midday post rather than getting its own earlier slot
+because it is the only fully-settled day available: a complete UTC day is the
+only one whose baselines and deltas mean anything. Today-so-far is shown
+without deltas on purpose — comparing a part-day against complete days
+manufactures a decline every time.
 
 Every number comes from `board_daily.get_daily_board()` — the same service
 behind the admin data board's Daily Ledger — so Discord and the dashboard
@@ -23,8 +29,8 @@ a bare number. See `_table` for the column model.
 
 Scheduling: `run_announcements_tick()` is called every few minutes from the
 notification scheduler (leader-elected to one systemd instance). Slots are
-UTC hours (`DISCORD_ANNOUNCE_HOURS_UTC`, default "12,17,23" ≈ 8am/1pm/7pm
-ET in summer) — UTC on purpose, so the "today" row a post describes is
+UTC hours (`DISCORD_ANNOUNCE_HOURS_UTC`, default "17,23" ≈ 1pm/7pm ET in
+summer) — UTC on purpose, so the "today" row a post describes is
 always the same calendar day the stats are bucketed by. A slot missed by
 more than `_POST_WINDOW_HOURS` (deploy gap, outage) is skipped for the day
 rather than posted absurdly late; note that a slot within
@@ -37,7 +43,7 @@ deleted if the webhook call fails so a later tick retries.
 Config:
   DISCORD_WEBHOOK_URL              required; absent = feature off.
   DISABLE_DISCORD_ANNOUNCEMENTS=1  kill switch.
-  DISCORD_ANNOUNCE_HOURS_UTC       "morning,midday,evening" UTC hours.
+  DISCORD_ANNOUNCE_HOURS_UTC       "midday,evening" UTC hours.
   DISCORD_BOT_NAME / DISCORD_BOT_AVATAR_URL  webhook display overrides.
   DISCORD_AI_RECOMMENDATIONS=0     disable the LLM recommendations block.
   DISCORD_AI_MODEL                 overrides OPENAI_PARSE_MODEL for this bot.
@@ -60,12 +66,12 @@ import httpx
 logger = logging.getLogger(__name__)
 
 _LOG_TABLE = "discord_announcement_log"
-_KINDS = ("morning", "midday", "evening")
-_DEFAULT_HOURS_UTC = {"morning": 12, "midday": 17, "evening": 23}
+_KINDS = ("midday", "evening")
+_DEFAULT_HOURS_UTC = {"midday": 17, "evening": 23}
 # A slot missed by more than this many hours is skipped for the day.
 _POST_WINDOW_HOURS = 4
 # 9 days = today + yesterday + the 7 COMPLETE days before yesterday. The
-# morning post reports yesterday and excludes both it and today from the
+# midday post reports yesterday and excludes both it and today from the
 # baseline, so anything less makes the "prior 7d" column a lie (an 8-day
 # window leaves only 6 days in it). Still small enough to keep the live
 # RevenueCat Charts calls cheap.
@@ -117,6 +123,35 @@ def _signed(value: Optional[float]) -> str:
     return f"{value:+,.0f}"
 
 
+def _avg_round(value: Optional[float]) -> Optional[float]:
+    """Round a baseline to the precision it will be DISPLAYED at.
+
+    The delta is then computed from this same rounded number, so the printed
+    row always reconciles when someone recomputes it by hand. Deriving the
+    delta from the unrounded average instead is what produced rows like
+    "4 | 3 | +56%" (4 vs 3 is +33%), which reads as a bug in the bot and
+    costs more trust than the fraction of a percent of precision it buys.
+
+    Small values keep one decimal — enough for the percentage to land — and
+    large ones round to whole, because nobody hand-checks 257.3 and the
+    decimal is noise at that scale.
+    """
+    if value is None:
+        return None
+    if abs(value) < 100 and value != int(value):
+        return round(value, 1)
+    return float(round(value))
+
+
+def _avg_num(value: Optional[float]) -> str:
+    """Render a baseline. Pair with `_avg_round` so display and Δ agree."""
+    if value is None:
+        return "—"
+    if abs(value) < 100 and value != int(value):
+        return f"{value:,.1f}"
+    return f"{value:,.0f}"
+
+
 def _delta(value: Optional[float], baseline: Optional[float]) -> str:
     """"+23%" / "-41%" / "flat" / "new" / "—". Percent change vs a baseline.
 
@@ -136,6 +171,16 @@ def _delta(value: Optional[float], baseline: Optional[float]) -> str:
     if abs(pct) < 5:
         return "flat"
     return f"{pct:+.0f}%"
+
+
+def _metric_row(name: str, value: Optional[float], baseline: Optional[float]) -> List[str]:
+    """One `label | value | baseline | Δ` row, guaranteed self-consistent.
+
+    The single place that pairs a baseline with its delta, so the two can
+    never be derived from different numbers.
+    """
+    shown = _avg_round(baseline)
+    return [name, _num(value), _avg_num(shown), _delta(value, shown)]
 
 
 def _prior_avg(
@@ -321,12 +366,7 @@ def _growth_field(
     ]
     body = _table(
         [
-            [
-                name,
-                _num(row.get(key)),
-                _num(_prior_avg(rows, key, exclude_last=exclude_last)),
-                _delta(row.get(key), _prior_avg(rows, key, exclude_last=exclude_last)),
-            ]
+            _metric_row(name, row.get(key), _prior_avg(rows, key, exclude_last=exclude_last))
             for name, key in specs
         ],
         header=["", label, "prior 7d", "Δ"],
@@ -360,12 +400,7 @@ def _funnel_field(
         ("Failed payments", "failed_payments"),
     ]
     table_rows = [
-        [
-            name,
-            _num(row.get(key)),
-            _num(_prior_avg(rows, key, exclude_last=exclude_last)),
-            _delta(row.get(key), _prior_avg(rows, key, exclude_last=exclude_last)),
-        ]
+        _metric_row(name, row.get(key), _prior_avg(rows, key, exclude_last=exclude_last))
         for name, key in specs
     ]
     table_rows.append(["Net subs", _signed(row.get("net_subs")), "", ""])
@@ -677,10 +712,18 @@ def _envelope(embed: Dict[str, Any]) -> Dict[str, Any]:
     return {"embeds": [_clamp_embed(embed)], "allowed_mentions": {"parse": []}}
 
 
-def _build_morning(payload: Dict[str, Any], today_utc: date) -> Dict[str, Any]:
+def _build_midday(payload: Dict[str, Any], today_utc: date) -> Dict[str, Any]:
+    """Midday: yesterday's COMPLETE day, plus a today-so-far snapshot.
+
+    Yesterday leads because it is the only fully-settled UTC day available and
+    therefore the only one whose baselines mean anything. Today-so-far follows
+    as a bare snapshot with no deltas — comparing a half-finished day against
+    complete days would manufacture a decline every single time.
+    """
     rows = payload.get("daily_rows") or []
     yday = today_utc - timedelta(days=1)
     y = _row_for(rows, yday) or {}
+    t = _row_for(rows, today_utc) or {}
     # Reporting on yesterday: the baseline must exclude today AND yesterday.
     excl = 2
 
@@ -697,6 +740,19 @@ def _build_morning(payload: Dict[str, Any], today_utc: date) -> Dict[str, Any]:
             payload, y, key="joined_7d", breakdown_label="last 7d", total_label="yesterday"
         )
     )
+
+    rc_today = (payload.get("revenuecat") or {}).get("today_so_far_cents")
+    stripe = t.get("stripe_gross_cents")
+    total = (stripe or 0) + rc_today if rc_today is not None else None
+    fields.append(_field("Today so far (UTC, partial)", _table([
+        ["Revenue", _money(total)],
+        ["New signups", _num(t.get("new_users"))],
+        ["DAU", _num(t.get("dau"))],
+        ["Workouts logged", _num(t.get("workouts"))],
+        ["Trial starts (app)", _num(t.get("trials_started"))],
+        ["Community joins", _num(t.get("community_joins"))],
+    ], header=["", "so far"])))
+
     for maybe in (
         _alerts_field(payload),
         _data_quality_field(payload),
@@ -707,53 +763,11 @@ def _build_morning(payload: Dict[str, Any], today_utc: date) -> Dict[str, Any]:
 
     return _envelope({
         "title": f"Daily Ledger — {yday.strftime('%a, %b %-d')} (UTC)",
+        # Status colour, not a time-of-day colour: a red rail is the fastest
+        # signal that yesterday flagged something.
         "color": _embed_color(payload),
         "fields": fields,
         "footer": {"text": _FOOTER_COMPLETE},
-    })
-
-
-def _build_midday(payload: Dict[str, Any], today_utc: date) -> Dict[str, Any]:
-    rows = payload.get("daily_rows") or []
-    t = _row_for(rows, today_utc) or {}
-    rc_today = (payload.get("revenuecat") or {}).get("today_so_far_cents")
-    trials = payload.get("trials") or {}
-
-    stripe = t.get("stripe_gross_cents")
-    total = (stripe or 0) + rc_today if rc_today is not None else None
-    body = _table([
-        ["App subs (RevenueCat)", _money(rc_today)],
-        ["Coaching (Stripe)", _money(stripe)],
-        ["Total", _money(total)],
-        ["New signups", _num(t.get("new_users"))],
-        ["DAU", _num(t.get("dau"))],
-        ["Workouts logged", _num(t.get("workouts"))],
-        ["Trial starts (app)", _num(t.get("trials_started"))],
-        ["Community joins", _num(t.get("community_joins"))],
-        ["Active trials (now)", _num(trials.get("active_trials"))],
-        ["Trials ending <48h", _num(trials.get("trials_ending_48h"))],
-    ], header=["", "today so far"])
-
-    fields = [_field("Today so far (UTC)", body)]
-    fields.append(
-        _community_field(
-            payload, t, key="joined_today", breakdown_label="today", total_label="today"
-        )
-    )
-    alerts = _alerts_field(payload)
-    if alerts:
-        fields.append(alerts)
-
-    return _envelope({
-        "title": f"Midday Pulse — {today_utc.strftime('%a, %b %-d')} (UTC)",
-        # Status colour, not a time-of-day colour: a red rail on the midday
-        # post is the fastest signal that yesterday flagged something.
-        "color": _embed_color(payload),
-        "fields": fields,
-        "footer": {
-            "text": "Partial UTC day, still accumulating — no baseline shown, a "
-            "part-day against a full-day average would mislead. — = not measured."
-        },
     })
 
 
@@ -799,7 +813,6 @@ _FOOTER_COMPLETE = (
 )
 
 _BUILDERS = {
-    "morning": _build_morning,
     "midday": _build_midday,
     "evening": _build_evening,
 }

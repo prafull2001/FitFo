@@ -167,6 +167,44 @@ class RevenueColumnTests(unittest.TestCase):
         self.assertIn("3 sales through Stripe", value)
 
 
+class HandCheckableTests(unittest.TestCase):
+    """Every printed row must survive someone recomputing it by hand.
+
+    Regression: baselines were rounded to integers while the delta used the
+    true average, so a real row read "Cancellations 4 | 3 | +56%" — and 4 vs 3
+    is +33%, which makes the bot look broken to anyone checking.
+    """
+
+    def test_printed_baseline_and_delta_reconcile(self):
+        # 7 prior days averaging 2.571..., yesterday = 4.
+        prior = [1, 2, 2, 3, 3, 4, 3]
+        rows = [_row(f"2026-07-{20 + i:02d}", cancellations=n) for i, n in enumerate(prior)]
+        rows.append(_row("2026-07-27", cancellations=4))   # yesterday
+        rows.append(_row("2026-07-28"))                    # today
+
+        value = da._funnel_field(_board(rows), rows, rows[-2],
+                                 label="yesterday", exclude_last=2)["value"]
+        line = [l for l in value.splitlines() if "Cancellations" in l][0]
+        parts = line.split()
+        shown_value, shown_base, shown_delta = float(parts[-3]), float(parts[-2]), parts[-1]
+
+        # Recompute the delta from exactly the two numbers on screen.
+        recomputed = (shown_value - shown_base) / shown_base * 100
+        printed = float(shown_delta.rstrip("%"))
+        self.assertLess(
+            abs(recomputed - printed), 1.0,
+            f"row does not reconcile: {line!r} -> hand-check gives "
+            f"{recomputed:+.0f}%, printed {shown_delta}",
+        )
+
+    def test_large_baselines_stay_whole(self):
+        self.assertEqual(da._avg_num(257.3), "257")
+        self.assertEqual(da._avg_num(2.571), "2.6")
+        self.assertEqual(da._avg_num(16.5), "16.5")
+        self.assertEqual(da._avg_num(10.0), "10")
+        self.assertEqual(da._avg_num(None), "—")
+
+
 class LabelHonestyTests(unittest.TestCase):
     def test_net_subs_label_discloses_the_trial_asymmetry(self):
         rows = [_row("2026-07-29", new_subs=10, churned_subs=2, net_subs=8)]
@@ -207,7 +245,7 @@ class SanitizationTests(unittest.TestCase):
     def test_payload_never_allows_pings(self):
         rows = [_row("2026-07-29")]
         with patch.object(da, "_ai_recommendations_field", return_value=None):
-            payload = da._build_morning(_board(rows), date(2026, 7, 30))
+            payload = da._build_midday(_board(rows), date(2026, 7, 30))
         self.assertEqual(payload["allowed_mentions"], {"parse": []})
 
 
@@ -240,7 +278,7 @@ class BuilderSmokeTests(unittest.TestCase):
                      revenuecat_gross_cents=2000, trials_started=2) for d in range(23, 31)]
         board = _board(rows)
         with patch.object(da, "_ai_enabled", return_value=False):
-            for kind in ("morning", "midday", "evening"):
+            for kind in ("midday", "evening"):
                 payload = da.build_announcement(kind, board=board)
                 embed = payload["embeds"][0]
                 self.assertTrue(embed["fields"])
@@ -258,7 +296,7 @@ class BuilderSmokeTests(unittest.TestCase):
                        trials={"available": False, "active_trials": None,
                                "trials_ending_48h": None})
         with patch.object(da, "_ai_enabled", return_value=False):
-            payload = da.build_announcement("morning", board=board)
+            payload = da.build_announcement("midday", board=board)
         self.assertEqual(payload["embeds"][0]["color"], da._COLOR_NEUTRAL)
 
 

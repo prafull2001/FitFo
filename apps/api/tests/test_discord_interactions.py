@@ -110,7 +110,7 @@ class RoutingTests(unittest.TestCase):
             {"type": 2, "data": {"name": "stats"}, "token": "tok"}
         )
         self.assertEqual(response["type"], 5)  # DEFERRED
-        self.assertEqual(kind, "morning")
+        self.assertEqual(kind, "midday")
 
     def test_kind_option_is_honoured(self):
         _, kind = di.route_interaction({
@@ -127,7 +127,7 @@ class RoutingTests(unittest.TestCase):
             "data": {"name": "stats",
                      "options": [{"name": "kind", "value": "'; drop table"}]},
         })
-        self.assertEqual(kind, "morning")
+        self.assertEqual(kind, "midday")
 
     def test_unknown_command_is_ignored(self):
         _, kind = di.route_interaction({"type": 2, "data": {"name": "somethingelse"}})
@@ -149,7 +149,7 @@ class FollowupTests(unittest.TestCase):
              patch.object(di.httpx, "patch", _patch), \
              patch("app.services.discord_announcements.build_announcement",
                    return_value={"embeds": [{"title": "x"}]}):
-            self.assertTrue(di.complete_deferred("tok", "morning"))
+            self.assertTrue(di.complete_deferred("tok", "midday"))
         self.assertEqual(captured["allowed_mentions"], {"parse": []})
 
     def test_build_failure_still_edits_the_message(self):
@@ -166,7 +166,7 @@ class FollowupTests(unittest.TestCase):
              patch.object(di.httpx, "patch", _patch), \
              patch("app.services.discord_announcements.build_announcement",
                    side_effect=RuntimeError("board down")):
-            di.complete_deferred("tok", "morning")
+            di.complete_deferred("tok", "midday")
         # The user gets told, rather than being left on "thinking…" forever.
         self.assertIn("Could not build", captured["content"])
 
