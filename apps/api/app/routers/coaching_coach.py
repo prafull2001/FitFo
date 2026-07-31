@@ -4231,10 +4231,10 @@ async def run_creator_brain_data_pass(
 async def generate_creator_brain_announce_draft(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    """LLM: last scraped TikTok → 2 clickbait responseBodies (not posted)."""
+    """Queue async drafts for last scraped TikToks (up to 3; never posted)."""
     if not coaching_creator_brain.is_enabled_for(coach):
         raise HTTPException(status_code=403, detail="creator_brain_not_available")
-    from app.services import creator_brain_announce, creator_brain_data
+    from app.services import creator_brain_announce
 
     coach_id = str(coach["id"])
     handle = _creator_brain_scrape_handle(coach)
@@ -4244,16 +4244,29 @@ async def generate_creator_brain_announce_draft(
             detail="Connect a TikTok handle before generating announcement drafts.",
         )
     try:
-        draft = await creator_brain_announce.generate_announce_drafts(
+        queued = creator_brain_announce.enqueue_announce_drafts_async(
             coach_id=coach_id,
             handle=handle,
+            limit=creator_brain_announce.MAX_ANNOUNCE_DRAFTS,
+            force_latest=True,
+            only_if_needed=False,
         )
-    except creator_brain_data.CreatorBrainDataError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        _LOG.exception("announce draft failed for coach %s", coach_id)
+        _LOG.exception("announce draft enqueue failed for coach %s", coach_id)
         raise HTTPException(status_code=503, detail=str(exc)[:240]) from exc
-    return {"ok": True, "published": False, "draft": draft}
+    pack = queued.get("pack") or creator_brain_announce.get_announce_draft_pack(
+        coach_id=coach_id, handle=handle
+    )
+    items = pack.get("items") if isinstance(pack, dict) else []
+    return {
+        "ok": True,
+        "published": False,
+        "queued": bool(queued.get("queued")),
+        "via": queued.get("via"),
+        "draft": items[0] if items else None,
+        "drafts": items or [],
+        "pack": pack,
+    }
 
 
 @router.post("/clients/{client_id}/messages/suggest")

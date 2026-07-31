@@ -36,6 +36,7 @@ celery_app.conf.update(
         "run_creator_brain_daily_cron": {"queue": _default_queue},
         "build_creator_brain_profile": {"queue": _default_queue},
         "run_creator_brain_single_video": {"queue": _default_queue},
+        "run_creator_brain_announce_drafts": {"queue": _default_queue},
     },
     # Daily backfill + nightly stale-job reap. Celery beat runs these; the
     # cron task is idempotent per day thanks to the daily_quota_date check.

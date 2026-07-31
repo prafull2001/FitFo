@@ -22,7 +22,7 @@ Island during an active workout.
 
 ## Targets / build settings
 
-- Extension bundle id: `<main bundle id>.FitFoLiveActivity`.
+- Extension bundle id: `<main bundle id>.fitfoliveactivity`.
 - Deployment target: **iOS 16.2** (Dynamic Island requires 16.2+; ActivityKit
   itself is 16.1+).
 - `SKIP_INSTALL = YES`, `GENERATE_INFOPLIST_FILE = NO`, automatic signing.

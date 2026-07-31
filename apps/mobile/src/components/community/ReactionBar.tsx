@@ -39,6 +39,10 @@ export function ReactionBar({
     [onReact],
   );
 
+  if (REACTION_ORDER.length === 0) {
+    return null;
+  }
+
   return (
     <View style={styles.wrap}>
       <View style={styles.row}>

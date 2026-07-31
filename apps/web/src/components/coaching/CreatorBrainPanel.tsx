@@ -31,11 +31,13 @@ import {
   generateCreatorBrainAnnounceDraft,
   getCreatorBrain,
   getCreatorBrainData,
+  normalizeAnnounceDraftPack,
   runCreatorBrainDataPass,
   saveCreatorBrainSection,
   toggleCreatorBrainDataCron,
   type CreatorBrain,
   type CreatorBrainAnnounceDraft,
+  type CreatorBrainAnnounceDraftPack,
   type CreatorBrainDataStatus,
   type CreatorBrainSection,
   type CreatorBrainSectionPreview,
@@ -1582,15 +1584,19 @@ function DataPhase() {
   const [drafting, setDrafting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
-  const [announceDraft, setAnnounceDraft] = useState<CreatorBrainAnnounceDraft | null>(
-    null,
-  );
+  const [announcePack, setAnnouncePack] = useState<CreatorBrainAnnounceDraftPack>({
+    items: [],
+    status: "idle",
+  });
 
   const refresh = useCallback(async () => {
     try {
       const next = await getCreatorBrainData();
       setData(next);
-      if (next.announce_drafts) setAnnounceDraft(next.announce_drafts);
+      const pack = normalizeAnnounceDraftPack(next.announce_drafts);
+      setAnnouncePack(pack);
+      const announceBusy = pack.status === "queued" || pack.status === "running";
+      if (!announceBusy) setDrafting(false);
       setError(null);
       return next;
     } catch (e) {
@@ -1605,11 +1611,14 @@ function DataPhase() {
     void refresh();
   }, [refresh]);
 
+  const announceBusy =
+    announcePack.status === "queued" || announcePack.status === "running";
+
   useEffect(() => {
-    if (!data?.running && !data?.enabled && !debugging) return;
+    if (!data?.running && !data?.enabled && !debugging && !announceBusy) return;
     const id = window.setInterval(() => void refresh(), 4000);
     return () => window.clearInterval(id);
-  }, [data?.enabled, data?.running, debugging, refresh]);
+  }, [data?.enabled, data?.running, debugging, announceBusy, refresh]);
 
   const toggleCron = async (enabled: boolean) => {
     setBusy(true);
@@ -1801,7 +1810,12 @@ function DataPhase() {
           </button>
           <button
             type="button"
-            disabled={busy || !(data?.recent_urls?.length || data?.cursor?.last_url)}
+            disabled={
+              busy ||
+              drafting ||
+              announceBusy ||
+              !(data?.recent_urls?.length || data?.cursor?.last_url)
+            }
             onClick={() => {
               void (async () => {
                 setBusy(true);
@@ -1809,81 +1823,123 @@ function DataPhase() {
                 setError(null);
                 try {
                   const res = await generateCreatorBrainAnnounceDraft();
-                  setAnnounceDraft(res.draft);
+                  if (res.pack) setAnnouncePack(normalizeAnnounceDraftPack(res.pack));
+                  else if (res.drafts?.length) {
+                    setAnnouncePack({ items: res.drafts, status: "queued" });
+                  }
                   await refresh();
                 } catch (e) {
+                  setDrafting(false);
                   setError(
                     e instanceof CoachingApiError
                       ? e.message
-                      : "Couldn't generate announcement drafts.",
+                      : "Couldn't queue announcement drafts.",
                   );
                 } finally {
                   setBusy(false);
-                  setDrafting(false);
                 }
               })();
             }}
             className="inline-flex items-center gap-2 rounded-xl border border-orange-500/40 bg-orange-500/10 px-3.5 py-2 text-[12px] font-semibold text-orange-200 transition hover:bg-orange-500/15 disabled:opacity-40"
           >
-            {drafting ? <Loader2 className="animate-spin" size={14} /> : <Megaphone size={14} />}
-            {drafting ? "Cooking clickbait…" : "Draft announcements from last video"}
+            {drafting || announceBusy ? (
+              <Loader2 className="animate-spin" size={14} />
+            ) : (
+              <Megaphone size={14} />
+            )}
+            {drafting || announceBusy
+              ? "Drafting in background…"
+              : "Draft announcements (up to 3)"}
           </button>
         </div>
         {error ? <p className="mt-3 text-[13px] text-red-300">{error}</p> : null}
+        {announceBusy || announcePack.status === "error" ? (
+          <p className="mt-3 text-[12px] text-text-muted">
+            Announce status: {announcePack.status}
+            {announcePack.status_note ? ` · ${announcePack.status_note}` : ""}
+          </p>
+        ) : null}
       </div>
 
-      {announceDraft ? (
-        <div className="space-y-4 rounded-2xl border border-orange-500/25 bg-surface px-5 py-5 sm:px-6">
-          <div className="flex flex-wrap items-start justify-between gap-2">
+      {(announcePack.items?.length || 0) > 0 ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2 px-1">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wide text-orange-300">
                 Announcement drafts
               </p>
               <h3 className="mt-1 text-[16px] font-bold text-text-primary">
-                2 responseBodies · not posted
+                {announcePack.items?.length || 0} video
+                {(announcePack.items?.length || 0) === 1 ? "" : "s"} · not posted
               </h3>
               <p className="mt-1 text-[12px] text-text-muted">
-                From last scraped video
-                {announceDraft.source_video?.video_id
-                  ? ` · ${announceDraft.source_video.video_id}`
-                  : ""}
-                {announceDraft.generated_at
-                  ? ` · ${new Date(announceDraft.generated_at).toLocaleString()}`
-                  : ""}
+                Auto-filled from scrape cron (async) · max 3
               </p>
             </div>
             <span className="rounded-full border border-border-soft px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-text-muted">
               published: false
             </span>
           </div>
+          {(announcePack.items || []).map((announceDraft: CreatorBrainAnnounceDraft, idx) => (
+            <div
+              key={
+                announceDraft.source_video?.video_id ||
+                announceDraft.source_video?.url ||
+                `draft-${idx}`
+              }
+              className="space-y-4 rounded-2xl border border-orange-500/25 bg-surface px-5 py-5 sm:px-6"
+            >
+              <div>
+                <p className="text-[12px] font-semibold text-text-secondary">
+                  Draft {idx + 1}
+                  {announceDraft.source_video?.video_id
+                    ? ` · ${announceDraft.source_video.video_id}`
+                    : ""}
+                  {announceDraft.generated_at
+                    ? ` · ${new Date(announceDraft.generated_at).toLocaleString()}`
+                    : ""}
+                </p>
+                {announceDraft.source_video?.url ? (
+                  <a
+                    href={announceDraft.source_video.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 inline-flex items-center gap-1 text-[12px] text-orange-300 hover:underline"
+                  >
+                    Source TikTok <ExternalLink size={12} />
+                  </a>
+                ) : null}
+              </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                Component: CreatorPageAnnouncement
-              </p>
-              <CreatorPageAnnouncementPreview
-                responseBody={announceDraft.creator_page?.responseBody}
-              />
-            </div>
-            <div className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                Component: ChatAnnouncement
-              </p>
-              <ChatAnnouncementPreview
-                responseBody={announceDraft.chat_announcement?.responseBody}
-              />
-            </div>
-          </div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                    Component: CreatorPageAnnouncement
+                  </p>
+                  <CreatorPageAnnouncementPreview
+                    responseBody={announceDraft.creator_page?.responseBody}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                    Component: ChatAnnouncement
+                  </p>
+                  <ChatAnnouncementPreview
+                    responseBody={announceDraft.chat_announcement?.responseBody}
+                  />
+                </div>
+              </div>
 
-          <details className="rounded-xl border border-border-soft bg-black/20 px-3 py-2">
-            <summary className="cursor-pointer text-[12px] font-semibold text-text-secondary">
-              Raw JSON (copy into Feed / Announcements when ready)
-            </summary>
-            <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-text-muted">
-              {JSON.stringify(announceDraft, null, 2)}
-            </pre>
-          </details>
+              <details className="rounded-xl border border-border-soft bg-black/20 px-3 py-2">
+                <summary className="cursor-pointer text-[12px] font-semibold text-text-secondary">
+                  Raw JSON (copy into Feed / Announcements when ready)
+                </summary>
+                <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-text-muted">
+                  {JSON.stringify(announceDraft, null, 2)}
+                </pre>
+              </details>
+            </div>
+          ))}
         </div>
       ) : null}
 

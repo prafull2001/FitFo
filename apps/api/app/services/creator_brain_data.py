@@ -656,12 +656,22 @@ def get_data_status(
         },
         "url_history_count": history_count,
         "recent_urls": history,
-        "announce_drafts": (
-            _load_blob(cid, handle=resolved_handle).get("announce_drafts")
-            if cid
-            else None
-        ),
+        "announce_drafts": _announce_drafts_for_status(
+            coach_id=cid, handle=resolved_handle
+        )
+        if cid
+        else None,
     }
+
+
+def _announce_drafts_for_status(
+    *, coach_id: str, handle: Optional[str]
+) -> Optional[Dict[str, Any]]:
+    from app.services import creator_brain_announce
+
+    return creator_brain_announce.get_announce_drafts(
+        coach_id=coach_id, handle=handle
+    )
 
 
 # ── Scrape pass (start → end, resume from last URL) ─────────────────────────
@@ -1049,6 +1059,16 @@ def run_manual_data_pass(
         state["running"] = False
         state["last_result"] = asdict(result)
         _save_autopilot(state, coach_id=coach_id, handle=cleaned)
+        try:
+            from app.services import creator_brain_announce
+
+            creator_brain_announce.maybe_enqueue_after_scrape(
+                coach_id=coach_id,
+                handle=cleaned,
+                scraped=int(result.scraped or 0),
+            )
+        except Exception:  # noqa: BLE001
+            _LOG.debug("announce enqueue after manual pass skipped", exc_info=True)
         return asdict(result)
     except Exception as exc:  # noqa: BLE001
         _LOG.exception("creator brain manual data pass failed")
@@ -1127,6 +1147,16 @@ def run_data_cron_cycle(
             )
         state["running"] = False
         _save_autopilot(state, coach_id=coach_id, handle=resolved_handle)
+        try:
+            from app.services import creator_brain_announce
+
+            creator_brain_announce.maybe_enqueue_after_scrape(
+                coach_id=str(coach_id),
+                handle=resolved_handle,
+                scraped=int(result.scraped or 0),
+            )
+        except Exception:  # noqa: BLE001
+            _LOG.debug("announce enqueue after cron skipped", exc_info=True)
         return asdict(result)
     except Exception as exc:  # noqa: BLE001
         _LOG.exception("creator brain data cron failed")

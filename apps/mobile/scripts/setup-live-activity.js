@@ -7,7 +7,7 @@
  *     the host module sources under `ios/FitFo/LiveWorkoutActivity/` to the main
  *     `FitFo` target so the RN bridge compiles.
  *  2. Registers a new `FitFoLiveActivity` Widget Extension target with the matching
- *     bundle id (`<main bundle>.FitFoLiveActivity`) using the same team / signing
+ *     bundle id (`<main bundle>.fitfoliveactivity`) using the same team / signing
  *     style as the host app, deployment target 16.2. The xcode helper also creates
  *     the Embed App Extensions copy phase + target dependency on the main app.
  *  3. Re-running the script is safe — every step short-circuits if the relevant
@@ -67,7 +67,9 @@ const WIDGET_RESOURCES = [
 ];
 
 const DEPLOYMENT_TARGET = "16.2";
-const WIDGET_BUNDLE_SUFFIX = "FitFoLiveActivity";
+// Lowercase suffix — matches fitfoShare. PascalCase IDs often fail App ID
+// registration ("not available") under Automatic signing.
+const WIDGET_BUNDLE_SUFFIX = "fitfoliveactivity";
 const WIDGET_FONT_HELPER_SOURCE = `import CoreText
 import SwiftUI
 
