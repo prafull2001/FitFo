@@ -4104,6 +4104,8 @@ export interface CoachingHubCoach {
   name: string | null;
   handle: string | null;
   avatarUrl: string | null;
+  /** Vertical this coach sells. Missing/unknown means lift. */
+  sport?: "lift" | "swim" | string | null;
 }
 
 export interface CoachingHubCheckIn {

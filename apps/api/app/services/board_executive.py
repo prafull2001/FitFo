@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
+from app.services import board_rpc
 from app.services.admin_revenuecat_metrics import get_revenuecat_active_user_metrics
 from app.services.supabase_db import get_supabase
 from app.services.board_window import normalize_board_days
@@ -367,21 +368,7 @@ def get_executive_board(*, days: int = 30) -> Dict[str, Any]:
     window = normalize_board_days(days)
 
     try:
-        supa = get_supabase()
-    except Exception as exc:
-        logger.warning("board_executive: Supabase client unavailable: %s", exc)
-        return {
-            "available": False,
-            "degraded": False,
-            "degraded_reason": None,
-            "days": window,
-            "source": "supabase",
-            **_empty_metrics(),
-            "headlines": [],
-        }
-
-    try:
-        result = supa.rpc("board_executive_metrics", {"p_days": window}).execute()
+        result = board_rpc.call("board_executive_metrics", {"p_days": window})
         row: Any = result.data
         if isinstance(row, list):
             row = row[0] if row else None
@@ -401,6 +388,18 @@ def get_executive_board(*, days: int = 30) -> Dict[str, Any]:
         }
     except Exception as exc:
         logger.warning("board_executive_metrics RPC failed, falling back: %s", exc)
+        if board_rpc.is_timeout_error(exc):
+            return {
+                "available": False,
+                "degraded": False,
+                "degraded_reason": None,
+                "days": window,
+                "source": "supabase",
+                "unavailable_reason": str(exc),
+                "cache_negative": True,
+                **_empty_metrics(),
+                "headlines": [],
+            }
 
     # RPC missing or errored — try to at least surface real top-line totals.
     try:

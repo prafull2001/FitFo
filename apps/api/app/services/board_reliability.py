@@ -37,7 +37,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.services import user_app_activity
+from app.services import board_rpc, user_app_activity
 from app.services.schema_migrations import is_missing_table_error
 from app.services.supabase_db import get_supabase
 from app.services.board_window import normalize_board_days
@@ -245,12 +245,7 @@ def _dict_list(value: Any) -> List[Dict[str, Any]]:
 def _call_metrics_rpc(window: int) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """Call board_reliability_metrics. Never raises; returns (row, error)."""
     try:
-        supa = get_supabase()
-    except Exception as exc:
-        return None, f"Supabase client unavailable: {exc}"
-
-    try:
-        result = supa.rpc("board_reliability_metrics", {"p_days": window}).execute()
+        result = board_rpc.call("board_reliability_metrics", {"p_days": window})
     except Exception as exc:
         logger.warning("board_reliability_metrics RPC failed: %s", exc)
         return None, str(exc)
@@ -481,6 +476,10 @@ def _probe_table(supa: Any, table: str) -> Optional[bool]:
 
 
 def _probe_function(supa: Any, name: str) -> Optional[bool]:
+    # Never execute board_* aggregations just to check migration drift — those
+    # are the RPCs that have timed out and starved the PostgREST pool.
+    if (name or "").startswith("board_"):
+        return None
     try:
         supa.rpc(name, {"p_days": 1}).execute()
         return True
@@ -780,14 +779,17 @@ def get_reliability_board(*, days: int = 30) -> Dict[str, Any]:
         logger.exception("board_reliability: punchlist synthesis crashed")
         punchlist = []
 
+    timed_out = bool(rpc_error) and board_rpc.is_timeout_error(rpc_error)
     return {
         "available": True,
         "days": window,
         "source": "supabase",
         "metrics_degraded": row is None,
-        "metrics_degraded_reason": rpc_error
-        if row is None
-        else None,
+        "metrics_degraded_reason": rpc_error if row is None else None,
+        # Negative-cache timeout so the section cache / warm path does not
+        # immediately re-run the heavy RPC after a statement cancel.
+        "cache_negative": timed_out,
+        "unavailable_reason": rpc_error if timed_out else None,
         "client_errors": client_errors,
         "api_health": api_health,
         "push_funnel": push_funnel,

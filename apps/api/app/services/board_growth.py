@@ -20,7 +20,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
-from app.services import supabase_db
+from app.services import board_rpc, supabase_db
 from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
@@ -208,10 +208,17 @@ def get_growth_board(*, days: int = 30) -> Dict[str, Any]:
     window = normalize_board_days(days)
 
     try:
-        supa = supabase_db.get_supabase()
-        result = supa.rpc("board_growth_metrics", {"p_days": window}).execute()
+        result = board_rpc.call("board_growth_metrics", {"p_days": window})
     except Exception as exc:
         logger.warning("board_growth_metrics RPC failed: %s", exc)
+        if board_rpc.is_timeout_error(exc):
+            return {
+                **_DEGRADED_BASE,
+                "days": window,
+                "available": False,
+                "unavailable_reason": str(exc),
+                "cache_negative": True,
+            }
         return _degraded_headline_fallback(days=window)
 
     row: Any = result.data

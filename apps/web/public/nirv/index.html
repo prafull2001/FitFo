@@ -270,19 +270,47 @@
     }
     .form-done p{ color:rgba(255,255,255,.65); margin:0; font-size:16px; }
 
-    /* Plan picker (monthly vs 3-month prepaid) */
-    .plans{ display:flex; flex-direction:column; gap:12px; margin-top:6px; }
-    .plan{ cursor:pointer; }
+    /* Plan picker (monthly vs 3-month prepaid).
+       Only `.plan-card` is the bordered face — never style nested spans, or
+       name/price each grow their own boxes. */
+    .plans{ display:flex; flex-direction:column; gap:10px; margin-top:4px; }
+    .plan{ position:relative; cursor:pointer; display:block; }
     .plan input{ position:absolute; opacity:0; pointer-events:none; }
-    .plan span{
-      display:block; padding:16px 18px; border:1px solid var(--hairline-inv);
-      transition:background .18s, color .18s, border-color .18s;
+    .plan .plan-card{
+      display:flex; align-items:center; justify-content:space-between; gap:16px;
+      padding:18px 18px; border:1px solid rgba(255,255,255,.28);
+      background:rgba(255,255,255,.04);
+      transition:background .18s ease, color .18s ease, border-color .18s ease;
     }
-    .plan input:checked + span{ background:var(--white); color:var(--black); border-color:var(--white); }
-    .plan input:focus-visible + span{ outline:2px solid var(--white); outline-offset:2px; }
-    .plan .plan-name{ display:block; font-weight:600; font-size:16.5px; }
-    .plan .plan-price{ display:block; font-size:13.5px; margin-top:5px; color:rgba(255,255,255,.55); }
-    .plan input:checked + span .plan-price{ color:rgba(13,13,13,.6); }
+    .plan:hover .plan-card{ border-color:rgba(255,255,255,.5); background:rgba(255,255,255,.07); }
+    .plan input:checked + .plan-card{
+      background:var(--white); color:var(--black); border-color:var(--white);
+    }
+    .plan input:focus-visible + .plan-card{ outline:2px solid var(--white); outline-offset:2px; }
+    .plan .plan-copy{ min-width:0; flex:1; }
+    .plan .plan-name{
+      display:block; font-family:"Archivo",sans-serif; font-weight:600;
+      font-size:16px; letter-spacing:.01em; line-height:1.25; color:inherit;
+    }
+    .plan .plan-price{
+      display:block; font-family:"Inter",sans-serif; font-size:13.5px;
+      line-height:1.35; margin-top:5px; color:rgba(255,255,255,.55);
+    }
+    .plan input:checked + .plan-card .plan-price{ color:rgba(13,13,13,.58); }
+    .plan .plan-mark{
+      flex-shrink:0; width:20px; height:20px; border-radius:999px;
+      border:1.5px solid rgba(255,255,255,.35);
+      display:flex; align-items:center; justify-content:center;
+      transition:border-color .18s ease, background .18s ease;
+    }
+    .plan .plan-mark::after{
+      content:""; width:8px; height:8px; border-radius:999px;
+      background:transparent; transition:background .18s ease;
+    }
+    .plan input:checked + .plan-card .plan-mark{
+      border-color:var(--black); background:var(--black);
+    }
+    .plan input:checked + .plan-card .plan-mark::after{ background:var(--white); }
 
     .form-checkout{ display:none; padding:0; text-align:left; }
     .form-checkout .checkout-sub{
@@ -520,16 +548,22 @@
           <div class="plans">
             <label class="plan">
               <input type="radio" name="plan" value="monthly" checked />
-              <span>
-                <span class="plan-name">Monthly</span>
-                <span class="plan-price">$50 per month · cancel anytime</span>
+              <span class="plan-card">
+                <span class="plan-copy">
+                  <span class="plan-name">Monthly</span>
+                  <span class="plan-price">$50 per month · cancel anytime</span>
+                </span>
+                <span class="plan-mark" aria-hidden="true"></span>
               </span>
             </label>
             <label class="plan">
               <input type="radio" name="plan" value="quarterly" />
-              <span>
-                <span class="plan-name">3 months up front</span>
-                <span class="plan-price">$135 every 3 months · $45 per month</span>
+              <span class="plan-card">
+                <span class="plan-copy">
+                  <span class="plan-name">3 months up front</span>
+                  <span class="plan-price">$135 every 3 months · $45 / mo</span>
+                </span>
+                <span class="plan-mark" aria-hidden="true"></span>
               </span>
             </label>
           </div>

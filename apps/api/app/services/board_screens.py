@@ -52,7 +52,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from app.services import posthog_admin, supabase_db
+from app.services import board_rpc, posthog_admin
 from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
@@ -157,14 +157,15 @@ def _int(value: Any) -> int:
 def _fetch_db_proxies(days: int) -> Dict[str, Any]:
     """DB-derived proxy counts (sql/217_board_screens.sql). Never raises."""
     try:
-        result = (
-            supabase_db.get_supabase()
-            .rpc("board_screen_proxy_metrics", {"p_days": days})
-            .execute()
-        )
+        result = board_rpc.call("board_screen_proxy_metrics", {"p_days": days})
     except Exception as exc:  # noqa: BLE001 - degrade, never propagate
         logger.warning("board_screen_proxy_metrics RPC failed: %s", exc)
-        return {**_DEGRADED_DB_PROXIES, "days": days}
+        return {
+            **_DEGRADED_DB_PROXIES,
+            "days": days,
+            "unavailable_reason": str(exc),
+            "cache_negative": board_rpc.is_timeout_error(exc),
+        }
 
     row: Any = result.data
     if isinstance(row, list):

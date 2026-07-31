@@ -21,6 +21,7 @@ import {
 } from "../components/coaching/CoachingBottomNav";
 import { CoachingSectionPager } from "../components/coaching/CoachingSectionPager";
 import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
+import { SwimIntakeCard } from "../components/coaching/SwimIntakeCard";
 import { BackToWorkoutsChip } from "../components/coaching/BackToWorkoutsChip";
 import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
 import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
@@ -30,6 +31,8 @@ import {
   logCoachingCardio,
   scheduleCoachingCardioWeek,
 } from "../lib/api";
+import { getSwimIntake, submitSwimIntake } from "../lib/swimApi";
+import { isSwimCoach } from "../lib/swimProgram";
 import type { CoachingChatKind, CoachingHubResponse } from "../lib/api";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { useTabBarScrollPadding, useHubHeaderLayout } from "../lib/tabBarLayout";
@@ -244,6 +247,26 @@ export function CoachingTabScreen({
     const result = await getCoachingIntake(accessToken);
     return result.intake;
   }, [accessToken]);
+
+  const isSwimVertical = useMemo(
+    () =>
+      isSwimCoach(planCoach) ||
+      isSwimCoach(me.coach) ||
+      isSwimCoach({ sport: me.program?.sport }),
+    [me.coach, me.program?.sport, planCoach],
+  );
+
+  const loadSavedSwimIntake = useCallback(async () => {
+    const result = await getSwimIntake(accessToken);
+    return result.intake;
+  }, [accessToken]);
+
+  const handleSubmitSwimIntake = useCallback(
+    async (submission: Parameters<typeof submitSwimIntake>[1]) => {
+      await submitSwimIntake(accessToken, submission);
+    },
+    [accessToken],
+  );
 
   const waitingForHub = hubLoading && hub === null && !hubError;
 
@@ -497,6 +520,7 @@ export function CoachingTabScreen({
         coachPhotoUrl={
           planCoach?.avatarUrl ?? me.coach?.photo_url ?? null
         }
+        coachSport={planCoach?.sport ?? me.coach?.sport ?? me.program?.sport}
         communityName={planCommunityName}
         duoAvatarUrls={duoAvatarUrls}
         directCoachCount={directCoachCount}
@@ -558,9 +582,31 @@ export function CoachingTabScreen({
   }
 
   if (needsIntakeGate) {
+    if (isSwimVertical) {
+      return (
+        <View style={styles.container}>
+          <SwimIntakeCard
+            blocking
+            forceOpen
+            themeMode={themeMode}
+            coachName={coachName}
+            coachPhotoUrl={planCoach?.avatarUrl ?? me.coach?.photo_url}
+            coachHandle={planCoach?.handle ?? me.coach?.handle}
+            coachId={planCoach?.id ?? me.coach?.id}
+            completed={false}
+            onSubmit={handleSubmitSwimIntake}
+            onLoadIntake={loadSavedSwimIntake}
+            onCompleted={() => {
+              void (onIntakeUiFinished ?? refreshAll)();
+            }}
+            onGoToHub={onBackToWorkouts}
+          />
+        </View>
+      );
+    }
     return (
       <View style={styles.container}>
-          <CoachingIntakeCard
+        <CoachingIntakeCard
           clientId={me.client?.id}
           coachName={coachName}
           coachPhotoUrl={me.coach?.photo_url}

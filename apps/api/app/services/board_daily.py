@@ -48,7 +48,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.services import supabase_db
+from app.services import board_rpc, supabase_db
 from app.services.admin_revenuecat_metrics import get_revenuecat_business_metrics
 from app.services.admin_stripe_metrics import get_stripe_business_metrics
 from app.services.board_window import normalize_board_days
@@ -542,6 +542,8 @@ def _degraded_fallback(window: int, reason: Optional[str]) -> Dict[str, Any]:
         "degraded_reason": degraded_reason,
         "days": window,
         "source": "supabase",
+        "cache_negative": timed_out,
+        "unavailable_reason": reason if timed_out else None,
         "daily_rows": [],
         "stripe_snapshot": stripe_snapshot,
         "revenuecat_snapshot": rc_snapshot,
@@ -579,11 +581,7 @@ def get_daily_board(*, days: int = 30) -> Dict[str, Any]:
     row: Optional[Dict[str, Any]] = None
     sql_error: Optional[str] = None
     try:
-        result = (
-            supabase_db.get_supabase()
-            .rpc("board_daily_metrics", {"p_days": window})
-            .execute()
-        )
+        result = board_rpc.call("board_daily_metrics", {"p_days": window})
         data = result.data
         row = data[0] if isinstance(data, list) else data
         if not isinstance(row, dict):

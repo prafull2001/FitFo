@@ -25,7 +25,6 @@ rather than recomputing any of that here. It never raises:
   * `community_growth_metrics` (212) is called separately and merged under
     `feed_health`; if that RPC is itself missing, it returns its own
     `available: False` shape (from app.services.community_growth_metrics),
-from app.services.board_window import normalize_board_days
     which this module passes through untouched rather than papering over.
 """
 
@@ -34,8 +33,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
-from app.services import community_growth_metrics, freemium_limits
-from app.services.supabase_db import get_supabase
+from app.services import board_rpc, community_growth_metrics, freemium_limits
+from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
 
@@ -241,20 +240,14 @@ def get_community_board(*, days: int = 30) -> Dict[str, Any]:
     window = normalize_board_days(days)
 
     try:
-        supa = get_supabase()
-    except Exception as exc:
-        logger.warning("board_community: Supabase client unavailable: %s", exc)
-        return {**_DEGRADED, "days": window, "feed_health": {"available": False, "days": window}}
-
-    try:
-        result = supa.rpc(
+        result = board_rpc.call(
             "board_community_metrics",
             {
                 "p_days": window,
                 "p_free_creates": freemium_limits.FREE_CHALLENGE_CREATES,
                 "p_free_joins": freemium_limits.FREE_CHALLENGE_JOINS,
             },
-        ).execute()
+        )
         row: Any = result.data
         if isinstance(row, list):
             row = row[0] if row else None
@@ -266,4 +259,10 @@ def get_community_board(*, days: int = 30) -> Dict[str, Any]:
         return payload
     except Exception as exc:
         logger.warning("board_community_metrics RPC failed: %s", exc)
-        return {**_DEGRADED, "days": window, "feed_health": _feed_health(window)}
+        return {
+            **_DEGRADED,
+            "days": window,
+            "unavailable_reason": str(exc),
+            "cache_negative": board_rpc.is_timeout_error(exc),
+            "feed_health": _feed_health(window),
+        }

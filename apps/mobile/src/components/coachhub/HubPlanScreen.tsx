@@ -98,19 +98,24 @@ interface HubPlanScreenProps {
   presaleLaunchAt?: string | null;
   /** Required only for swim programs — the swim surface calls its own API. */
   accessToken?: string;
+  /** Coach vertical. Used when there is no program yet so swim clients still hit SwimPlanScreen. */
+  coachSport?: string | null;
 }
 
 /**
  * Plan surface for the member's vertical.
  *
- * Swim programs render `SwimPlanScreen`; everything else renders the lift view
- * below, unchanged. `isSwimProgram` treats a missing or unrecognised `sport` as
- * lift, so every existing program keeps the default path. Dispatching between
- * two components (rather than branching inside one) keeps each hook order
- * independent and means the lift view never has to know swim exists.
+ * Swim programs (or swim coaches before a program exists) render `SwimPlanScreen`;
+ * everything else renders the lift view below, unchanged. Dispatching between
+ * two components keeps each hook order independent and means the lift view
+ * never has to know swim exists.
  */
 export function HubPlanScreen(props: HubPlanScreenProps) {
-  if (isSwimProgram(props.program) && props.accessToken) {
+  const swimSurface =
+    Boolean(props.accessToken) &&
+    (isSwimProgram(props.program) ||
+      String(props.coachSport ?? "").trim().toLowerCase() === "swim");
+  if (swimSurface && props.accessToken) {
     return (
       <SwimPlanScreen
         accessToken={props.accessToken}

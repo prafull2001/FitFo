@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
+from app.services import board_rpc
 from app.services.coaching_db import get_coaching_supabase
 from app.services.coaching_platform_coach import is_platform_coach
 from app.services.board_window import normalize_board_days
@@ -284,13 +285,16 @@ def get_coaching_board(*, days: int = 30) -> Dict[str, Any]:
     window = normalize_board_days(days)
 
     try:
-        result = (
-            get_coaching_supabase()
-            .rpc("board_coaching_metrics", {"p_days": window})
-            .execute()
-        )
+        result = board_rpc.call("board_coaching_metrics", {"p_days": window})
     except Exception as exc:
         logger.warning("board_coaching_metrics RPC failed: %s", exc)
+        if board_rpc.is_timeout_error(exc):
+            return {
+                "available": False,
+                "days": window,
+                "unavailable_reason": str(exc),
+                "cache_negative": True,
+            }
         return _degraded_fallback(window, f"RPC unavailable ({type(exc).__name__}); {_UNAVAILABLE_REASON}")
 
     row: Any = result.data

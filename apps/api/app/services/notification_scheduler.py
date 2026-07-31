@@ -305,16 +305,20 @@ def _creator_brain_data_tick() -> None:
 
 
 def _admin_board_warm_tick() -> None:
-    """Keep the admin data-board cache hot for the 30d and all-time windows.
+    """Optionally keep light admin board sections warm (30d only).
 
-    The board's SQL functions recompute at request time; without a warm cache
-    the first admin of the day stares at skeletons for the length of an
-    all-time history scan. Sequential (one heavy query at a time) and skipped
-    per-key while still fresh. DISABLE_ADMIN_BOARD_WARM=1 turns it off.
+    Off by default: the previous always-on warm (including all-time + heavy
+    retention/screens/engagement/reliability RPCs) timed out under Postgres
+    statement_timeout and starved the PostgREST pool for the whole app.
+
+    Set ENABLE_ADMIN_BOARD_WARM=1 to opt in. DISABLE_ADMIN_BOARD_WARM=1 still
+    forces off if both are somehow set.
     """
     import os
 
     if os.environ.get("DISABLE_ADMIN_BOARD_WARM") == "1":
+        return
+    if os.environ.get("ENABLE_ADMIN_BOARD_WARM") != "1":
         return
     try:
         from app.routers.admin_board import warm_board_cache

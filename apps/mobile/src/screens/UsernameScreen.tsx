@@ -42,35 +42,35 @@ function getResolvedHint(
   username: string,
   isFormatValid: boolean,
   availability: "checking" | "available" | "taken" | "error" | null,
-): string {
+): string | null {
   if (!username) {
-    return "Use 3-20 letters, numbers, or underscores.";
+    return "3-20 characters. Letters, numbers, underscores.";
   }
   if (username.length < 3) {
-    return "Username is too short.";
+    return "Too short.";
   }
   if (username.length > 20) {
-    return "Username is too long.";
+    return "Too long.";
   }
   if (username.startsWith("_") || username.endsWith("_")) {
-    return "Do not start or end with an underscore.";
+    return "Can't start or end with an underscore.";
   }
   if (!isFormatValid) {
-    return "Only letters, numbers, and underscores are allowed.";
+    return "Letters, numbers, and underscores only.";
   }
   if (availability === "checking") {
-    return "Checking availability…";
+    return "Checking…";
   }
   if (availability === "taken") {
-    return "Already taken. Pick a different handle.";
+    return "Taken. Try another.";
   }
   if (availability === "error") {
-    return "Could not verify right now. We'll try again on submit.";
+    return "Couldn't verify. We'll check on continue.";
   }
   if (availability === "available") {
     return "Available.";
   }
-  return "Looks good.";
+  return null;
 }
 
 export function UsernameScreen({
@@ -137,26 +137,20 @@ export function UsernameScreen({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={[styles.root, { paddingTop: topInset }]}
     >
-      <View style={styles.card}>
-        <View style={styles.iconShell}>
-          <Ionicons color={theme.colors.primary} name="at-outline" size={28} />
-        </View>
-        <Text style={styles.eyebrow}>One last step</Text>
-        <Text style={styles.title}>Claim your username.</Text>
-        <Text style={styles.subtitle}>
-          This handle is unique to you. Nobody else can take it once it is saved.
-        </Text>
+      <View style={styles.content}>
+        <Text style={styles.title}>Username</Text>
 
         <View style={styles.inputShell}>
           <Text style={styles.atSign}>@</Text>
           <TextInput
             autoCapitalize="none"
             autoCorrect={false}
+            autoFocus
             editable={!isSubmitting}
             keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
             onChangeText={handleChange}
             onSubmitEditing={handleSubmit}
-            placeholder="fitfo_lifter"
+            placeholder="yourname"
             placeholderTextColor={theme.colors.textMuted}
             returnKeyType="done"
             style={styles.input}
@@ -168,28 +162,28 @@ export function UsernameScreen({
             <Ionicons
               color={theme.colors.success}
               name="checkmark-circle"
-              size={22}
+              size={20}
             />
           ) : availability === "taken" ? (
-            <Ionicons color={theme.colors.error} name="close-circle" size={22} />
+            <Ionicons color={theme.colors.error} name="close-circle" size={20} />
           ) : null}
         </View>
 
-        <Text
-          style={[
-            styles.hint,
-            availability === "available" && styles.hintValid,
-            availability === "taken" && styles.hintError,
-          ]}
-        >
-          {hint}
-        </Text>
+        {hint ? (
+          <Text
+            style={[
+              styles.hint,
+              availability === "available" && styles.hintValid,
+              availability === "taken" && styles.hintError,
+            ]}
+          >
+            {hint}
+          </Text>
+        ) : (
+          <View style={styles.hintSpacer} />
+        )}
 
-        {error ? (
-          <View style={styles.errorCard}>
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
         <Pressable
           accessibilityRole="button"
@@ -204,10 +198,7 @@ export function UsernameScreen({
           {isSubmitting ? (
             <ActivityIndicator color={theme.colors.surface} size="small" />
           ) : (
-            <>
-              <Text style={styles.buttonText}>Continue</Text>
-              <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
-            </>
+            <Text style={styles.buttonText}>Continue</Text>
           )}
         </Pressable>
       </View>
@@ -221,74 +212,46 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
       justifyContent: "center",
       backgroundColor: theme.colors.background,
-      paddingHorizontal: 24,
+      paddingHorizontal: 28,
     },
-    card: {
-      borderRadius: 28,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      padding: 24,
-      gap: 14,
-      ...theme.shadows.card,
-    },
-    iconShell: {
-      width: 56,
-      height: 56,
-      borderRadius: 18,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    eyebrow: {
-      marginTop: 4,
-      color: theme.colors.primary,
-      fontSize: 11,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1.6,
-      textTransform: "uppercase",
+    content: {
+      gap: 12,
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 34,
-      lineHeight: 38,
+      fontSize: 28,
+      lineHeight: 34,
       fontFamily: "ClashDisplay-Semibold",
-      fontWeight: "800",
-      letterSpacing: -1,
-    },
-    subtitle: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      lineHeight: 22,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+      fontWeight: "700",
+      letterSpacing: -0.4,
+      marginBottom: 8,
     },
     inputShell: {
-      minHeight: 58,
-      borderRadius: 18,
+      minHeight: 52,
+      borderRadius: 14,
       borderWidth: 1,
       borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surfaceMuted,
+      backgroundColor: theme.colors.surface,
       flexDirection: "row",
       alignItems: "center",
-      paddingHorizontal: 16,
-      gap: 4,
+      paddingHorizontal: 14,
+      gap: 2,
     },
     atSign: {
       color: theme.colors.textMuted,
-      fontSize: 19,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontSize: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+      marginRight: 2,
     },
     input: {
       flex: 1,
       minWidth: 0,
       color: theme.colors.textPrimary,
-      fontSize: 19,
-      lineHeight: 24,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontSize: 18,
+      lineHeight: 22,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
       paddingVertical: 12,
     },
     hint: {
@@ -296,7 +259,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       lineHeight: 18,
       fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+      fontWeight: "500",
+      minHeight: 18,
+    },
+    hintSpacer: {
+      minHeight: 18,
     },
     hintValid: {
       color: theme.colors.success,
@@ -304,38 +271,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hintError: {
       color: theme.colors.error,
     },
-    errorCard: {
-      borderRadius: 16,
-      padding: 12,
-      backgroundColor: theme.colors.errorSoft,
-    },
     errorText: {
       color: theme.colors.error,
       fontSize: 13,
       lineHeight: 18,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     button: {
-      minHeight: 54,
-      borderRadius: 18,
+      marginTop: 8,
+      minHeight: 52,
+      borderRadius: 14,
       backgroundColor: theme.colors.primary,
       alignItems: "center",
       justifyContent: "center",
-      flexDirection: "row",
-      gap: 8,
-      ...theme.shadows.primary,
     },
     buttonDisabled: {
-      opacity: 0.5,
+      opacity: 0.45,
     },
     buttonPressed: {
-      transform: [{ scale: 0.99 }],
+      opacity: 0.9,
     },
     buttonText: {
       color: theme.colors.surface,
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontWeight: "700",
     },
   });

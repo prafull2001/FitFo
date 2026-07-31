@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef } from "react";
 import {
   Platform,
   Pressable,
@@ -15,6 +16,13 @@ import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 import type { AppTab } from "../types";
 
+export type BottomNavTabRect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
 interface BottomNavProps {
   activeTab: AppTab;
   onChangeTab: (tab: AppTab) => void;
@@ -26,6 +34,8 @@ interface BottomNavProps {
    * any tab can grow a badge later without another props change.
    */
   badges?: Partial<Record<AppTab, number | boolean>>;
+  /** Window rect of the Coaching tab — used by the one-time coaching tip. */
+  onCoachingTabMeasured?: (rect: BottomNavTabRect | null) => void;
 }
 
 type TabConfig = {
@@ -65,6 +75,7 @@ export function BottomNav({
   onImportWorkout: _onImportWorkout,
   themeMode = "light",
   badges,
+  onCoachingTabMeasured,
 }: BottomNavProps) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -74,6 +85,41 @@ export function BottomNav({
   const styles = createStyles(theme);
   const isDark = theme.mode === "dark";
   const shellFill = isDark ? theme.colors.surfaceStrong : "rgba(255, 255, 255, 0.96)";
+  const coachingTabRef = useRef<View | null>(null);
+
+  const reportCoachingTab = useCallback(() => {
+    if (!onCoachingTabMeasured) {
+      return;
+    }
+    coachingTabRef.current?.measureInWindow?.((x, y, w, h) => {
+      if (
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(w) ||
+        !Number.isFinite(h) ||
+        w <= 0 ||
+        h <= 0
+      ) {
+        onCoachingTabMeasured(null);
+        return;
+      }
+      onCoachingTabMeasured({ x, y, width: w, height: h });
+    });
+  }, [onCoachingTabMeasured]);
+
+  useEffect(() => {
+    if (!onCoachingTabMeasured) {
+      return undefined;
+    }
+    const frame = requestAnimationFrame(reportCoachingTab);
+    return () => cancelAnimationFrame(frame);
+  }, [onCoachingTabMeasured, reportCoachingTab, width, activeTab, bottomInset]);
+
+  useEffect(() => {
+    return () => {
+      onCoachingTabMeasured?.(null);
+    };
+  }, [onCoachingTabMeasured]);
 
   const inactiveColor = isDark ? "rgba(255, 255, 255, 0.46)" : "rgba(20, 25, 45, 0.55)";
   const activeColor = isDark ? "#FFFFFF" : theme.colors.textPrimary;
@@ -93,6 +139,7 @@ export function BottomNav({
             : showBadgeDot
               ? `${tab.label}, new activity`
               : tab.label;
+        const isCoaching = tab.key === "coaching";
         return (
           <Pressable
             key={tab.key}
@@ -108,6 +155,9 @@ export function BottomNav({
             hitSlop={4}
           >
             <View
+              ref={isCoaching ? coachingTabRef : undefined}
+              collapsable={isCoaching ? false : undefined}
+              onLayout={isCoaching ? reportCoachingTab : undefined}
               style={[
                 styles.iconWrap,
                 isActive ? styles.iconWrapActive : null,
