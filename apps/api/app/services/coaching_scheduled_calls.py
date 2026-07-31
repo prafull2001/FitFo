@@ -39,10 +39,9 @@ _MIN_DURATION_MINUTES = 5
 _MAX_DURATION_MINUTES = 480
 _DEFAULT_TITLE = "Coaching call"
 
-#: How long after the scheduled end a call can still be started/joined.
-_JOIN_GRACE_MINUTES = 30
-#: How early either side can jump into the call.
-_JOIN_EARLY_MINUTES = 15
+#: How long past its end a call still counts as "upcoming" in the client's
+#: list, so one that has just wrapped does not vanish mid-call.
+_LIST_GRACE_MINUTES = 30
 
 
 def _now() -> datetime:
@@ -236,17 +235,17 @@ def find_conflict(
 # ─── public shape ───────────────────────────────────────────────────────────
 
 
-def _joinable_window(call: Dict[str, Any], *, now: datetime) -> bool:
-    """True when the appointment is close enough to actually start it."""
-    if (call.get("status") or "") != "confirmed":
-        return False
-    start = _parse_dt(call.get("scheduled_start_at"))
-    if not start:
-        return False
-    minutes = int(call.get("duration_minutes") or _DEFAULT_DURATION_MINUTES)
-    opens = start - timedelta(minutes=_JOIN_EARLY_MINUTES)
-    closes = start + timedelta(minutes=minutes + _JOIN_GRACE_MINUTES)
-    return opens <= now <= closes
+def _startable(call: Dict[str, Any], *, now: datetime) -> bool:
+    """True when the coach may turn this appointment into a live call.
+
+    There is deliberately no time window: a confirmed appointment can be
+    started whenever the coach chooses, matching the Calls section where a
+    coach rings a client on demand. Only the row's state gates it, so pending
+    (awaiting the client's confirmation), declined, cancelled, and completed
+    calls stay unstartable.
+    """
+    del now  # State is the only gate; kept for call-site symmetry.
+    return (call.get("status") or "") == "confirmed"
 
 
 def _public(
@@ -278,7 +277,7 @@ def _public(
         "created_by": call.get("created_by") or "coach",
         "created_at": call.get("created_at"),
         "updated_at": call.get("updated_at"),
-        "can_start": _joinable_window(call, now=clock),
+        "can_start": _startable(call, now=clock),
     }
     if client is not None:
         payload["client_name"] = (
@@ -546,8 +545,6 @@ def start_call(
         raise ValueError("awaiting_client_approval")
     if status != "confirmed":
         raise ValueError("call_not_open")
-    if not _joinable_window(call, now=clock):
-        raise ValueError("outside_call_window")
 
     live = coaching_private_calls.start_call(
         coach_id,
@@ -619,7 +616,7 @@ def list_for_client(
         query = query.eq("coach_id", coach_id)
     if not include_past:
         # Keep rows whose window has not fully closed yet.
-        floor = clock - timedelta(minutes=_MAX_DURATION_MINUTES + _JOIN_GRACE_MINUTES)
+        floor = clock - timedelta(minutes=_MAX_DURATION_MINUTES + _LIST_GRACE_MINUTES)
         query = query.in_("status", list(OPEN_STATUSES)).gte(
             "scheduled_start_at", floor.isoformat()
         )

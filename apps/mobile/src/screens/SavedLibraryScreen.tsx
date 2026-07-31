@@ -20,6 +20,7 @@ import {
   FeedbackCard,
   getBrandAccent,
 } from "../components/WorkoutCard";
+import { ScheduledCallCard } from "../components/coachhub/ScheduledCallCard";
 import {
   getCreatorDisplayLabel,
   getRoutineBadgeLabelForDisplay,
@@ -67,6 +68,13 @@ interface SavedLibraryScreenProps {
   onOpenSavedWorkout: (routine: SavedRoutinePreview) => void;
   onRemoveWorkout: (savedWorkoutId: string) => void;
   onRetryHistory: () => void;
+  /**
+   * Signed-in athlete's token. When present the library also shows the 1:1
+   * calls their coach has booked, so training and coaching sit on one screen.
+   */
+  accessToken?: string | null;
+  coachId?: string | null;
+  coachName?: string | null;
   onRetrySaved: () => void;
   onSavePastSession?: (workout: CompletedWorkoutRecord) => Promise<void>;
   onScheduleAgain?: (workout: CompletedWorkoutRecord) => void;
@@ -595,6 +603,9 @@ function LibraryWorkoutCard({
 }
 
 export function SavedLibraryScreen({
+  accessToken = null,
+  coachId = null,
+  coachName = null,
   completedWorkouts,
   deletingCompletedWorkoutId = null,
   historyError,
@@ -913,6 +924,21 @@ export function SavedLibraryScreen({
                 title="Couldn't load library"
               />
             )}
+
+            {/*
+              Coaching calls sit above the training library: they are the only
+              items here with a fixed time, and a pending one is waiting on the
+              athlete. The card renders nothing when there are no open calls,
+              so it never leaves an empty heading behind.
+            */}
+            {accessToken ? (
+              <ScheduledCallCard
+                accessToken={accessToken}
+                coachId={coachId}
+                coachName={coachName}
+                themeMode={themeMode}
+              />
+            ) : null}
 
             {!savedIsLoading && !savedError ? (
               <>

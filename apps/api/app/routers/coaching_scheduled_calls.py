@@ -54,7 +54,6 @@ _CONFLICT_CODES = {
     "call_not_pending",
     "call_already_started",
     "awaiting_client_approval",
-    "outside_call_window",
     "client_not_linked",
     "call_busy",
     "coach_already_live",

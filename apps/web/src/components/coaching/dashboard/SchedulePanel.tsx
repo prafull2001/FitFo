@@ -57,6 +57,30 @@ function buildMonthGrid(monthStart: Date): Date[] {
   });
 }
 
+type ScheduleView = "day" | "week" | "month";
+
+const VIEW_OPTIONS: { key: ScheduleView; label: string }[] = [
+  { key: "day", label: "Day" },
+  { key: "week", label: "Week" },
+  { key: "month", label: "Month" },
+];
+
+/** Sunday to Saturday for the week containing `anchor`. */
+export function buildWeekDays(anchor: Date): Date[] {
+  const weekStart = new Date(anchor);
+  weekStart.setDate(anchor.getDate() - anchor.getDay());
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(weekStart);
+    d.setDate(weekStart.getDate() + i);
+    return d;
+  });
+}
+
+/** Parse a `YYYY-MM-DD` key as a local date, not UTC. */
+function dateFromKey(key: string): Date {
+  return new Date(`${key}T00:00:00`);
+}
+
 function formatTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "-";
@@ -138,6 +162,7 @@ export function SchedulePanel({
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const [view, setView] = useState<ScheduleView>("month");
   const [monthStart, setMonthStart] = useState(() => {
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -224,10 +249,60 @@ export function SchedulePanel({
   const grid = useMemo(() => buildMonthGrid(monthStart), [monthStart]);
   const todayKey = dateKeyOf(new Date());
 
-  const shiftMonth = (delta: number) => {
-    setMonthStart(
-      (prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1),
-    );
+  const weekDays = useMemo(
+    () => buildWeekDays(dateFromKey(selectedKey)),
+    [selectedKey],
+  );
+
+  /** Label above the grid, matching whatever range is on screen. */
+  const periodLabel = useMemo(() => {
+    if (view === "month") {
+      return monthStart.toLocaleDateString(undefined, {
+        month: "long",
+        year: "numeric",
+      });
+    }
+    if (view === "day") {
+      return dateFromKey(selectedKey).toLocaleDateString(undefined, {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+      });
+    }
+    const first = weekDays[0];
+    const last = weekDays[6];
+    const sameMonth = first.getMonth() === last.getMonth();
+    const firstLabel = first.toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    });
+    const lastLabel = last.toLocaleDateString(undefined, {
+      month: sameMonth ? undefined : "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    return `${firstLabel} to ${lastLabel}`;
+  }, [view, monthStart, selectedKey, weekDays]);
+
+  /** Previous / next moves by whatever unit is on screen. */
+  const shiftPeriod = (delta: number) => {
+    if (view === "month") {
+      setMonthStart(
+        (prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1),
+      );
+      return;
+    }
+    const step = view === "week" ? 7 : 1;
+    const next = dateFromKey(selectedKey);
+    next.setDate(next.getDate() + delta * step);
+    setSelectedKey(dateKeyOf(next));
+    setMonthStart(new Date(next.getFullYear(), next.getMonth(), 1));
+  };
+
+  const goToToday = () => {
+    const now = new Date();
+    setMonthStart(new Date(now.getFullYear(), now.getMonth(), 1));
+    setSelectedKey(dateKeyOf(now));
   };
 
   const openNew = (clientId?: string | null) => {
@@ -391,30 +466,50 @@ export function SchedulePanel({
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
           <div className="space-y-4">
             <div className="rounded-2xl border p-4" style={cardStyle}>
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <p className="m-0 text-[14.5px] font-bold">
-                  {monthStart.toLocaleDateString(undefined, {
-                    month: "long",
-                    year: "numeric",
-                  })}
-                </p>
-                <div className="flex gap-1.5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="m-0 text-[14.5px] font-bold">{periodLabel}</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div
+                    role="group"
+                    aria-label="Calendar range"
+                    className="mr-1 flex overflow-hidden rounded-[8px] border"
+                    style={{ borderColor: DASHBOARD.border }}
+                  >
+                    {VIEW_OPTIONS.map((opt) => {
+                      const active = view === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setView(opt.key)}
+                          aria-pressed={active}
+                          className="px-3 py-1.5 text-[12.5px] font-bold transition"
+                          style={{
+                            background: active
+                              ? DASHBOARD.accentMutedBg
+                              : "transparent",
+                            color: active
+                              ? DASHBOARD.accent
+                              : DASHBOARD.textSecondary,
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <button
                     type="button"
-                    onClick={() => shiftMonth(-1)}
+                    onClick={() => shiftPeriod(-1)}
                     className={btnIcon}
                     style={{ borderColor: DASHBOARD.border, color: DASHBOARD.textSecondary }}
-                    aria-label="Previous month"
+                    aria-label={`Previous ${view}`}
                   >
                     <ChevronLeft size={16} />
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const now = new Date();
-                      setMonthStart(new Date(now.getFullYear(), now.getMonth(), 1));
-                      setSelectedKey(dateKeyOf(now));
-                    }}
+                    onClick={goToToday}
                     className={btnGhost}
                     style={{ borderColor: DASHBOARD.border, color: DASHBOARD.textSecondary }}
                   >
@@ -422,16 +517,18 @@ export function SchedulePanel({
                   </button>
                   <button
                     type="button"
-                    onClick={() => shiftMonth(1)}
+                    onClick={() => shiftPeriod(1)}
                     className={btnIcon}
                     style={{ borderColor: DASHBOARD.border, color: DASHBOARD.textSecondary }}
-                    aria-label="Next month"
+                    aria-label={`Next ${view}`}
                   >
                     <ChevronRight size={16} />
                   </button>
                 </div>
               </div>
 
+              {view === "month" ? (
+                <>
               <div
                 className="mb-1.5 grid grid-cols-7 gap-1 text-center text-[11px] font-bold uppercase tracking-[0.08em]"
                 style={{ color: DASHBOARD.textFaint }}
@@ -488,19 +585,107 @@ export function SchedulePanel({
                   );
                 })}
               </div>
+                </>
+              ) : null}
+
+              {view === "week" ? (
+                <div className="grid grid-cols-7 gap-1.5">
+                  {weekDays.map((day) => {
+                    const key = dateKeyOf(day);
+                    const dayCalls = openByDay.get(key) ?? [];
+                    const isSelected = key === selectedKey;
+                    const isToday = key === todayKey;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setSelectedKey(key)}
+                        aria-pressed={isSelected}
+                        aria-label={`${day.toDateString()}, ${dayCalls.length} call${
+                          dayCalls.length === 1 ? "" : "s"
+                        }`}
+                        className="flex min-h-[132px] flex-col gap-1.5 rounded-[10px] border p-2 text-left transition hover:bg-white/[0.05]"
+                        style={{
+                          borderColor: isSelected
+                            ? DASHBOARD.accent
+                            : DASHBOARD.border,
+                          background: isSelected
+                            ? DASHBOARD.accentMutedBg
+                            : isToday
+                              ? DASHBOARD.grayBg
+                              : "transparent",
+                        }}
+                      >
+                        <span
+                          className="text-[10.5px] font-bold uppercase tracking-[0.08em]"
+                          style={{ color: DASHBOARD.textFaint }}
+                        >
+                          {WEEKDAYS[day.getDay()]}
+                        </span>
+                        <span
+                          className="text-[15px]"
+                          style={{
+                            color: DASHBOARD.text,
+                            fontWeight: isToday || isSelected ? 700 : 400,
+                          }}
+                        >
+                          {day.getDate()}
+                        </span>
+                        <span className="flex flex-col gap-1">
+                          {dayCalls.slice(0, 3).map((call) => (
+                            <span
+                              key={call.id}
+                              className="flex flex-col rounded-[6px] px-1.5 py-1 text-[11px] font-bold leading-tight"
+                              style={{
+                                background:
+                                  call.status === "pending"
+                                    ? DASHBOARD.yellowBg
+                                    : DASHBOARD.accentMutedBg,
+                                color:
+                                  call.status === "pending"
+                                    ? DASHBOARD.yellow
+                                    : DASHBOARD.accent,
+                              }}
+                            >
+                              {/* Stacked: a 7-column week is too narrow to fit
+                                  time and name on one line without eliding the
+                                  name down to a single letter. */}
+                              <span>{formatTime(call.scheduled_start_at)}</span>
+                              <span className="truncate font-semibold opacity-90">
+                                {call.client_name?.trim() || "Client"}
+                              </span>
+                            </span>
+                          ))}
+                          {dayCalls.length > 3 ? (
+                            <span
+                              className="px-1.5 text-[10.5px]"
+                              style={{ color: DASHBOARD.textFaint }}
+                            >
+                              +{dayCalls.length - 3} more
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
 
             <div className="rounded-2xl border p-4" style={cardStyle}>
-              <div className="mb-3 flex items-center gap-2">
-                <CalendarDays size={15} style={{ color: DASHBOARD.accentSoft }} />
-                <p className="m-0 text-[14.5px] font-bold">
-                  {new Date(`${selectedKey}T00:00:00`).toLocaleDateString(undefined, {
-                    weekday: "long",
-                    month: "long",
-                    day: "numeric",
-                  })}
-                </p>
-              </div>
+              {/* Day view already names the day in the toolbar above. */}
+              {view === "day" ? null : (
+                <div className="mb-3 flex items-center gap-2">
+                  <CalendarDays size={15} style={{ color: DASHBOARD.accentSoft }} />
+                  <p className="m-0 text-[14.5px] font-bold">
+                    {dateFromKey(selectedKey).toLocaleDateString(undefined, {
+                      weekday: "long",
+                      month: "long",
+                      day: "numeric",
+                    })}
+                  </p>
+                </div>
+              )}
               {selectedDayCalls.length === 0 ? (
                 <div className="py-8 text-center">
                   <p className="m-0 text-[13px]" style={{ color: DASHBOARD.textFaint }}>

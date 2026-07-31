@@ -108,6 +108,9 @@ _DEFAULT_WEB_ALLOWED_ORIGINS = [
     "https://fitfo.app",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    # Next falls back to 3001 whenever 3000 is already taken locally.
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
     "http://localhost:8081",
     "http://127.0.0.1:8081",
     "http://localhost:19006",

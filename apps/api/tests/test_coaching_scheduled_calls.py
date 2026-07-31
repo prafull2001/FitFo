@@ -401,7 +401,7 @@ class ScheduledCallServiceTests(unittest.TestCase):
         )
         self.assertEqual(updated["status"], "confirmed")
 
-    def test_can_start_only_inside_the_call_window(self):
+    def test_a_confirmed_call_is_startable_at_any_time(self):
         from app.services import coaching_scheduled_calls as svc
 
         db = _db()
@@ -415,8 +415,8 @@ class ScheduledCallServiceTests(unittest.TestCase):
                 now=NOW,
             ),
         )
-        # A day out: not startable yet.
-        self.assertFalse(call["can_start"])
+        # A day out: the coach can still ring on demand.
+        self.assertTrue(call["can_start"])
 
         at_time = _run(
             db,
@@ -430,7 +430,7 @@ class ScheduledCallServiceTests(unittest.TestCase):
                 "coach-1", call["id"], now=SOON + timedelta(hours=3)
             ),
         )
-        self.assertFalse(long_after["can_start"])
+        self.assertTrue(long_after["can_start"])
 
     def test_starting_a_pending_call_is_rejected(self):
         from app.services import coaching_scheduled_calls as svc
@@ -450,7 +450,7 @@ class ScheduledCallServiceTests(unittest.TestCase):
             _run(db, lambda: svc.start_call("coach-1", call["id"], now=SOON))
         self.assertEqual(str(ctx.exception), "awaiting_client_approval")
 
-    def test_starting_too_early_is_rejected(self):
+    def test_starting_well_before_the_scheduled_time_is_allowed(self):
         from app.services import coaching_scheduled_calls as svc
 
         db = _db()
@@ -463,9 +463,20 @@ class ScheduledCallServiceTests(unittest.TestCase):
                 now=NOW,
             ),
         )
-        with self.assertRaises(ValueError) as ctx:
-            _run(db, lambda: svc.start_call("coach-1", call["id"], now=NOW))
-        self.assertEqual(str(ctx.exception), "outside_call_window")
+        # NOW is a day before SOON; the coach can still ring immediately.
+        fake_live = {"id": "live-call-early", "status": "ringing", "join": None}
+        started = _run(
+            db,
+            lambda: svc.start_call("coach-1", call["id"], now=NOW),
+            extra_patches=[
+                patch(
+                    "app.services.coaching_private_calls.start_call",
+                    return_value=fake_live,
+                )
+            ],
+        )
+        self.assertEqual(started["private_call_id"], "live-call-early")
+        self.assertEqual(started["started_at"], NOW.isoformat())
 
     def test_start_spawns_a_private_call_and_links_it(self):
         from app.services import coaching_scheduled_calls as svc
@@ -968,9 +979,9 @@ class ScheduledCallEdgeCaseTests(unittest.TestCase):
         )
         self.assertEqual(other["status"], "confirmed")
 
-    # ── can_start window edges ─────────────────────────────────────────────
+    # ── can_start is state-gated, not time-gated ───────────────────────────
 
-    def test_can_start_window_edges(self):
+    def test_can_start_ignores_the_clock_entirely(self):
         from app.services import coaching_scheduled_calls as svc
 
         db = _db()
@@ -985,16 +996,17 @@ class ScheduledCallEdgeCaseTests(unittest.TestCase):
             ),
         )
         cases = [
-            (SOON - timedelta(minutes=15), True, "opens exactly 15 min early"),
-            (SOON - timedelta(minutes=16), False, "16 min early is too early"),
-            (SOON + timedelta(minutes=60), True, "end + 30 min grace"),
-            (SOON + timedelta(minutes=61), False, "past the grace window"),
+            (SOON - timedelta(days=7), "a week early"),
+            (SOON - timedelta(minutes=16), "just before the old early bound"),
+            (SOON, "exactly on time"),
+            (SOON + timedelta(minutes=61), "past the old grace window"),
+            (SOON + timedelta(days=7), "a week late"),
         ]
-        for when, expected, label in cases:
+        for when, label in cases:
             got = _run(
                 db, lambda w=when: svc.get_for_coach("coach-1", call["id"], now=w)
             )
-            self.assertEqual(got["can_start"], expected, label)
+            self.assertTrue(got["can_start"], label)
 
     def test_pending_calls_are_never_startable(self):
         from app.services import coaching_scheduled_calls as svc
