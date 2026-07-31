@@ -2221,22 +2221,24 @@ export function SavedWorkoutsScreen({
           focus &&
           ["ready", "continue", "locked"].includes(focus.state),
       );
-    const workoutName =
-      activeWorkout?.title ||
-      focus?.workout?.name ||
-      todayScheduledWorkout?.title ||
-      "Workout";
+    const hasWorkoutQueued =
+      Boolean(activeWorkout || todayScheduledWorkout) ||
+      Boolean(focusIsWorkout && focus?.workout);
+    const workoutName = activeWorkout?.title
+      || focus?.workout?.name
+      || todayScheduledWorkout?.title
+      || (workoutIsRest ? "Rest day" : "Start your workout");
     const workoutDetail = activeWorkout
       ? todayPrimaryAction.subtitle
       : workoutIsDone
         ? "Completed"
         : workoutIsRest
-          ? "Rest day"
+          ? "Recovery day — optional movement"
           : focus?.workout?.exercise_count
             ? `${focus.workout.exercise_count} exercises`
             : todayScheduledWorkout
               ? `${todayScheduledWorkout.metaLeft} · ${todayScheduledWorkout.metaRight}`
-              : "Nothing scheduled";
+              : "Tap to begin";
 
     const dashboardNutritionTargets = (
       dailyDashboard?.daily_targets?.items ?? []
@@ -2363,9 +2365,11 @@ export function SavedWorkoutsScreen({
                 : onAddWorkout,
         state: workoutIsDone
           ? "done"
-          : workoutNeedsAttention
-            ? "attention"
-            : "neutral",
+          : workoutIsRest
+            ? "neutral"
+            : workoutNeedsAttention || !hasWorkoutQueued
+              ? "attention"
+              : "neutral",
       },
       {
         detail: nutritionDetail,

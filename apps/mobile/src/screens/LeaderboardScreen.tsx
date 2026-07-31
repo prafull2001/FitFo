@@ -62,6 +62,11 @@ interface LeaderboardScreenProps {
   userId?: string | null;
   completedWorkouts?: readonly CompletedWorkoutRecord[];
   onClose?: () => void;
+  /**
+   * When nested under Community (or another host that already owns the status
+   * bar / chrome), skip the extra top safe-area inset.
+   */
+  embedded?: boolean;
   themeMode?: ThemeMode;
   onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
   /**
@@ -1504,6 +1509,7 @@ export function LeaderboardScreen({
   userId = null,
   completedWorkouts = [],
   onClose,
+  embedded = false,
   themeMode = "dark",
   onHopInWorkout,
   onMessageMember,
@@ -1514,7 +1520,7 @@ export function LeaderboardScreen({
   // Hub bottom sheet already sits below the status bar — don't add it again.
   const inModalSheet = useHubModalSheet();
   const screenTopInset = useScreenTopInset(8);
-  const topInset = inModalSheet ? 4 : screenTopInset;
+  const topInset = embedded ? 0 : inModalSheet ? 4 : screenTopInset;
   const scope: LeaderboardScope = "global";
   // Global board is streak-only (FitFo Score tab removed).
   const mode: LeaderboardMode = "streak";
@@ -1821,75 +1827,95 @@ export function LeaderboardScreen({
     [liveFetchedAtMs],
   );
 
+  const liveCountBadge =
+    scope === "global" ? (
+      <LiveUserCountBadge
+        accessibilityLabel={headerBadgeAccessibilityLabel}
+        baseBackgroundColor={
+          theme.mode === "dark"
+            ? "rgba(255, 255, 255, 0.06)"
+            : "rgba(20, 32, 85, 0.06)"
+        }
+        baseBorderColor={
+          theme.mode === "dark"
+            ? "rgba(255, 255, 255, 0.12)"
+            : "rgba(20, 32, 85, 0.12)"
+        }
+        chipStyle={styles.headerStatChip}
+        liveColor={LIVE_COLOR}
+        onPress={() => setLiveOpen(true)}
+        textLiveStyle={styles.headerStatTextLive}
+        textStyle={styles.headerStatText}
+        value={headerBadgeValue}
+      />
+    ) : null;
+
+  const showChromeHeader = Boolean(onClose) || scope === "friends";
+
   return (
     <View style={[styles.container, { paddingTop: topInset }]}>
-      <View {...(sheetDrag?.panHandlers ?? {})} style={styles.sheetDragZone}>
-        <View style={styles.headerRow}>
-          {onClose ? (
-            <Pressable
-              accessibilityLabel="Close"
-              accessibilityRole="button"
-              hitSlop={10}
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.headerSideSpacer,
-                styles.headerCloseButton,
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              <Ionicons color={theme.colors.textPrimary} name="close" size={22} />
-            </Pressable>
-          ) : (
-            <View style={styles.headerSideSpacer} />
-          )}
-          <View style={styles.titleBlock}>
-            <Text style={styles.title}>Leaderboard</Text>
-          </View>
-          <View style={styles.headerStatSlot}>
-            {scope === "friends" ? (
+      {showChromeHeader ? (
+        <View {...(sheetDrag?.panHandlers ?? {})} style={styles.sheetDragZone}>
+          <View style={styles.headerRow}>
+            {onClose ? (
               <Pressable
-                accessibilityLabel="Manage friends and requests"
+                accessibilityLabel="Close"
                 accessibilityRole="button"
-                hitSlop={8}
-                onPress={() => setFriendHubVisible(true)}
+                hitSlop={10}
+                onPress={onClose}
                 style={({ pressed }) => [
-                  styles.friendHubButton,
+                  styles.headerSideSpacer,
+                  styles.headerCloseButton,
                   pressed ? styles.pressed : null,
                 ]}
               >
-                <Ionicons color={theme.colors.textPrimary} name="people-outline" size={22} />
-                {pendingCount > 0 ? (
-                  <View style={[styles.friendHubBadge, { backgroundColor: accent }]}>
-                    <Text style={styles.friendHubBadgeText} translate={false}>
-                      {pendingCount}
-                    </Text>
-                  </View>
-                ) : null}
+                <Ionicons
+                  color={theme.colors.textPrimary}
+                  name="close"
+                  size={22}
+                />
               </Pressable>
             ) : (
-              <LiveUserCountBadge
-                accessibilityLabel={headerBadgeAccessibilityLabel}
-                baseBackgroundColor={
-                  theme.mode === "dark"
-                    ? "rgba(255, 255, 255, 0.06)"
-                    : "rgba(20, 32, 85, 0.06)"
-                }
-                baseBorderColor={
-                  theme.mode === "dark"
-                    ? "rgba(255, 255, 255, 0.12)"
-                    : "rgba(20, 32, 85, 0.12)"
-                }
-                chipStyle={styles.headerStatChip}
-                liveColor={LIVE_COLOR}
-                onPress={() => setLiveOpen(true)}
-                textLiveStyle={styles.headerStatTextLive}
-                textStyle={styles.headerStatText}
-                value={headerBadgeValue}
-              />
+              <View style={styles.headerSideSpacer} />
             )}
+            <View style={styles.titleBlock} />
+            <View style={styles.headerStatSlot}>
+              {scope === "friends" ? (
+                <Pressable
+                  accessibilityLabel="Manage friends and requests"
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => setFriendHubVisible(true)}
+                  style={({ pressed }) => [
+                    styles.friendHubButton,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Ionicons
+                    color={theme.colors.textPrimary}
+                    name="people-outline"
+                    size={22}
+                  />
+                  {pendingCount > 0 ? (
+                    <View
+                      style={[
+                        styles.friendHubBadge,
+                        { backgroundColor: accent },
+                      ]}
+                    >
+                      <Text style={styles.friendHubBadgeText} translate={false}>
+                        {pendingCount}
+                      </Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+              ) : null}
+            </View>
           </View>
         </View>
-      </View>
+      ) : sheetDrag ? (
+        <View {...sheetDrag.panHandlers} style={styles.sheetDragZone} />
+      ) : null}
 
       {scope === "friends" && accessToken ? (
         <Pressable
@@ -1945,22 +1971,30 @@ export function LeaderboardScreen({
         {rankedBoard &&
         !(scope === "global" ? error : friendsBoardError) &&
         accessToken ? (
-          rankHero.interactive && currentUser ? (
-            <Pressable
-              accessibilityHint={
-                rankedMetric === "streak"
-                  ? "View your streak and last workout"
-                  : "View your FitFo Score and last workout"
-              }
-              accessibilityRole="button"
-              onPress={() => setSelectedEntry(currentUser)}
-              style={({ pressed }) => [
-                styles.heroCard,
-                { borderColor: accent },
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              <View style={styles.heroTop}>
+          <View style={[styles.heroCard, { borderColor: accent }]}>
+            <View style={styles.heroTop}>
+              {rankHero.interactive && currentUser ? (
+                <Pressable
+                  accessibilityHint={
+                    rankedMetric === "streak"
+                      ? "View your streak and last workout"
+                      : "View your FitFo Score and last workout"
+                  }
+                  accessibilityRole="button"
+                  onPress={() => setSelectedEntry(currentUser)}
+                  style={({ pressed }) => [
+                    styles.heroCopy,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Text style={styles.heroTitle} translate={false}>
+                    {rankHero.title}
+                  </Text>
+                  <Text style={styles.heroDetail} translate={false}>
+                    {rankHero.detail}
+                  </Text>
+                </Pressable>
+              ) : (
                 <View style={styles.heroCopy}>
                   <Text style={styles.heroTitle} translate={false}>
                     {rankHero.title}
@@ -1969,25 +2003,8 @@ export function LeaderboardScreen({
                     {rankHero.detail}
                   </Text>
                 </View>
-                <MetricBadge
-                  accent={accent}
-                  entry={currentUser}
-                  large
-                  metric={rankedMetric}
-                />
-              </View>
-            </Pressable>
-          ) : (
-            <View style={[styles.heroCard, { borderColor: accent }]}>
-              <View style={styles.heroTop}>
-                <View style={styles.heroCopy}>
-                  <Text style={styles.heroTitle} translate={false}>
-                    {rankHero.title}
-                  </Text>
-                  <Text style={styles.heroDetail} translate={false}>
-                    {rankHero.detail}
-                  </Text>
-                </View>
+              )}
+              <View style={styles.heroAside}>
                 {currentUser ? (
                   <MetricBadge
                     accent={accent}
@@ -1996,9 +2013,10 @@ export function LeaderboardScreen({
                     metric={rankedMetric}
                   />
                 ) : null}
+                {liveCountBadge}
               </View>
             </View>
-          )
+          </View>
         ) : null}
 
         {scope === "friends" ? (
@@ -2648,6 +2666,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       backgroundColor: theme.colors.surface,
       borderRadius: theme.radii.large,
       borderWidth: 1,
+      marginTop: 10,
       marginBottom: 12,
       maxWidth: "100%",
       paddingHorizontal: 16,
@@ -2663,6 +2682,11 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       flexDirection: "row",
       gap: 10,
       justifyContent: "space-between",
+    },
+    heroAside: {
+      alignItems: "flex-end",
+      flexShrink: 0,
+      gap: 8,
     },
     heroTitle: {
       color: theme.colors.textPrimary,

@@ -57,10 +57,13 @@ function parseStart(iso: string): Date | null {
   return start;
 }
 
-function buildWindow(start: Date): { startDate: Date; endDate: Date } {
+function buildWindow(
+  start: Date,
+  durationMs: number = LIVE_EVENT_DURATION_MS,
+): { startDate: Date; endDate: Date } {
   return {
     startDate: start,
-    endDate: new Date(start.getTime() + LIVE_EVENT_DURATION_MS),
+    endDate: new Date(start.getTime() + durationMs),
   };
 }
 
@@ -159,3 +162,91 @@ export function liveSessionCalendarInputFromCoachingSession(session: {
 
 /** Re-export for tests — workout sync shares the same connected check. */
 export { syncScheduledWorkoutToCalendar };
+
+
+/**
+ * Mirror a confirmed 1:1 coaching call onto the device calendar.
+ *
+ * Same connected-calendar rules as live sessions, but the window follows the
+ * booked duration instead of a flat hour. Keyed by the scheduled-call id, so a
+ * reschedule updates the existing event rather than stacking a duplicate.
+ */
+export async function syncScheduledCallToCalendar(call: {
+  id: string;
+  title?: string | null;
+  note?: string | null;
+  scheduledStartAt: string;
+  durationMinutes?: number | null;
+  coachName?: string | null;
+}): Promise<CalendarSyncEventResult> {
+  if (!isCalendarSyncSupported()) {
+    return { result: "skipped" };
+  }
+
+  const start = parseStart(call.scheduledStartAt);
+  if (!start) {
+    return { result: "skipped" };
+  }
+
+  const calendarId = await getWritableCalendarId();
+  if (!calendarId) {
+    return { result: "skipped" };
+  }
+
+  const minutes = Math.max(5, Number(call.durationMinutes) || 30);
+  const window = buildWindow(start, minutes * 60 * 1000);
+  const coach = call.coachName?.trim();
+  const details = {
+    title: call.title?.trim() || (coach ? `Call with ${coach}` : "Coaching call"),
+    notes: call.note?.trim() || "Your coach will call you in the FitFo app.",
+    startDate: window.startDate,
+    endDate: window.endDate,
+    location: "FitFo app",
+  };
+
+  const mapKey = `call:${call.id}`;
+  const map = await readEventMap();
+  const existing = map[mapKey];
+  if (existing?.eventId && existing.scheduledStartAt === call.scheduledStartAt) {
+    return { result: "synced", eventId: existing.eventId };
+  }
+
+  try {
+    if (existing?.eventId) {
+      await Calendar.updateEventAsync(existing.eventId, details);
+      map[mapKey] = {
+        eventId: existing.eventId,
+        scheduledStartAt: call.scheduledStartAt,
+      };
+      await writeEventMap(map);
+      return { result: "synced", eventId: existing.eventId };
+    }
+
+    const eventId = await Calendar.createEventAsync(calendarId, details);
+    map[mapKey] = { eventId, scheduledStartAt: call.scheduledStartAt };
+    await writeEventMap(map);
+    return { result: "synced", eventId };
+  } catch (error) {
+    console.warn("[liveSessionCalendarSync] scheduled call sync failed:", error);
+    return { result: "failed" };
+  }
+}
+
+/** Auto-add confirmed upcoming calls when calendar sync is already connected. */
+export async function syncScheduledCallsToCalendar(
+  calls: {
+    id: string;
+    title?: string | null;
+    note?: string | null;
+    scheduledStartAt: string;
+    durationMinutes?: number | null;
+    coachName?: string | null;
+  }[],
+): Promise<void> {
+  if (calls.length === 0) return;
+  const ready = await ensureLiveSessionCalendarReady({ requestPermission: false });
+  if (!ready.ready) return;
+  for (const call of calls) {
+    await syncScheduledCallToCalendar(call);
+  }
+}

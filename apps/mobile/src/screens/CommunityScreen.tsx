@@ -68,9 +68,10 @@ import {
   useBottomNavFooterInset,
   useTabBarScrollPadding,
 } from "../lib/tabBarLayout";
+import { LeaderboardScreen } from "./LeaderboardScreen";
 import { WorkoutSummaryScreen } from "./WorkoutSummaryScreen";
 import { getTheme, type ThemeMode } from "../theme";
-import type { CompletedWorkoutRecord } from "../types";
+import type { CompletedWorkoutRecord, LiveHopInResponse } from "../types";
 
 /**
  * Top-level Community tabs. `wins` and `coach` are legacy aliases kept because
@@ -81,13 +82,14 @@ export type CommunityTab =
   | "feed"
   | "challenges"
   | "chat"
+  | "leaderboard"
   | "wins"
   | "coach"
   /** @deprecated Legacy alias — opens Feed. Nearby is no longer a top tab. */
   | "nearby";
 
-/** The three real tabs, in bar order. */
-type ResolvedTab = "chat" | "feed" | "challenges";
+/** The real tabs, in bar order. */
+type ResolvedTab = "chat" | "feed" | "leaderboard" | "challenges";
 
 /** Conversation surfaces inside the Chat tab. */
 type ChatSurface = "room" | "friends" | "coaches";
@@ -103,6 +105,7 @@ function resolveTab(tab: CommunityTab | null | undefined): ResolvedTab | null {
     case "feed":
     case "challenges":
     case "chat":
+    case "leaderboard":
       return tab;
     case "nearby":
       return "feed";
@@ -141,11 +144,10 @@ interface CommunityScreenProps {
   initialDmUserId?: string | null;
   /** Optional tab to open when the sheet mounts / updates. */
   initialTab?: CommunityTab | null;
-  /**
-   * Route to friend discovery (the leaderboard's Add Friends flow). Shown from
-   * the empty DM inbox — you can't message anyone until you have friends.
-   */
-  onOpenFriends?: () => void;
+  /** Completed workouts for live leaderboard hop-in context. */
+  completedWorkouts?: readonly CompletedWorkoutRecord[];
+  /** Hop into a live workout from the leaderboard. */
+  onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
   /**
    * Scroll the feed to this post and briefly highlight it (e.g. a tapped
    * "community_post" inbox notification). Degrades silently if the post
@@ -204,7 +206,8 @@ export function CommunityScreen({
   initialCoachDmId = null,
   initialDmUserId = null,
   initialTab = null,
-  onOpenFriends,
+  completedWorkouts = [],
+  onHopInWorkout,
   focusPostId = null,
 }: CommunityScreenProps) {
   const theme = getTheme(themeMode);
@@ -228,6 +231,7 @@ export function CommunityScreen({
     () => [
       { key: "chat", name: "Chat" },
       { key: "feed", name: "Feed" },
+      { key: "leaderboard", name: "Leaderboard" },
       { key: "challenges", name: "Challenges" },
     ],
     [],
@@ -865,7 +869,9 @@ export function CommunityScreen({
             <DirectMessagesPanel
               accessToken={accessToken}
               initialUserId={dmUserId}
-              onFindFriends={onOpenFriends}
+              onFindFriends={() => {
+                void switchTab("leaderboard");
+              }}
               onOpenProfile={setProfileUserId}
               onThreadActiveChange={handleDmThreadActiveChange}
               themeMode={themeMode}
@@ -896,6 +902,24 @@ export function CommunityScreen({
             themeMode={themeMode}
           />
         </View>
+
+        {activeTab === "leaderboard" ? (
+          <View style={styles.tabPane}>
+            <LeaderboardScreen
+              accessToken={accessToken}
+              completedWorkouts={completedWorkouts}
+              embedded
+              onHopInWorkout={onHopInWorkout}
+              onMessageMember={(memberId) => {
+                setDmUserId(memberId);
+                setActiveTab("chat");
+                setChatSurface("friends");
+              }}
+              themeMode={themeMode}
+              userId={viewerUserId}
+            />
+          </View>
+        ) : null}
 
         <View
           style={[styles.tabPane, activeTab !== "feed" && styles.tabPaneHidden]}
@@ -1820,7 +1844,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     tabText: {
       color: theme.colors.textMuted,
       fontFamily: F.semiBold,
-      fontSize: 13.5,
+      fontSize: 12,
       textAlign: "center",
       letterSpacing: -0.3,
     },

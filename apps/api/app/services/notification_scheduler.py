@@ -275,6 +275,16 @@ def _coaching_next_task_tick() -> None:
         _LOG.exception("coaching next-task reminder tick failed")
 
 
+def _coaching_call_reminder_tick() -> None:
+    """Heads-up to both sides shortly before a booked 1:1 starts."""
+    try:
+        from app.services import coaching_scheduled_calls
+
+        coaching_scheduled_calls.send_due_reminders()
+    except Exception:
+        _LOG.exception("coaching call reminder tick failed")
+
+
 def _creator_brain_sync_tick() -> None:
     try:
         from app.services import coaching_creator_brain
@@ -460,6 +470,17 @@ def start_scheduler() -> None:
         max_instances=1,
         coalesce=True,
         misfire_grace_time=600,
+    )
+    # Every 5 minutes: the reminder claims a 15-minute lead, so a coarser tick
+    # would push "starting in 15 minutes" well after the call had begun.
+    sched.add_job(
+        _coaching_call_reminder_tick,
+        trigger="interval",
+        minutes=5,
+        id="coaching_call_reminders",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
     )
     sched.add_job(
         _vc_outreach_autopilot_tick,

@@ -11,6 +11,7 @@ import {
 } from "react";
 import {
   MessageSquarePlus,
+  CalendarPlus,
   Hash,
   Megaphone,
   Loader2,
@@ -74,6 +75,7 @@ import {
 } from "@/lib/coachClientActivity";
 import { ClientRosterPicker } from "./ClientRosterPicker";
 import { CoachPrivateCallOverlay } from "@/components/calls/CoachPrivateCallOverlay";
+import { ScheduleCallModal } from "./dashboard/ScheduleCallModal";
 import { preloadPrivateCallAgora } from "@/lib/agoraPrivateCall";
 import { DirectMessageClientContext } from "./DirectMessageClientContext";
 import { FitfoChatEmptyState } from "./FitfoChatEmptyState";
@@ -1232,6 +1234,7 @@ function DirectClientChat({
   const [flashMessageId, setFlashMessageId] = useState<string | null>(null);
   const handledHighlightRef = useRef<string | null>(null);
   const [callOpen, setCallOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
 
   // The thread is "awaiting the coach" when its newest message is from the
@@ -1589,6 +1592,14 @@ function DirectClientChat({
         onOpenCheckIns={onOpenCheckIns}
         onClose={() => setCallOpen(false)}
       />
+      <ScheduleCallModal
+        open={scheduleOpen}
+        clients={cohortClient ? [cohortClient] : []}
+        presetClientId={clientId}
+        presetClientName={clientName}
+        onClose={() => setScheduleOpen(false)}
+        onSaved={() => setScheduleOpen(false)}
+      />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ background: DASHBOARD.pageBg }}>
       {/* Thread header */}
       <div
@@ -1641,6 +1652,16 @@ function DirectClientChat({
             style={{ color: DASHBOARD.textMuted }}
           >
             <UserRound size={15} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setScheduleOpen(true)}
+            title="Schedule a call"
+            aria-label={`Schedule a call with ${clientName}`}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-[#1f1f22] transition hover:text-white"
+            style={{ color: DASHBOARD.textMuted }}
+          >
+            <CalendarPlus size={15} />
           </button>
           <button
             type="button"

@@ -4158,6 +4158,115 @@ export function joinCoachPrivateCall(callId: string): Promise<PrivateCall> {
   });
 }
 
+// ─── Scheduled 1:1 calls (the appointment, not the live call) ───────────────
+
+export type ScheduledCallStatus =
+  | "pending"
+  | "confirmed"
+  | "declined"
+  | "cancelled"
+  | "completed";
+
+export interface ScheduledCall {
+  id: string;
+  coach_id: string;
+  client_id: string;
+  client_profile_id: string;
+  /** Only present on coach-facing reads. */
+  client_name?: string | null;
+  title: string;
+  note?: string | null;
+  scheduled_start_at: string;
+  duration_minutes: number;
+  requires_approval: boolean;
+  status: ScheduledCallStatus | string;
+  media_mode: PrivateCallMediaMode | string;
+  responded_at?: string | null;
+  decline_reason?: string | null;
+  private_call_id?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  cancelled_at?: string | null;
+  cancelled_by?: string | null;
+  created_by?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  /** True when the appointment is close enough in time to actually ring. */
+  can_start: boolean;
+}
+
+export interface ScheduleCallInput {
+  client_id: string;
+  scheduled_start_at: string;
+  duration_minutes?: number;
+  title?: string | null;
+  note?: string | null;
+  requires_approval?: boolean;
+  media_mode?: PrivateCallMediaMode;
+}
+
+export function fetchScheduledCalls(params?: {
+  start?: string;
+  end?: string;
+  status?: string;
+}): Promise<{ calls: ScheduledCall[] }> {
+  const query = new URLSearchParams();
+  if (params?.start) query.set("start", params.start);
+  if (params?.end) query.set("end", params.end);
+  if (params?.status) query.set("status", params.status);
+  const qs = query.toString();
+  return request<{ calls: ScheduledCall[] }>(
+    `/scheduled-calls${qs ? `?${qs}` : ""}`,
+    { auth: "coach" },
+  );
+}
+
+export function scheduleCall(input: ScheduleCallInput): Promise<ScheduledCall> {
+  return request<ScheduledCall>("/scheduled-calls", {
+    auth: "coach",
+    method: "POST",
+    body: input,
+  });
+}
+
+export function updateScheduledCall(
+  callId: string,
+  patch: Partial<Omit<ScheduleCallInput, "client_id">>,
+): Promise<ScheduledCall> {
+  return request<ScheduledCall>(`/scheduled-calls/${encodeURIComponent(callId)}`, {
+    auth: "coach",
+    method: "PATCH",
+    body: patch,
+  });
+}
+
+export function cancelScheduledCall(
+  callId: string,
+  reason?: string,
+): Promise<ScheduledCall> {
+  return request<ScheduledCall>(
+    `/scheduled-calls/${encodeURIComponent(callId)}/cancel`,
+    { auth: "coach", method: "POST", body: { reason: reason ?? null } },
+  );
+}
+
+/** Ring the client for this appointment. Returns the live private call too. */
+export function startScheduledCall(
+  callId: string,
+): Promise<ScheduledCall & { call: PrivateCall }> {
+  return request<ScheduledCall & { call: PrivateCall }>(
+    `/scheduled-calls/${encodeURIComponent(callId)}/start`,
+    { auth: "coach", method: "POST" },
+  );
+}
+
+export function completeScheduledCall(callId: string): Promise<ScheduledCall> {
+  return request<ScheduledCall>(
+    `/scheduled-calls/${encodeURIComponent(callId)}/complete`,
+    { auth: "coach", method: "POST" },
+  );
+}
+
 export function fetchCoachLiveChat(sessionId: string): Promise<{ messages: CoachLiveChatMessage[] }> {
   return request<{ messages: CoachLiveChatMessage[] }>(
     `/live-sessions/${encodeURIComponent(sessionId)}/chat`,

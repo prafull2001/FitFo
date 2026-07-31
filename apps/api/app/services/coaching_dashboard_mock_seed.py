@@ -25,10 +25,15 @@ PERSONA_ATTENTION = "attention"
 PERSONA_QUIET = "quiet"
 PERSONA_NEW = "new"
 
+#: Seeded first and in order, so a small roster is always the same familiar
+#: faces rather than three names drawn out of the shuffle.
+_PINNED_NAMES = [
+    ("LeBron James", "lebron"),
+    ("Ronnie Coleman", "ronnie"),
+    ("Kevin Hart", "kevin"),
+]
+
 _NAMES = [
-    ("Alex Rivera", "alex"),
-    ("Jordan Lee", "jordan"),
-    ("Sam Patel", "sam"),
     ("Casey Nguyen", "casey"),
     ("Riley Brooks", "riley"),
     ("Morgan Hayes", "morgan"),
@@ -689,10 +694,11 @@ def seed_mock_dashboard(
     _ensure_live_session(coach_id)
 
     rng = random.Random(f"{coach_id}:{client_count}")
-    names = list(_NAMES)
-    rng.shuffle(names)
+    pool = list(_NAMES)
+    rng.shuffle(pool)
+    names = list(_PINNED_NAMES) + pool
     while len(names) < client_count:
-        names.extend(_NAMES)
+        names.extend(_PINNED_NAMES + _NAMES)
 
     created_clients = 0
     created_profiles = 0

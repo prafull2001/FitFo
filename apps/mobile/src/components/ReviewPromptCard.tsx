@@ -84,12 +84,19 @@ export function ReviewPromptCard({
 
       <View style={styles.starsRow}>
         {[0, 1, 2, 3, 4].map((index) => (
-          <Ionicons color={theme.colors.primary} key={index} name="star" size={18} />
+          <Ionicons color={theme.colors.primary} key={index} name="star" size={15} />
         ))}
       </View>
 
       {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
-      <Text style={styles.title}>{title}</Text>
+      <Text
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+        numberOfLines={2}
+        style={styles.title}
+      >
+        {title}
+      </Text>
       {body ? <Text style={styles.body}>{body}</Text> : null}
 
       <View style={styles.actions}>
@@ -118,26 +125,25 @@ export function ReviewPromptCard({
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     card: {
-      alignItems: "center",
-      alignSelf: "center",
-      backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 24,
+      alignItems: "stretch",
+      alignSelf: "stretch",
+      backgroundColor: theme.mode === "dark" ? "#121214" : theme.colors.surface,
+      borderColor: theme.mode === "dark" ? "rgba(255,255,255,0.10)" : theme.colors.borderSoft,
+      borderRadius: 4,
       borderWidth: 1,
-      gap: 12,
-      maxWidth: 360,
-      paddingHorizontal: 22,
-      paddingTop: 28,
-      paddingBottom: 20,
-      width: "100%",
+      gap: 14,
+      marginHorizontal: 20,
+      paddingHorizontal: 16,
+      paddingVertical: 16,
+      width: undefined,
     },
     closeButton: {
       alignItems: "center",
       height: 32,
       justifyContent: "center",
       position: "absolute",
-      right: 14,
-      top: 14,
+      right: 10,
+      top: 10,
       width: 32,
       zIndex: 2,
     },
@@ -146,66 +152,68 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     starsRow: {
       alignItems: "center",
+      alignSelf: "center",
       flexDirection: "row",
-      gap: 4,
+      gap: 3,
       justifyContent: "center",
     },
     eyebrow: {
       color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 11,
-      fontWeight: "700",
+      fontFamily: "Satoshi-Medium",
+      fontSize: 10,
       letterSpacing: 1.1,
       textAlign: "center",
       textTransform: "uppercase",
     },
     title: {
       color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 24,
-      fontWeight: "800",
-      letterSpacing: -0.4,
-      lineHeight: 30,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 18,
+      letterSpacing: -0.3,
+      lineHeight: 24,
       textAlign: "center",
     },
     body: {
       color: theme.colors.textSecondary,
-      fontFamily: "Satoshi-Medium",
-      fontSize: 15,
-      fontWeight: "500",
-      lineHeight: 22,
+      fontFamily: "Satoshi-Regular",
+      fontSize: 13,
+      lineHeight: 18,
       textAlign: "center",
     },
     actions: {
       alignSelf: "stretch",
       gap: 8,
-      marginTop: 8,
+      marginTop: 2,
+      width: "100%",
     },
     primaryButton: {
       alignItems: "center",
-      alignSelf: "stretch",
       backgroundColor: theme.colors.primary,
-      borderRadius: 16,
+      borderRadius: 4,
       justifyContent: "center",
-      minHeight: 52,
-      paddingHorizontal: 18,
+      minHeight: 48,
+      paddingHorizontal: 16,
+      width: "100%",
     },
     primaryButtonText: {
-      color: "#FFFFFF",
+      color: theme.mode === "dark" ? "#0A0A0A" : "#FFFFFF",
       fontFamily: "Satoshi-Bold",
-      fontSize: 16,
-      fontWeight: "800",
+      fontSize: 15,
+      fontWeight: "700",
     },
     secondaryButton: {
       alignItems: "center",
+      borderColor: theme.mode === "dark" ? "rgba(255,255,255,0.12)" : theme.colors.borderSoft,
+      borderRadius: 4,
+      borderWidth: 1,
       justifyContent: "center",
-      minHeight: 42,
-      paddingVertical: 4,
+      minHeight: 48,
+      paddingHorizontal: 16,
+      width: "100%",
     },
     secondaryButtonText: {
-      color: theme.colors.textMuted,
+      color: theme.colors.textSecondary,
       fontFamily: "Satoshi-Medium",
-      fontSize: 14,
-      fontWeight: "600",
+      fontSize: 15,
     },
   });

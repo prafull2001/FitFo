@@ -479,7 +479,11 @@ import {
   getAutoNotifyImportsPreference,
   cancelPostWorkoutRecoveryReminders,
   cancelRestCompleteCue,
+  cancelWorkoutPausedNudge,
   INGESTION_READY_NOTIFICATION_KIND,
+  scheduleWorkoutPausedNudge,
+  WORKOUT_PAUSED_NOTIFICATION_KIND,
+  WORKOUT_PAUSED_NUDGE_DELAY_MS,
   notifyCoachingPlansWelcome,
   markCoachingPlansWelcomePending,
   isCoachingPlansWelcomePending,
@@ -545,7 +549,6 @@ import {
   clearCommunityJoinPending,
   isCommunityJoinPending,
   isCommunityJoinSkipped,
-  markCommunityJoinPending,
   markCommunityJoinSkipped,
 } from "./src/lib/communityJoinPrompt";
 import { UsernameScreen } from "./src/screens/UsernameScreen";
@@ -911,7 +914,7 @@ function reportAuthError(
   setAuthError(resolved.message);
 }
 
-const AUTH_LANDING_AUTH_INDEX = 21;
+const AUTH_LANDING_AUTH_INDEX = 22;
 const SIGNUP_INTRO_SLIDE_INDEX = 1;
 
 // Coaching-code signups skip the athlete onboarding. We still write a
@@ -1216,7 +1219,10 @@ export default function App() {
   }, []);
 
   const applyUnitSystem = useCallback(
-    (next: MeasurementUnitSystem, *, persistAccount: boolean) => {
+    (
+      next: MeasurementUnitSystem,
+      { persistAccount }: { persistAccount: boolean },
+    ) => {
       setUnitSystem(next);
       void storeMeasurementUnit(next);
       if (!persistAccount) {
@@ -2651,22 +2657,10 @@ export default function App() {
   }, []);
 
   /**
-   * Community → empty DM inbox → "Find friends". Friend discovery lives in the
-   * Leaderboard hub page, so close Community and route there; the leaderboard
-   * only renders on the Workouts tab, so switch tabs first.
-   */
-  const handleOpenFriendsFromCommunity = useCallback(() => {
-    setIsCommunityVisible(false);
-    setCommunityInitialTab(null);
-    setPendingCommunityCoachDmId(null);
-    setPendingCommunityDmUserId(null);
-    setActiveTab("saved");
-    setHubSubpage("leaderboard");
-  }, []);
-
-  /**
-   * Leaderboard → member profile → "Message". Friend DMs live in Community →
-   * Chat → Friends, so close the hub page and overlay Community there.
+   * Leaderboard (hub sheet) → member profile → "Message". Friend DMs live in
+   * Community → Chat → Friends, so close the hub page and open Community there.
+   * When the board is already embedded in Community, messaging is handled
+   * in-screen and this path is unused.
    */
   const handleMessageMember = useCallback((memberId: string) => {
     setHubSubpage(null);
@@ -3019,6 +3013,7 @@ export default function App() {
   const resetPostLoginState = useCallback(() => {
     resetNavigationAfterLogin();
     setActiveSession(null);
+    void cancelWorkoutPausedNudge();
   }, [resetNavigationAfterLogin]);
 
   const restorePersistedActiveSession = useCallback((userId: string) => {
@@ -3034,6 +3029,9 @@ export default function App() {
         restEndAtMs != null && monotonicToWallMs(restEndAtMs) > Date.now();
       if (!stillResting) {
         void cancelRestCompleteCue();
+      }
+      if (restored?.workoutPausedAtWallMs == null) {
+        void cancelWorkoutPausedNudge();
       }
       if (!restored) {
         // Empty disk must not wipe a live in-memory session (race with auth
@@ -3156,6 +3154,22 @@ export default function App() {
 
     return () => sub.remove();
   }, [currentUser?.id]);
+
+  // Bug athletes who leave a workout paused — local ping after a short delay.
+  // Lives in App (not ActiveWorkoutScreen) so minimizing the workout UI doesn't
+  // cancel the schedule; resume/finish/discard still clear it.
+  useEffect(() => {
+    const pausedAtWallMs = activeSession?.workoutPausedAtWallMs ?? null;
+    if (!activeSession || pausedAtWallMs == null) {
+      void cancelWorkoutPausedNudge();
+      return;
+    }
+
+    void scheduleWorkoutPausedNudge({
+      fireAtMs: monotonicToWallMs(pausedAtWallMs) + WORKOUT_PAUSED_NUDGE_DELAY_MS,
+      workoutTitle: activeSession.title,
+    });
+  }, [activeSession?.title, activeSession?.workoutPausedAtWallMs]);
 
   // Publish mid-workout presence for the live leaderboard.
   useEffect(() => {
@@ -3526,10 +3540,12 @@ export default function App() {
     if (id) setPendingPrivateCallId(id);
   }, []);
 
-  // Friend-activity pushes (live / passed you) land on the leaderboard sheet.
+  // Friend-activity pushes (live / passed you) land on Community → Leaderboard.
   const openLeaderboardFromNotification = useCallback(() => {
-    setActiveTab("saved");
-    setHubSubpage("leaderboard");
+    setHubSubpage(null);
+    setActiveTab("feed");
+    setCommunityInitialTab("leaderboard");
+    setIsCommunityVisible(false);
   }, []);
 
   const openRecoveryFromNotification = useCallback(() => {
@@ -3875,6 +3891,12 @@ export default function App() {
         }
         if (data?.kind === POST_WORKOUT_RECOVERY_NOTIFICATION_KIND) {
           openRecoveryFromNotification();
+          return;
+        }
+        if (data?.kind === WORKOUT_PAUSED_NOTIFICATION_KIND) {
+          if (activeSessionRef.current) {
+            setIsActiveWorkoutVisible(true);
+          }
         }
       },
     );
@@ -4845,10 +4867,12 @@ export default function App() {
       }
       setProposedUsername(null);
 
-      // New signups see the community join step, then the review ask.
+      // No-code onboarding already chose "I don't have a coaching code" — skip
+      // the access-code screen and go straight to the review ask. Users can
+      // still join a community later from Coaching.
       if (isInitialOnboarding) {
-        setPendingCommunityJoin(true);
-        void markCommunityJoinPending(finalProfile.id);
+        void markCommunityJoinSkipped(finalProfile.id);
+        setPendingOnboardingReview(true);
         void markCoachingPlansWelcomePending(finalProfile.id);
         // Don't ambush brand-new accounts with an auto-generated random workout
         // the instant they finish joining. Pre-dismiss the first-workout prompt
@@ -7970,6 +7994,7 @@ export default function App() {
       setIsSavedLibraryVisible(false);
       setHubSubpage(null);
       void cancelRestCompleteCue();
+      void cancelWorkoutPausedNudge();
       void LiveWorkoutActivity.end();
 
       if (finishedCoachKey) {
@@ -8624,6 +8649,13 @@ export default function App() {
       setIsOnboardingReviewVisible(false);
       setPendingInstagramOnboarding(false);
       setPendingProfilePhotoOnboarding(false);
+      if (
+        updated.onboarding &&
+        !profile.onboarding &&
+        !(await isOnboardingReviewCompleted(updated.id))
+      ) {
+        setPendingOnboardingReview(true);
+      }
       return updated;
     },
     [
@@ -8821,6 +8853,10 @@ export default function App() {
       setIsOnboardingReviewVisible(false);
       setPendingInstagramOnboarding(false);
       setPendingProfilePhotoOnboarding(false);
+      // Offer-build phase after carousel stories — always surface post-signup.
+      if (!(await isOnboardingReviewCompleted(finalProfile.id))) {
+        setPendingOnboardingReview(true);
+      }
     } catch (error) {
       if (isRejectedAuthSessionError(error)) {
         handleRejectedAuthSession();
@@ -10212,6 +10248,7 @@ export default function App() {
       setActiveSession(null);
       setIsActiveWorkoutVisible(false);
       void cancelRestCompleteCue();
+      void cancelWorkoutPausedNudge();
       void LiveWorkoutActivity.end();
       if (userId) {
         void clearStoredActiveSession(userId);
@@ -11573,9 +11610,12 @@ export default function App() {
         <CommunityScreen
           accessToken={accessToken}
           coachInbox={communityCoachInbox}
+          completedWorkouts={completedWorkouts}
           focusPostId={pendingCommunityFocusPostId}
+          initialTab={communityInitialTab}
           themeMode={themeMode}
           viewerUserId={currentUser.id}
+          onHopInWorkout={handleHopInFromLive}
           onOpenPaywall={handleOpenCommunityUpgrade}
           onStartWorkout={handleStartCommunityWorkout}
         />
@@ -12471,12 +12511,13 @@ export default function App() {
               onSkip={handleSkipCommunityJoin}
               themeMode={themeMode}
             />
-          ) : pendingOnboardingReview &&
-            (!isLowTierCoaching || lowTierCommunityProgramReady) ? (
+          ) : pendingOnboardingReview ? (
             <OnboardingReviewScreen
               daysPerWeek={currentUser.onboarding?.days_per_week}
               firstName={currentUser.full_name?.trim().split(/\s+/)[0] || null}
               goal={currentUser.onboarding?.goals?.[0] ?? null}
+              // Stories already ran in the onboarding carousel — jump to offer build.
+              initialPhase="personalizing"
               onContinue={handleCompleteOnboardingReview}
               themeMode={themeMode}
             />
@@ -12552,13 +12593,14 @@ export default function App() {
                   <CommunityScreen
                     accessToken={accessToken}
                     coachInbox={communityCoachInbox}
+                    completedWorkouts={completedWorkouts}
                     initialCoachDmId={pendingCommunityCoachDmId}
                     initialDmUserId={pendingCommunityDmUserId}
                     initialTab={communityInitialTab}
                     themeMode={themeMode}
                     viewerUserId={currentUser.id}
                     onClose={handleCloseCommunity}
-                    onOpenFriends={handleOpenFriendsFromCommunity}
+                    onHopInWorkout={handleHopInFromLive}
                     onOpenPaywall={handleOpenCommunityUpgrade}
                     onStartWorkout={handleStartCommunityWorkout}
                   />
@@ -13007,6 +13049,9 @@ export default function App() {
         visible={hubQuickAccessBaseVisible && isSavedLibraryVisible}
       >
         <SavedLibraryScreen
+          accessToken={accessToken}
+          coachId={hubPlanCoach?.id ?? null}
+          coachName={hubPlanCoach?.brand_name || hubPlanCoach?.name || null}
           completedWorkouts={completedWorkouts}
           deletingCompletedWorkoutId={deletingCompletedWorkoutId}
           historyError={completedWorkoutsError}

@@ -12,15 +12,19 @@ from app.services import leaderboard_showcase
 from app.services import supabase_db
 from app.services import translations as translation_service
 from app.services.http_cache import (
+    CACHE_APP_USERS,
     CACHE_COMMUNITY_STATS,
     CACHE_VERSION,
     TtlCache,
+    TtlCacheMap,
     cached_json_response,
 )
 
 router = APIRouter(prefix="/app", tags=["app"])
 
 _community_stats_cache: TtlCache[dict[str, Any]] = TtlCache(300.0)
+_app_users_cache: TtlCacheMap[dict[str, Any]] = TtlCacheMap(300.0)
+_PUBLIC_FEATURED_USERS_LIMIT = 12
 # Anonymous viewer so the streak RPC returns the global top without a session.
 _PUBLIC_STREAK_VIEWER_ID = "00000000-0000-4000-8000-000000000000"
 _PUBLIC_TOP_STREAK_LIMIT = 3
@@ -43,6 +47,17 @@ class AppTopStreakEntry(BaseModel):
 class AppCommunityStatsResponse(BaseModel):
     total_users: int
     top_streaks: list[AppTopStreakEntry] = Field(default_factory=list)
+
+
+class AppPublicUser(BaseModel):
+    id: str
+    username: Optional[str] = None
+    full_name: Optional[str] = None
+    avatar_url: str
+
+
+class AppUsersResponse(BaseModel):
+    users: list[AppPublicUser] = Field(default_factory=list)
 
 
 def _serialize_top_streaks(
@@ -110,6 +125,35 @@ def get_community_stats() -> JSONResponse:
     return cached_json_response(
         payload,
         cache_control=CACHE_COMMUNITY_STATS,
+    )
+
+
+def _load_app_users(*, limit: int = _PUBLIC_FEATURED_USERS_LIMIT) -> dict[str, Any]:
+    try:
+        users = supabase_db.fetch_public_featured_users(limit=limit)
+    except Exception:
+        users = []
+    return {"users": users}
+
+
+@router.get("/users", response_model=AppUsersResponse)
+def get_app_users(
+    limit: int = Query(
+        _PUBLIC_FEATURED_USERS_LIMIT,
+        ge=1,
+        le=24,
+        description="Max public member cards to return",
+    ),
+) -> JSONResponse:
+    """Public member faces for onboarding social proof (no auth required)."""
+    capped = max(1, min(int(limit), 24))
+    payload = _app_users_cache.get_or_load(
+        f"app-users:{capped}",
+        lambda: _load_app_users(limit=capped),
+    )
+    return cached_json_response(
+        payload,
+        cache_control=CACHE_APP_USERS,
     )
 
 

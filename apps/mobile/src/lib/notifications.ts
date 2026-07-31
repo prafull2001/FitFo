@@ -36,9 +36,10 @@ const DAY_OF_REMINDER_HOUR_24H = 12;
 // ping and the post-workout recovery-tip reminders — were the noisiest local
 // notifications and overlapped with the server-side engagement drip. They're
 // disabled so only high-signal local alerts remain (scheduled-workout
-// day-before/day-of reminders, the rest-timer cue, the coaching log reminder,
-// launch-calendar reminders, and import-ready). Flip to `true` to bring them
-// back. Typed as `boolean` so the guards below don't read as unreachable code.
+// day-before/day-of reminders, the rest-timer cue, the paused-workout nudge,
+// the coaching log reminder, launch-calendar reminders, and import-ready).
+// Flip to `true` to bring them back. Typed as `boolean` so the guards below
+// don't read as unreachable code.
 const LOCAL_REENGAGEMENT_NUDGES_ENABLED: boolean = false;
 
 // Expo local notifications on Android require a channel. Without one, scheduled
@@ -1259,6 +1260,133 @@ export async function cancelRestCompleteCue(): Promise<void> {
   };
   const next = restTimerScheduleChain.then(run, run);
   restTimerScheduleChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  await next;
+}
+
+// ─── Workout paused nudge ──────────────────────────────────────────────────
+// When a lifter leaves the clock paused (phone locked, scrolling TikTok, …)
+// for a few minutes, ping them to get back under the bar. One pending cue at
+// a time; resume / finish / discard cancels it.
+
+export const WORKOUT_PAUSED_NOTIFICATION_KIND = "workout-paused-nudge";
+export const WORKOUT_PAUSED_NOTIFICATION_IDENTIFIER = "fitfo-workout-paused-nudge";
+/** How long a pause can sit before we bug them. */
+export const WORKOUT_PAUSED_NUDGE_DELAY_MS = 3 * 60 * 1000;
+
+let workoutPausedScheduleChain: Promise<void> = Promise.resolve();
+let workoutPausedScheduleGeneration = 0;
+
+async function cancelAllWorkoutPausedNotifications(): Promise<void> {
+  try {
+    const pending = await Notifications.getAllScheduledNotificationsAsync();
+    for (const notification of pending) {
+      const kind = notification.content?.data?.kind;
+      if (
+        kind === WORKOUT_PAUSED_NOTIFICATION_KIND ||
+        notification.identifier === WORKOUT_PAUSED_NOTIFICATION_IDENTIFIER
+      ) {
+        await Notifications.cancelScheduledNotificationAsync(
+          notification.identifier,
+        );
+      }
+    }
+  } catch {
+    // Non-fatal — sweep best-effort before re-scheduling.
+  }
+
+  try {
+    await Notifications.cancelScheduledNotificationAsync(
+      WORKOUT_PAUSED_NOTIFICATION_IDENTIFIER,
+    );
+  } catch {
+    // already fired or cancelled
+  }
+}
+
+/**
+ * Schedule (or re-schedule) a "still paused?" nudge for an absolute wall time.
+ * Skips silently if notification permission isn't already granted.
+ */
+export async function scheduleWorkoutPausedNudge(args: {
+  /** Wall-clock ms when the nudge should fire. */
+  fireAtMs: number;
+  workoutTitle?: string | null;
+}): Promise<void> {
+  const run = async () => {
+    await cancelAllWorkoutPausedNotifications();
+    const generationAtRun = workoutPausedScheduleGeneration;
+
+    const fireAtMs = Math.round(args.fireAtMs);
+    if (!Number.isFinite(fireAtMs) || fireAtMs <= Date.now() + 1_500) {
+      return;
+    }
+    if (generationAtRun !== workoutPausedScheduleGeneration) {
+      return;
+    }
+
+    try {
+      const existing = await Notifications.getPermissionsAsync();
+      if (!existing.granted) {
+        return;
+      }
+    } catch {
+      return;
+    }
+
+    if (generationAtRun !== workoutPausedScheduleGeneration) {
+      return;
+    }
+
+    await ensureReminderNotificationChannel();
+
+    const title = "Still paused?";
+    const workout = args.workoutTitle?.trim();
+    const body = workout
+      ? `${workout} is waiting — tap to jump back in.`
+      : "Your workout is waiting — tap to jump back in.";
+
+    try {
+      await Notifications.scheduleNotificationAsync({
+        identifier: WORKOUT_PAUSED_NOTIFICATION_IDENTIFIER,
+        content: {
+          title,
+          body,
+          sound: "default",
+          data: { kind: WORKOUT_PAUSED_NOTIFICATION_KIND },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: new Date(fireAtMs),
+        },
+      });
+    } catch {
+      // Non-fatal: scheduling APIs can fail on simulators / permission edge cases.
+    }
+  };
+
+  const next = workoutPausedScheduleChain.then(run, run);
+  workoutPausedScheduleChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  await next;
+}
+
+/** Drop any pending paused-workout nudge (resumed, finished, or discarded). */
+export async function cancelWorkoutPausedNudge(): Promise<void> {
+  workoutPausedScheduleGeneration += 1;
+  const generationAtRun = workoutPausedScheduleGeneration;
+  const run = async () => {
+    await cancelAllWorkoutPausedNotifications();
+    if (generationAtRun !== workoutPausedScheduleGeneration) {
+      return;
+    }
+  };
+  const next = workoutPausedScheduleChain.then(run, run);
+  workoutPausedScheduleChain = next.then(
     () => undefined,
     () => undefined,
   );

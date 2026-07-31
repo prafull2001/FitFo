@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { LinearGradient } from "expo-linear-gradient";
+import { OnboardingAmbientGradient } from "../components/OnboardingAmbientGradient";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
@@ -11,46 +11,112 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type ImageSourcePropType,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../components/LocalizedText";
 import { ReviewPromptCard } from "../components/ReviewPromptCard";
+import { fetchAppUsers } from "../lib/api";
 import { F } from "../lib/fonts";
 import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 import type { OnboardingGoal } from "../types";
 
+type ReviewPhase = "reviews" | "personalizing" | "ready";
+
+type CommunityStory = {
+  avatar: ImageSourcePropType;
+  id: string;
+  name: string;
+  quote: string;
+};
+
 interface OnboardingReviewScreenProps {
   daysPerWeek?: number | null;
   firstName?: string | null;
   goal?: OnboardingGoal | null;
+  /** Start on the offer-building phase (stories already shown in the carousel). */
+  initialPhase?: ReviewPhase;
+  onBack?: () => void;
   onContinue: () => void;
+  /** Carousel embed: only the stories + review ask, then call onContinue. */
+  storiesOnly?: boolean;
   themeMode?: ThemeMode;
+  width?: number;
 }
-
-type ReviewPhase = "reviews" | "personalizing" | "ready";
 
 const REVIEW_CARD_WIDTH = 274;
 const REVIEW_CARD_GAP = 10;
 
-const COMMUNITY_STORIES = [
-  {
-    avatar: require("../../assets/onboarding/reviews/review-marcus.png"),
-    name: "Marcus P.",
-    quote: "I spend less time deciding and more time actually training.",
-  },
-  {
-    avatar: require("../../assets/onboarding/reviews/review-aria.png"),
-    name: "Aria M.",
-    quote: "The minimum-win mindset makes a busy week feel recoverable.",
-  },
-  {
-    avatar: require("../../assets/onboarding/reviews/review-kenji.png"),
-    name: "Kenji T.",
-    quote: "Seeing the next session clearly is the nudge I needed.",
-  },
+const REVIEW_QUOTES = [
+  "I finally stopped guessing. Open FitFo, train, done.",
+  "The plan flexes when life gets busy — I still get sessions in.",
+  "Logging sets keeps me honest. Progress actually feels visible.",
+  "Having a clear next workout beats scrolling for inspiration.",
+  "Minimum wins on hard weeks kept me consistent for months.",
+  "I show up more because the next session is already decided.",
+  "Less deciding, more training. That was the whole unlock.",
+  "FitFo made a messy week feel recoverable again.",
 ] as const;
+
+/** Offline / empty-API fallback — real team faces until `/app/users` loads. */
+const FALLBACK_STORIES: CommunityStory[] = [
+  {
+    id: "fallback-jacob",
+    avatar: require("../../assets/team/jacob.jpg"),
+    name: "Jacob",
+    quote: REVIEW_QUOTES[0],
+  },
+  {
+    id: "fallback-nuno",
+    avatar: require("../../assets/team/nuno.png"),
+    name: "Nuno",
+    quote: REVIEW_QUOTES[1],
+  },
+  {
+    id: "fallback-gabe",
+    avatar: require("../../assets/team/gabe.jpg"),
+    name: "Gabe",
+    quote: REVIEW_QUOTES[2],
+  },
+  {
+    id: "fallback-nirv",
+    avatar: require("../../assets/team/nirv.png"),
+    name: "Nirv",
+    quote: REVIEW_QUOTES[3],
+  },
+  {
+    id: "fallback-jesse",
+    avatar: { uri: "https://www.fitfo.app/assets/team/jesse.jpg" },
+    name: "Jesse",
+    quote: REVIEW_QUOTES[4],
+  },
+];
+
+function displayNameForUser(user: {
+  full_name?: string | null;
+  username?: string | null;
+}): string {
+  const full = user.full_name?.trim();
+  if (full) {
+    const parts = full.split(/\s+/).filter(Boolean);
+    if (parts.length === 1) return parts[0]!;
+    const last = parts[parts.length - 1]!;
+    return `${parts[0]} ${last.charAt(0).toUpperCase()}.`;
+  }
+  const username = user.username?.trim();
+  if (username) return username.startsWith("@") ? username.slice(1) : username;
+  return "FitFo athlete";
+}
+
+function quoteForUserId(userId: string, index: number): string {
+  let hash = 0;
+  for (let i = 0; i < userId.length; i += 1) {
+    hash = (hash * 31 + userId.charCodeAt(i)) >>> 0;
+  }
+  return REVIEW_QUOTES[(hash + index) % REVIEW_QUOTES.length]!;
+}
 
 const PERSONALIZATION_STAGES = [
   { progress: 18, task: "Locking your main goal" },
@@ -81,20 +147,24 @@ function goalLabel(goal: OnboardingGoal | null | undefined) {
 
 function ReviewMarquee({
   reverse = false,
+  stories,
   styles,
 }: {
   reverse?: boolean;
+  stories: CommunityStory[];
   styles: ReturnType<typeof createStyles>;
 }) {
   const offset = useRef(new Animated.Value(0)).current;
-  const rowWidth =
-    COMMUNITY_STORIES.length * (REVIEW_CARD_WIDTH + REVIEW_CARD_GAP);
+  const rowWidth = Math.max(
+    1,
+    stories.length * (REVIEW_CARD_WIDTH + REVIEW_CARD_GAP),
+  );
 
   useEffect(() => {
     offset.setValue(reverse ? -rowWidth : 0);
     const animation = Animated.loop(
       Animated.timing(offset, {
-        duration: 18_000,
+        duration: Math.max(14_000, stories.length * 3_600),
         easing: Easing.linear,
         toValue: reverse ? 0 : -rowWidth,
         useNativeDriver: true,
@@ -102,7 +172,9 @@ function ReviewMarquee({
     );
     animation.start();
     return () => animation.stop();
-  }, [offset, reverse, rowWidth]);
+  }, [offset, reverse, rowWidth, stories.length]);
+
+  const loop = stories.length > 0 ? [...stories, ...stories] : stories;
 
   return (
     <View style={styles.marqueeViewport}>
@@ -114,8 +186,8 @@ function ReviewMarquee({
           },
         ]}
       >
-        {[...COMMUNITY_STORIES, ...COMMUNITY_STORIES].map((story, index) => (
-          <View key={`${story.name}-${index}`} style={styles.storyCard}>
+        {loop.map((story, index) => (
+          <View key={`${story.id}-${index}`} style={styles.storyCard}>
             <View style={styles.storyHeader}>
               <Image
                 accessibilityIgnoresInvertColors
@@ -124,7 +196,7 @@ function ReviewMarquee({
               />
               <View style={styles.storyIdentity}>
                 <Text style={styles.storyName}>{story.name}</Text>
-                <Text style={styles.storyDisclosure}>ILLUSTRATIVE STORY</Text>
+                <Text style={styles.storyDisclosure}>ON FITFO</Text>
               </View>
               <View style={styles.storyStars}>
                 {[0, 1, 2, 3, 4].map((star) => (
@@ -265,16 +337,6 @@ function PersonalizationScreen({
 
   return (
     <View style={styles.personalizationRoot}>
-      <LinearGradient
-        colors={[
-          "rgba(255,111,34,0.24)",
-          "rgba(0,0,0,0)",
-          "rgba(255,79,50,0.14)",
-        ]}
-        end={{ x: 1, y: 1 }}
-        start={{ x: 0, y: 0 }}
-        style={StyleSheet.absoluteFillObject}
-      />
       <ConfettiBurst active={isReady} styles={styles} />
       <View style={styles.personalizationContent}>
         <View
@@ -387,29 +449,68 @@ export function OnboardingReviewScreen({
   daysPerWeek = 4,
   firstName,
   goal,
+  initialPhase = "reviews",
+  onBack,
   onContinue,
+  storiesOnly = false,
   themeMode = "dark",
+  width,
 }: OnboardingReviewScreenProps) {
   const insets = useSafeAreaInsets();
   const topInset = useScreenTopInset(12);
-  const [phase, setPhase] = useState<ReviewPhase>("reviews");
+  const [phase, setPhase] = useState<ReviewPhase>(
+    storiesOnly ? "reviews" : initialPhase,
+  );
+  const [stories, setStories] = useState<CommunityStory[]>(FALLBACK_STORIES);
   const styles = useMemo(() => createStyles(themeMode), [themeMode]);
   const handlePersonalizationReady = useMemo(
     () => () => setPhase("ready"),
     [],
   );
+  const rootWidthStyle = width != null ? { width } : null;
+
+  useEffect(() => {
+    if (phase !== "reviews" && !storiesOnly) {
+      return;
+    }
+    let cancelled = false;
+    void fetchAppUsers(12)
+      .then((response) => {
+        if (cancelled) return;
+        const mapped = (response.users ?? [])
+          .filter((user) => Boolean(user.avatar_url?.trim()))
+          .slice(0, 12)
+          .map((user, index) => ({
+            id: user.id,
+            avatar: { uri: user.avatar_url.trim() },
+            name: displayNameForUser(user),
+            quote: quoteForUserId(user.id, index),
+          }));
+        if (mapped.length >= 3) {
+          setStories(mapped);
+        }
+      })
+      .catch(() => {
+        // Keep fallback faces when offline / API unavailable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, storiesOnly]);
 
   if (phase !== "reviews") {
     return (
       <View
         style={[
           styles.root,
+          rootWidthStyle,
           {
             paddingTop: topInset,
             paddingBottom: Math.max(insets.bottom, 16) + 12,
           },
         ]}
       >
+        <OnboardingAmbientGradient />
         <PersonalizationScreen
           daysPerWeek={daysPerWeek ?? 4}
           firstName={firstName}
@@ -424,12 +525,29 @@ export function OnboardingReviewScreen({
   }
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, rootWidthStyle]}>
+      <OnboardingAmbientGradient />
+      {onBack ? (
+        <View style={[styles.storiesBackRow, { paddingTop: topInset }]}>
+          <Pressable
+            accessibilityLabel="Go back"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onBack}
+            style={({ pressed }) => [
+              styles.storiesBackButton,
+              pressed ? styles.storiesBackPressed : null,
+            ]}
+          >
+            <Ionicons color={styles.palette.textSecondary} name="chevron-back" size={22} />
+          </Pressable>
+        </View>
+      ) : null}
       <ScrollView
         contentContainerStyle={[
           styles.reviewScrollContent,
           {
-            paddingTop: topInset,
+            paddingTop: onBack ? 8 : topInset,
             paddingBottom: Math.max(insets.bottom, 16) + 12,
           },
         ]}
@@ -437,20 +555,31 @@ export function OnboardingReviewScreen({
       >
         <View style={styles.reviewHeader}>
           <Text style={styles.reviewTitle}>Momentum looks different for everyone.</Text>
-          <Text style={styles.reviewSubtitle}>
-            A few illustrative stories from the kind of athletes FitFo is built to help.
+          <Text
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            numberOfLines={1}
+            style={styles.reviewSubtitle}
+          >
+            Stories from athletes FitFo is built to help.
           </Text>
         </View>
 
         <View style={styles.marqueeStack}>
-          <ReviewMarquee styles={styles} />
-          <ReviewMarquee reverse styles={styles} />
+          <ReviewMarquee stories={stories} styles={styles} />
+          <ReviewMarquee reverse stories={stories} styles={styles} />
         </View>
 
         <ReviewPromptCard
           analyticsContext="onboarding"
           body={null}
-          onContinue={() => setPhase("personalizing")}
+          onContinue={() => {
+            if (storiesOnly) {
+              onContinue();
+              return;
+            }
+            setPhase("personalizing");
+          }}
           themeMode={themeMode}
           title="FitFo was made for people like you."
         />
@@ -480,9 +609,28 @@ function createStyles(themeMode: ThemeMode) {
         backgroundColor: palette.background,
         flex: 1,
       },
-      reviewScrollContent: {
+      storiesBackRow: {
+        paddingHorizontal: 16,
+        paddingBottom: 4,
+      },
+      storiesBackButton: {
         alignItems: "center",
-        gap: 18,
+        backgroundColor: palette.surface,
+        borderColor: palette.border,
+        borderRadius: 4,
+        borderWidth: 1,
+        height: 40,
+        justifyContent: "center",
+        width: 40,
+      },
+      storiesBackPressed: {
+        opacity: 0.75,
+      },
+      reviewScrollContent: {
+        alignItems: "stretch",
+        flexGrow: 1,
+        gap: 14,
+        justifyContent: "center",
         paddingHorizontal: 0,
       },
       reviewHeader: {

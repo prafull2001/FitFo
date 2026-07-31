@@ -60,7 +60,14 @@ type AgoraRemoteUser = import("agora-rtc-sdk-ng").IAgoraRTCRemoteUser;
  * Studio wiring is unchanged: camera, room create/join, publish/subscribe,
  * and live chat still flow through `@/lib/agoraCoachLive` + `coachingApi`.
  */
-export function CallsPanel({ coachId }: { coachId: string }) {
+export function CallsPanel({
+  coachId,
+  onNavigateToSchedule,
+}: {
+  coachId: string;
+  /** Jump to the Schedule view, which owns an appointment's lifecycle. */
+  onNavigateToSchedule?: () => void;
+}) {
   const [current, setCurrent] = useState<CoachLiveSession | null>(null);
   const [join, setJoin] = useState<CoachLiveJoin | null>(null);
   const [title, setTitle] = useState("Live coaching");
@@ -585,6 +592,7 @@ export function CallsPanel({ coachId }: { coachId: string }) {
         coachId={coachId}
         notesRefreshKey={notesRefreshKey}
         onOpenCommunityStudio={openCommunityStudio}
+        onNavigateToSchedule={onNavigateToSchedule}
       />
     );
   }

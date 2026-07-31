@@ -91,6 +91,14 @@ class _Query:
         self._filters.append(("__gt__", col, val))
         return self
 
+    def lte(self, col: str, val: Any) -> "_Query":
+        self._filters.append(("__lte__", col, val))
+        return self
+
+    def gte(self, col: str, val: Any) -> "_Query":
+        self._filters.append(("__gte__", col, val))
+        return self
+
     def order(self, col: str = "", *, desc: bool = False, **_k) -> "_Query":
         if col:
             self._order = (col, bool(desc))
@@ -130,6 +138,14 @@ class _Query:
             elif item[0] == "__gt__":
                 value = row.get(item[1])
                 if value is None or not (value > item[2]):
+                    return False
+            elif item[0] == "__lte__":
+                value = row.get(item[1])
+                if value is None or not (value <= item[2]):
+                    return False
+            elif item[0] == "__gte__":
+                value = row.get(item[1])
+                if value is None or not (value >= item[2]):
                     return False
             elif row.get(item[0]) != item[1]:
                 return False

@@ -276,6 +276,26 @@ export async function fetchAppCommunityStats(): Promise<AppCommunityStatsRespons
   return request<AppCommunityStatsResponse>("/app/community-stats");
 }
 
+export interface AppPublicUser {
+  id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url: string;
+}
+
+export interface AppUsersResponse {
+  users: AppPublicUser[];
+}
+
+export async function fetchAppUsers(
+  limit = 12,
+): Promise<AppUsersResponse> {
+  const query = new URLSearchParams({
+    limit: String(Math.max(1, Math.min(limit, 24))),
+  });
+  return request<AppUsersResponse>(`/app/users?${query}`);
+}
+
 export async function translateAppStrings(
   params: TranslationBatchRequest,
 ): Promise<TranslationBatchResponse> {
@@ -2196,6 +2216,88 @@ export async function scheduleCoachingProgramWeek(
       ...(assignments && assignments.length > 0 ? { assignments } : {}),
     }),
   });
+}
+
+// ── Scheduled 1:1 calls (client side) ───────────────────────────────────
+
+export type ClientScheduledCallStatus =
+  | "pending"
+  | "confirmed"
+  | "declined"
+  | "cancelled"
+  | "completed";
+
+export type ClientScheduledCall = {
+  id: string;
+  coach_id: string;
+  client_id: string;
+  title: string;
+  note?: string | null;
+  scheduled_start_at: string;
+  duration_minutes: number;
+  requires_approval: boolean;
+  status: ClientScheduledCallStatus | string;
+  media_mode: string;
+  responded_at?: string | null;
+  private_call_id?: string | null;
+  started_at?: string | null;
+  /** True when the call is close enough in time to join. */
+  can_start: boolean;
+};
+
+/** Upcoming calls the coach booked with this athlete. */
+export async function fetchClientScheduledCalls(
+  accessToken: string,
+  options?: { coachId?: string | null; includePast?: boolean },
+): Promise<{ calls: ClientScheduledCall[] }> {
+  const params = new URLSearchParams();
+  if (options?.coachId) params.set("coach_id", options.coachId);
+  if (options?.includePast) params.set("include_past", "true");
+  const query = params.toString();
+  return request<{ calls: ClientScheduledCall[] }>(
+    `/coaching/client/scheduled-calls${query ? `?${query}` : ""}`,
+    { method: "GET", accessToken },
+  );
+}
+
+export async function acceptClientScheduledCall(
+  accessToken: string,
+  callId: string,
+): Promise<ClientScheduledCall> {
+  return request<ClientScheduledCall>(
+    `/coaching/client/scheduled-calls/${encodeURIComponent(callId)}/accept`,
+    { method: "POST", accessToken },
+  );
+}
+
+export async function declineClientScheduledCall(
+  accessToken: string,
+  callId: string,
+  reason?: string,
+): Promise<ClientScheduledCall> {
+  return request<ClientScheduledCall>(
+    `/coaching/client/scheduled-calls/${encodeURIComponent(callId)}/decline`,
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ reason: reason ?? null }),
+    },
+  );
+}
+
+export async function cancelClientScheduledCall(
+  accessToken: string,
+  callId: string,
+  reason?: string,
+): Promise<ClientScheduledCall> {
+  return request<ClientScheduledCall>(
+    `/coaching/client/scheduled-calls/${encodeURIComponent(callId)}/cancel`,
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ reason: reason ?? null }),
+    },
+  );
 }
 
 export type CoachingCardioWeekAssignment = { id: string; weekday: number };

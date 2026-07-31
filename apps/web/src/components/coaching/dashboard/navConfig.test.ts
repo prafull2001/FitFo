@@ -69,6 +69,7 @@ describe("buildNavSections", () => {
         "payouts",
         "plans",
         "profile",
+        "schedule",
         "today",
         "webinars",
       ].sort(),

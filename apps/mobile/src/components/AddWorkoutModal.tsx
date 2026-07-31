@@ -514,9 +514,9 @@ export function AddWorkoutModal({
         <View
           style={[
             useCreateWorkoutSheet ? styles.createSheetRoot : styles.pageRoot,
-            useCreateWorkoutSheet
-              ? { paddingTop: insets.top, paddingBottom: insets.bottom }
-              : { paddingTop: insets.top },
+            // Keep top safe-area only. Bottom inset on the root created a black
+            // bar that half-cut the Cardio row; scroll content owns bottom pad.
+            { paddingTop: insets.top },
           ]}
         >
           {useCreateWorkoutSheet ? <View style={styles.sheetHandle} /> : null}
@@ -554,11 +554,12 @@ export function AddWorkoutModal({
                 : null,
               useCreateWorkoutSheet
                 ? {
-                    // Room to scroll Cardio fully above the home indicator —
-                    // avoid the half-cut peek at the bottom of the sheet.
-                    paddingBottom: 28,
+                    // Clear the home indicator so Cardio isn't clipped mid-row.
+                    paddingBottom: Math.max(insets.bottom, 12) + 20,
                   }
-                : null,
+                : !useCreateWorkoutSheet && Platform.OS === "ios"
+                  ? { paddingBottom: Math.max(insets.bottom, 12) + 28 }
+                  : null,
             ]}
             keyboardShouldPersistTaps="handled"
             nestedScrollEnabled

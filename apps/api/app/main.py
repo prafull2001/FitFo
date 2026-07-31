@@ -48,6 +48,7 @@ from app.routers import (
     coaching_program_agent_v2_memory,
     coaching_public,
     coaching_referral,
+    coaching_scheduled_calls,
     coaching_voice,
     community_programming,
     creator_brain_import,
@@ -108,6 +109,9 @@ _DEFAULT_WEB_ALLOWED_ORIGINS = [
     "https://fitfo.app",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    # Next falls back to 3001 whenever 3000 is already taken locally.
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
     "http://localhost:8081",
     "http://127.0.0.1:8081",
     "http://localhost:19006",
@@ -227,6 +231,7 @@ app.include_router(coaching_client.router)
 app.include_router(coaching_client_chat.router)
 app.include_router(coaching_live.router)
 app.include_router(coaching_private_calls.router)
+app.include_router(coaching_scheduled_calls.router)
 app.include_router(coaching_program_agent_v2.router)
 app.include_router(coaching_program_agent_v2.client_router)
 app.include_router(coaching_program_agent_v2_memory.router)
