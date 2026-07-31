@@ -1546,8 +1546,8 @@ export interface CreatorBrainDataStatus {
     caption_chars?: number;
     play_count?: number;
   }>;
-  /** Clickbait announcement drafts from last scraped video (never auto-posted). */
-  announce_drafts?: CreatorBrainAnnounceDraft | null;
+  /** Clickbait announcement drafts from last scraped videos (never auto-posted). */
+  announce_drafts?: CreatorBrainAnnounceDraftPack | CreatorBrainAnnounceDraft | null;
 }
 
 export type CreatorBrainAnnounceDraft = {
@@ -1587,6 +1587,27 @@ export type CreatorBrainAnnounceDraft = {
   };
 };
 
+export type CreatorBrainAnnounceDraftPack = {
+  items?: CreatorBrainAnnounceDraft[];
+  updated_at?: string | null;
+  status?: "idle" | "queued" | "running" | "error" | string;
+  status_note?: string | null;
+};
+
+export function normalizeAnnounceDraftPack(
+  raw: CreatorBrainDataStatus["announce_drafts"],
+): CreatorBrainAnnounceDraftPack {
+  if (!raw) return { items: [], status: "idle" };
+  if (typeof raw === "object" && Array.isArray((raw as CreatorBrainAnnounceDraftPack).items)) {
+    return raw as CreatorBrainAnnounceDraftPack;
+  }
+  // Legacy single-draft shape.
+  if (typeof raw === "object" && ("creator_page" in raw || "chat_announcement" in raw)) {
+    return { items: [raw as CreatorBrainAnnounceDraft], status: "idle" };
+  }
+  return { items: [], status: "idle" };
+}
+
 /** VC-cron style data layer: URL history, daily 100-cap, resume cursor. */
 export function getCreatorBrainData(): Promise<CreatorBrainDataStatus> {
   return request<CreatorBrainDataStatus>("/creator-brain/data", { auth: "coach" });
@@ -1622,17 +1643,20 @@ export function runCreatorBrainDataPass(options?: {
   });
 }
 
-/** LLM: last scraped TikTok → 2 clickbait announcement drafts (not posted). */
+/** Queue async drafts for last scraped TikToks (up to 3; not posted). */
 export function generateCreatorBrainAnnounceDraft(): Promise<{
   ok: boolean;
   published: boolean;
-  draft: CreatorBrainAnnounceDraft;
+  queued?: boolean;
+  via?: string;
+  draft?: CreatorBrainAnnounceDraft | null;
+  drafts?: CreatorBrainAnnounceDraft[];
+  pack?: CreatorBrainAnnounceDraftPack;
 }> {
   return request("/creator-brain/data/announce-draft", {
     method: "POST",
     auth: "coach",
-    // Apify + Whisper + LLM.
-    timeoutMs: 180_000,
+    timeoutMs: 30_000,
   });
 }
 

@@ -1021,10 +1021,8 @@ export function ActiveWorkoutScreen({
           label: `Set ${base + k + 1}`,
           targetReps: last?.targetReps ?? null,
           targetDurationSec: last?.targetDurationSec ?? null,
-          // Autofill: seed a newly added set from the previous set so the
-          // athlete can just tap Log instead of retyping the same load/reps.
-          loggedWeight: last?.loggedWeight ?? "",
-          loggedReps: last?.loggedReps ?? "",
+          loggedWeight: "",
+          loggedReps: "",
           weightUnit: last?.weightUnit,
           rir: "",
           completed: false,
@@ -1083,69 +1081,6 @@ export function ActiveWorkoutScreen({
       session.workoutPlan?.workout_type,
     ],
   );
-
-  /**
-   * Opening-set prefill: seed each exercise's first set with the weight the
-   * athlete opened that lift with last session, so the common case is "tap Log"
-   * instead of retyping. Blanks only — a set that's completed, skipped, or
-   * already has a weight is never touched.
-   *
-   * Lift history loads asynchronously, so this retries as snapshots arrive. Each
-   * exercise is prefilled at most once per session (tracked below), which means
-   * clearing the field stays cleared.
-   */
-  const prefilledOpeningSetsRef = useRef(new Set<string>());
-  useEffect(() => {
-    if (!resolveHistoricalLiftSetSnapshot) return;
-    const prefilled = prefilledOpeningSetsRef.current;
-
-    // Decide which sets to fill *outside* the state updater: React can invoke an
-    // updater twice in dev StrictMode, and marking exercises as prefilled from
-    // in there would make the second pass discard its own result.
-    const fills = new Map<string, string>();
-    for (const exercise of exercisesRef.current) {
-      const openingSet = exercise.sets[0];
-      const key = `${session.startedAt}:${exercise.id}`;
-      if (!openingSet || prefilled.has(key)) continue;
-      if (openingSet.completed || openingSet.skipped) continue;
-      if (openingSet.targetDurationSec != null) continue;
-      if (String(openingSet.loggedWeight ?? "").trim()) continue;
-
-      const previousWeight = formatPreviousWeightText(
-        resolveHistoricalLiftSetSnapshot(exercise.name, 1),
-        sessionWeightUnit,
-      );
-      // No history for this lift yet — leave it unmarked so a later snapshot
-      // load still gets a chance to fill it.
-      if (!previousWeight) continue;
-      fills.set(exercise.id, previousWeight);
-      prefilled.add(key);
-    }
-    if (fills.size === 0) return;
-
-    setExercises((prev) => {
-      const next = deepCloneExercises(prev);
-      let didPrefill = false;
-      for (const exercise of next) {
-        const weight = fills.get(exercise.id);
-        const openingSet = exercise.sets[0];
-        if (!weight || !openingSet) continue;
-        // Re-check against the freshest state — the athlete may have typed or
-        // logged between this effect deciding and React applying the update.
-        if (openingSet.completed || openingSet.skipped) continue;
-        if (String(openingSet.loggedWeight ?? "").trim()) continue;
-        openingSet.loggedWeight = weight;
-        openingSet.weightUnit = sessionWeightUnit;
-        didPrefill = true;
-      }
-      return didPrefill ? next : prev;
-    });
-  }, [
-    resolveHistoricalLiftSetSnapshot,
-    session.startedAt,
-    sessionWeightUnit,
-    exercises,
-  ]);
 
   const handleTakeWeightScanPhoto = useCallback(async () => {
       if (!accessToken) {
@@ -1234,22 +1169,6 @@ export function ActiveWorkoutScreen({
         set.weightUnit = set.weightUnit ?? sessionWeightUnit;
       }
       set.completed = true;
-
-      // Autofill: carry this set's load/reps into the next unlogged set so the
-      // athlete just taps Log next time instead of retyping. Only fill blanks —
-      // never overwrite something the athlete already entered.
-      const carryWeight = String(finalWeight).trim();
-      const carryReps = String(finalReps).trim();
-      const nextSet = exercise.sets[cursor.setIndex + 1];
-      if (nextSet && !nextSet.completed && !nextSet.skipped) {
-        if (carryWeight && !String(nextSet.loggedWeight).trim()) {
-          nextSet.loggedWeight = finalWeight;
-          nextSet.weightUnit = set.weightUnit ?? sessionWeightUnit;
-        }
-        if (carryReps && !String(nextSet.loggedReps).trim()) {
-          nextSet.loggedReps = finalReps;
-        }
-      }
 
       loggedSetLabel =
         summarizeLoggedSet(set, sessionWeightUnit) ??

@@ -179,6 +179,11 @@ function tierById(id: TierId): Tier {
   return TIERS.find((t) => t.id === id) ?? TIERS[1]!;
 }
 
+function priceToNumber(price: string): number {
+  const n = Number.parseFloat(price.replace(/[^0-9.]/g, ""));
+  return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
+}
+
 // Half-off code. Keep in sync with the backend TWOON1_HALF_OFF_CODES (the
 // server is the source of truth for what's actually charged).
 const HALF_OFF_CODE = "HALFOFF";
@@ -191,6 +196,13 @@ function halveMoney(text: string): string {
     return `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
   });
 }
+
+// Cheapest way in — sticky CTA "plans from $X".
+const LOWEST_TIER: Tier = TIERS.reduce(
+  (lowest, tier) =>
+    priceToNumber(tier.price) < priceToNumber(lowest.price) ? tier : lowest,
+  TIERS[0]!,
+);
 
 // Human date the free trial converts to a paid charge, e.g. "August 3".
 // Shown as "then $X on <date>" so the buyer knows exactly when billing starts.
@@ -479,6 +491,8 @@ export function TwoOnOnePresale({
   const [accessCode, setAccessCode] = useState<string | null>(null);
   const [stickyVisible, setStickyVisible] = useState(false);
   const heroVideoRef = useRef<HTMLVideoElement>(null);
+  // VIP Community billing toggle: monthly vs 3-month block.
+  const [vipCycle, setVipCycle] = useState<"monthly" | "quarterly">("quarterly");
 
   // Capture the return-from-checkout params into state BEFORE cleaning the URL.
   // Next patches history.replaceState to re-derive useSearchParams, so an
@@ -649,6 +663,22 @@ export function TwoOnOnePresale({
   }, []);
 
   const [modalStep, setModalStep] = useState<"plan" | "contact">("plan");
+  const openModal = useCallback(
+    (tier: TierId = DEFAULT_TIER) => {
+      trackJoinNowClicked({
+        handle: source,
+        source,
+        offer: "2on1",
+        page: "2on1_presale",
+        tier,
+        cta: "plan_card",
+      });
+      setSelectedTier(tier);
+      setModalStep("contact");
+      setModalOpen(true);
+    },
+    [source],
+  );
   const openJoin = useCallback(() => {
     trackJoinNowClicked({
       handle: source,
@@ -773,6 +803,111 @@ export function TwoOnOnePresale({
         </div>
       </section>
 
+      <section className="pricing" id="pricing">
+        <div className="wrap">
+          <span className="label sec-label">The plans</span>
+          <h2>
+            Start free. <em>Either way.</em>
+          </h2>
+          <p className="sub">
+            Both start with a {FREE_TRIAL_DAYS}-day free trial. Most people serious about
+            changing go straight to VIP.
+          </p>
+          <div className="price-grid">
+            <div className="price-card featured">
+              <div className="pname">VIP Community</div>
+              <div className="cycle" role="group" aria-label="VIP billing cycle">
+                <button
+                  type="button"
+                  className={vipCycle === "monthly" ? "on" : undefined}
+                  onClick={() => setVipCycle("monthly")}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  className={vipCycle === "quarterly" ? "on" : undefined}
+                  onClick={() => setVipCycle("quarterly")}
+                >
+                  3 months · save $125
+                </button>
+              </div>
+              <div>
+                {vipCycle === "quarterly" ? (
+                  <span
+                    style={{
+                      textDecoration: "line-through",
+                      opacity: 0.45,
+                      marginRight: 10,
+                      fontSize: 18,
+                    }}
+                  >
+                    $375
+                  </span>
+                ) : null}
+                <span className="pprice">
+                  {vipCycle === "quarterly" ? "$249.99" : "$124.99"}
+                </span>
+                <span className="pcadence">
+                  {vipCycle === "quarterly" ? "every 3 months" : "/mo"}
+                </span>
+              </div>
+              <p className="ptrial">
+                {FREE_TRIAL_DAYS} days free, then{" "}
+                {vipCycle === "quarterly" ? "about $3 a day." : "about $4 a day."}
+              </p>
+              <ul>
+                {[
+                  "Everything in The Community",
+                  "Training and nutrition built for you by Jacob and Nuno",
+                  "Rebuilt by both coaches as your results move",
+                  "Weekly 1:1 time, plus group coaching calls",
+                ].map((perk) => (
+                  <li key={perk}>{perk}</li>
+                ))}
+              </ul>
+              <CtaButton
+                onClick={() =>
+                  openModal(vipCycle === "quarterly" ? "bundle" : "coaching")
+                }
+              >
+                {vipCycle === "quarterly"
+                  ? "Start free · then $249.99 / 3 mo"
+                  : "Start free · then $124.99/mo"}
+              </CtaButton>
+            </div>
+
+            <div className="price-card">
+              <div className="pname">The Community</div>
+              <div>
+                <span className="pprice">$29.99</span>
+                <span className="pcadence">/mo</span>
+              </div>
+              <p className="ptrial">
+                {FREE_TRIAL_DAYS} days free, then about $0.99 a day.
+              </p>
+              <ul>
+                {[
+                  "Coach-built plan that adapts to your week",
+                  "Calories and macros set for you",
+                  "Set-by-set tracking, food and cardio in one place",
+                  "Both coaches in the members room",
+                ].map((perk) => (
+                  <li key={perk}>{perk}</li>
+                ))}
+              </ul>
+              <CtaButton dark onClick={() => openModal("starter")}>
+                Start free · then $29.99/mo
+              </CtaButton>
+            </div>
+          </div>
+          <p className="price-note">
+            3-session promise: do 3 sessions in your first 14 days on VIP Community.
+            Don&apos;t feel the difference? Your coaches rebuild your plan.
+          </p>
+        </div>
+      </section>
+
       <section className="results">
         <div className="wrap">
           <span className="label sec-label">Proof in the results</span>
@@ -837,8 +972,9 @@ export function TwoOnOnePresale({
       <div className={`sticky-cta${stickyVisible ? " show" : ""}`}>
         <div className="sticky-in">
           <p>
-            <b style={{ color: "#fff" }}>{FREE_TRIAL_DAYS}-day free trial</b>. Apply for
-            coaching. Cancel anytime.
+            <b style={{ color: "#fff" }}>{FREE_TRIAL_DAYS} days free</b>, then plans from{" "}
+            {LOWEST_TIER.price}
+            {LOWEST_TIER.cadence}. Cancel anytime.
           </p>
           <CtaButton onClick={openJoin}>Apply for coaching</CtaButton>
         </div>

@@ -35,12 +35,6 @@ const CARD_BG = "#1c1815";
 /** Shared iOS toolbar so number-pad / decimal-pad have a stable Done action. */
 const SET_INPUT_ACCESSORY_ID = "fitfo.workoutSetNumericDone";
 
-/** Weight nudge buttons as a 2×2 grid: adds on the top row, subtracts below. */
-const WEIGHT_NUDGE_ROWS = [
-  [5, 10],
-  [-5, -10],
-] as const;
-
 interface WorkoutSetCardProps {
   exercise: ActiveExercisePreview;
   set: ActiveSetPreview;
@@ -495,116 +489,6 @@ export default function WorkoutSetCard({
                         flex={1}
                         onFocusChange={setInputsFocused}
                       />
-                    </View>
-                    {/* Fast-entry controls under each field: weight nudges under
-                        WEIGHT, rep quick-picks under REPS. Tap instead of type. */}
-                    <View style={styles.controlsRow}>
-                      {/* 2×2 grid — adds on top, subtracts on bottom — so the
-                          weight column fills the same height as the rep column
-                          and each button gets a full-size tap target. */}
-                      <View style={styles.controlsCol}>
-                        {WEIGHT_NUDGE_ROWS.map((row) => (
-                          <View key={row.join()} style={styles.pillRow}>
-                            {row.map((delta) => (
-                              <Pressable
-                                key={delta}
-                                accessibilityRole="button"
-                                accessibilityLabel={`${delta > 0 ? "Add" : "Subtract"} ${Math.abs(delta)} ${displayWeightUnit}`}
-                                hitSlop={4}
-                                onPress={() => {
-                                  const cur = parseFloat(
-                                    String(set.loggedWeight).replace(
-                                      /[^0-9.]/g,
-                                      "",
-                                    ),
-                                  );
-                                  const fallback = parseFloat(
-                                    String(
-                                      suggestedWeightPlaceholder ?? "",
-                                    ).replace(/[^0-9.]/g, ""),
-                                  );
-                                  const base = Number.isFinite(cur)
-                                    ? cur
-                                    : Number.isFinite(fallback)
-                                      ? fallback
-                                      : 0;
-                                  const nextVal = Math.max(
-                                    0,
-                                    Math.round((base + delta) * 100) / 100,
-                                  );
-                                  onWeightChange(
-                                    sanitizeWeightInput(String(nextVal)),
-                                  );
-                                }}
-                                style={styles.adjPill}
-                              >
-                                <Text
-                                  style={styles.adjPillText}
-                                  translate={false}
-                                >
-                                  {delta > 0 ? `+${delta}` : `${delta}`}
-                                </Text>
-                              </Pressable>
-                            ))}
-                          </View>
-                        ))}
-                      </View>
-                      <View style={styles.controlsCol}>
-                        <View style={styles.pillRow}>
-                          {[6, 8, 10, 12].map((rep) => {
-                            const active =
-                              String(set.loggedReps).trim() === String(rep);
-                            return (
-                              <Pressable
-                                key={rep}
-                                accessibilityRole="button"
-                                accessibilityLabel={`${rep} reps`}
-                                hitSlop={4}
-                                onPress={() => onRepsChange(String(rep))}
-                                style={[
-                                  styles.adjPill,
-                                  active && styles.adjPillActive,
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.adjPillText,
-                                    active && styles.adjPillTextActive,
-                                  ]}
-                                  translate={false}
-                                >
-                                  {rep}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                        <View style={styles.pillRow}>
-                          {[-1, 1].map((delta) => (
-                            <Pressable
-                              key={delta}
-                              accessibilityRole="button"
-                              accessibilityLabel={`${delta > 0 ? "Add" : "Subtract"} ${Math.abs(delta)} rep`}
-                              hitSlop={4}
-                              onPress={() => {
-                                const cur = parseInt(
-                                  String(set.loggedReps).replace(/\D/g, ""),
-                                  10,
-                                );
-                                const base = Number.isFinite(cur) ? cur : 0;
-                                onRepsChange(
-                                  String(Math.max(0, base + delta)),
-                                );
-                              }}
-                              style={styles.adjPill}
-                            >
-                              <Text style={styles.adjPillText} translate={false}>
-                                {delta > 0 ? `+${delta}` : `${delta}`}
-                              </Text>
-                            </Pressable>
-                          ))}
-                        </View>
-                      </View>
                     </View>
                   </View>
                 )}
@@ -1595,41 +1479,6 @@ const styles = StyleSheet.create({
     fontSize: 23,
     letterSpacing: 0.5,
     color: "#fff",
-  },
-  controlsRow: {
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 10,
-  },
-  controlsCol: {
-    flex: 1,
-    gap: 6,
-  },
-  pillRow: {
-    flexDirection: "row",
-    gap: 7,
-  },
-  adjPill: {
-    flex: 1,
-    height: 54,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    backgroundColor: C.surfaceMuted,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  adjPillActive: {
-    borderColor: "rgba(255, 111, 34, 0.55)",
-    backgroundColor: "rgba(255, 111, 34, 0.16)",
-  },
-  adjPillText: {
-    fontFamily: F.bold,
-    fontSize: 17,
-    color: C.textPrimary,
-  },
-  adjPillTextActive: {
-    color: C.primary,
   },
   logBtnTextDisabled: {
     color: "#5b524b",

@@ -54,8 +54,11 @@ export const REACTION_LABEL: Record<ReactionKind, string> = {
   clap: "Nice work",
 };
 
-/** Visible reactions on cards/comments — keep this to one for a clean feed. */
-export const REACTION_ORDER: ReactionKind[] = ["fire"];
+/**
+ * Visible reactions on cards/comments.
+ * Empty for now — fire is hidden until we want reactions back.
+ */
+export const REACTION_ORDER: ReactionKind[] = [];
 
 /** Every kind the server may return (for totals / parsing). */
 const ALL_REACTION_KINDS: ReactionKind[] = ["fire", "flex", "clap"];

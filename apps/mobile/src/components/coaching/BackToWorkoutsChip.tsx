@@ -11,49 +11,47 @@ interface BackToWorkoutsChipProps {
   themeMode?: ThemeMode;
 }
 
-/** Shared ← Back to hub control — gray holo chip, same top-left slot on every tab. */
+/** Shared ← Hub control — gray rounded pill. */
 export function BackToWorkoutsChip({
   onPress,
   themeMode = "dark",
 }: BackToWorkoutsChipProps) {
   const theme = getTheme(themeMode);
   const isDark = theme.mode === "dark";
-  const ink = isDark ? "rgba(255,255,255,0.78)" : theme.colors.textSecondary;
-  const border = isDark ? "rgba(255,255,255,0.22)" : "rgba(15,23,42,0.14)";
-  const fill = isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.05)";
+  const ink = isDark ? "rgba(255,255,255,0.82)" : theme.colors.textSecondary;
+  const fill = isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.06)";
+  const border = isDark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.10)";
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Back to hub"
+      accessibilityLabel="Back to Hub"
       onPress={() => {
         hapticLightTap();
         onPress();
       }}
-      hitSlop={6}
+      hitSlop={8}
       style={({ pressed }) => [
-        styles.chip,
-        {
-          borderColor: border,
-          backgroundColor: fill,
-        },
+        styles.btn,
+        { backgroundColor: fill, borderColor: border },
         pressed ? styles.pressed : null,
       ]}
     >
       <Ionicons name="chevron-back" size={16} color={ink} />
-      <Text style={[styles.label, { color: ink }]}>Back to hub</Text>
+      <Text style={[styles.label, { color: ink }]}>Hub</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  chip: {
+  btn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
     alignSelf: "flex-start",
     paddingVertical: 8,
     paddingHorizontal: 12,
+    paddingLeft: 8,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
   },

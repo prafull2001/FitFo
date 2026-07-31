@@ -182,6 +182,35 @@ def run_creator_brain_single_video(
     )
 
 
+@celery_app.task(
+    name="run_creator_brain_announce_drafts",
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=30,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=2,
+)
+def run_creator_brain_announce_drafts(
+    self,
+    coach_id: str,
+    handle: str,
+    limit: int = 3,
+    force_latest: bool = False,
+):
+    """Async: draft up to 3 announcement posts from recent scraped TikToks."""
+    from app.services import creator_brain_announce
+
+    return asyncio.run(
+        creator_brain_announce.sync_announce_drafts_from_recent(
+            coach_id=coach_id,
+            handle=handle,
+            limit=limit,
+            force_latest=force_latest,
+        )
+    )
+
+
 @celery_app.task(name="reap_stale_creator_brain_jobs")
 def reap_stale_creator_brain_jobs(older_than_minutes: int = 180):
     from app.services import creator_brain_jobs_db
