@@ -43,7 +43,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const token = createAdminMagicLinkToken();
+  const now = Date.now();
+  const token = createAdminMagicLinkToken(now);
   if (!token) {
     return NextResponse.json(
       { detail: "ADMIN_SESSION_SECRET is not configured." },
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
   return NextResponse.json(
     {
       url,
-      expiresAt: adminMagicLinkExpiresAt().toISOString(),
+      expiresAt: adminMagicLinkExpiresAt(now).toISOString(),
     },
     {
       headers: {

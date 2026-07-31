@@ -77,8 +77,8 @@ export default function AdminLoginPage() {
           Dashboard access link
         </h1>
         <p className="mt-2 text-sm text-text-secondary">
-          Enter the admin password to generate a one-hour access link. The link
-          rotates on the hour and does not require typing a password again.
+          Enter the admin password to generate a one-hour access link. Each link
+          is valid for one hour from when it is generated.
         </p>
 
         {!link ? (
@@ -108,7 +108,7 @@ export default function AdminLoginPage() {
                 Valid until
               </p>
               <p className="mt-1 text-sm text-text-primary">
-                {formatExpiry(link.expiresAt)} (rotates every hour)
+                {formatExpiry(link.expiresAt)} (one hour from generation)
               </p>
             </div>
             <div>
