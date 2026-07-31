@@ -28,6 +28,9 @@ export function CoachingCheckoutForm({
   handle,
   coachId,
   cardHold = false,
+  /** When false, parent already fired checkout_started (avoids double counts). */
+  trackCheckoutOpen = true,
+  checkoutSessionId = null,
   onComplete,
 }: {
   clientSecret: string;
@@ -36,6 +39,8 @@ export function CoachingCheckoutForm({
   coachId?: string | null;
   /** Presale / card-on-file flow — fires analytics on Embedded Checkout complete. */
   cardHold?: boolean;
+  trackCheckoutOpen?: boolean;
+  checkoutSessionId?: string | null;
   onComplete?: () => void;
 }) {
   const stripePromise = useMemo(
@@ -45,20 +50,41 @@ export function CoachingCheckoutForm({
 
   // EmbeddedCheckoutProvider forbids changing onComplete after mount — keep a
   // stable options object and read the latest handlers from a ref.
-  const completeRef = useRef({ cardHold, handle, coachId, onComplete });
-  completeRef.current = { cardHold, handle, coachId, onComplete };
+  const completeRef = useRef({
+    cardHold,
+    handle,
+    coachId,
+    checkoutSessionId,
+    onComplete,
+  });
+  completeRef.current = {
+    cardHold,
+    handle,
+    coachId,
+    checkoutSessionId,
+    onComplete,
+  };
 
   useEffect(() => {
-    trackCheckoutStarted({
-      handle,
-      // Keep `source` in sync with landing attribution so the admin funnel's
-      // source filter doesn't drop embedded-checkout opens.
-      source: handle ?? undefined,
-      coach_id: coachId,
-      flow: cardHold ? "card_hold" : "paid",
-    });
+    if (trackCheckoutOpen) {
+      trackCheckoutStarted({
+        handle,
+        // Keep `source` in sync with landing attribution so the admin funnel's
+        // source filter doesn't drop embedded-checkout opens.
+        source: handle ?? undefined,
+        creator_slug: handle ?? undefined,
+        coach_id: coachId,
+        flow: cardHold ? "card_hold" : "paid",
+        ...(checkoutSessionId
+          ? {
+              checkout_session_id: checkoutSessionId,
+              session_id: checkoutSessionId,
+            }
+          : {}),
+      });
+    }
     trackReferralFormStep(readReferralCode(), "stripe_embedded");
-  }, [handle, coachId, cardHold]);
+  }, [handle, coachId, cardHold, trackCheckoutOpen, checkoutSessionId]);
 
   const options = useMemo(
     () => ({
@@ -69,8 +95,16 @@ export function CoachingCheckoutForm({
         if (ctx.cardHold) {
           trackCardHoldPaymentCompleted({
             handle: ctx.handle,
+            source: ctx.handle ?? undefined,
+            creator_slug: ctx.handle ?? undefined,
             coach_id: ctx.coachId,
             flow: "card_hold",
+            ...(ctx.checkoutSessionId
+              ? {
+                  checkout_session_id: ctx.checkoutSessionId,
+                  session_id: ctx.checkoutSessionId,
+                }
+              : {}),
           });
         }
         ctx.onComplete?.();

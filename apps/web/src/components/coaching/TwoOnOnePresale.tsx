@@ -25,7 +25,6 @@ import {
   trackApplyPlanSelected,
   trackCheckoutStarted,
   trackCardHoldPaymentCompleted,
-  trackEmailPhoneCaptured,
   trackJoinNowClicked,
   trackLandingPageOpened,
 } from "@/lib/analytics";
@@ -540,10 +539,13 @@ export function TwoOnOnePresale({
         trackCardHoldPaymentCompleted({
           handle: source,
           source,
+          creator_slug: source,
           offer: "2on1",
           page: "2on1_presale",
           flow: "paid",
-          ...(sessionId ? { session_id: sessionId } : {}),
+          ...(sessionId
+            ? { checkout_session_id: sessionId, session_id: sessionId }
+            : {}),
           ...(contact.email ? { email: contact.email } : {}),
           ...(contact.name ? { name: contact.name } : {}),
         });
@@ -590,15 +592,15 @@ export function TwoOnOnePresale({
     };
   }, [pollSessionId]);
 
-  // Fire the page-view exactly once per load. Without this guard, React Strict
-  // Mode (dev) double-invokes the effect and a single visit logs two views,
-  // inflating the top of the funnel. A real refresh is a new load, so it
-  // correctly counts again.
-  const landingTrackedRef = useRef(false);
+  // Funnel landing_viewed is deduped in analytics (sessionStorage + $insert_id).
   useEffect(() => {
-    if (landingTrackedRef.current) return;
-    landingTrackedRef.current = true;
-    trackLandingPageOpened("2on1_presale", { handle: source, source, offer: "2on1", live: true });
+    trackLandingPageOpened("2on1_presale", {
+      handle: source,
+      source,
+      creator_slug: source,
+      offer: "2on1",
+      live: true,
+    });
   }, [source]);
 
   useEffect(() => {
@@ -668,6 +670,7 @@ export function TwoOnOnePresale({
       trackJoinNowClicked({
         handle: source,
         source,
+        creator_slug: source,
         offer: "2on1",
         page: "2on1_presale",
         tier,
@@ -683,6 +686,7 @@ export function TwoOnOnePresale({
     trackJoinNowClicked({
       handle: source,
       source,
+      creator_slug: source,
       offer: "2on1",
       page: "2on1_presale",
       cta: "join_now",
@@ -1052,13 +1056,11 @@ function PresaleModal({
   const [session, setSession] = useState<{
     clientSecret: string;
     publishableKey: string;
+    sessionId?: string | null;
   } | null>(null);
   const [code, setCode] = useState("");
   const [codeApplied, setCodeApplied] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
-  // Fire contact_captured / checkout_started at most once per opened checkout,
-  // so a retry after a transient error can't double-count the contact step.
-  const contactCapturedRef = useRef(false);
 
   const country =
     COUNTRIES.find((c) => c.code === countryCode) ?? COUNTRIES[0];
@@ -1190,6 +1192,7 @@ function PresaleModal({
       trackApplyBasicsCompleted({
         handle: source,
         source,
+        creator_slug: source,
         offer: "2on1",
         page: "2on1_presale",
         email: trimmedEmail,
@@ -1201,9 +1204,12 @@ function PresaleModal({
     } else if (applyStep === 2) {
       persistApplyProgress("why");
     } else if (applyStep === 3) {
+      // Radio auto-advance already fires application_completed; Continue path
+      // reuses the same deduped helper so retries do not double-count.
       trackApplyApplicationCompleted({
         handle: source,
         source,
+        creator_slug: source,
         offer: "2on1",
         page: "2on1_presale",
         why: why.trim(),
@@ -1236,6 +1242,7 @@ function PresaleModal({
     trackApplyPlanSelected({
       handle: source,
       source,
+      creator_slug: source,
       offer: "2on1",
       page: "2on1_presale",
       tier: nextTier,
@@ -1269,40 +1276,45 @@ function PresaleModal({
           commitment,
         },
       });
-      if (!contactCapturedRef.current) {
-        contactCapturedRef.current = true;
-        identifyCheckoutContact({
-          email: trimmedEmail,
-          phone: e164,
-          name: name.trim() || null,
-        });
-        try {
-          window.sessionStorage.setItem(
-            CHECKOUT_CONTACT_KEY,
-            JSON.stringify({
-              email: trimmedEmail,
-              name: name.trim() || undefined,
-              phone: e164,
-              why: why.trim(),
-              struggle,
-            }),
-          );
-        } catch {
-          /* private mode / quota */
-        }
-        trackEmailPhoneCaptured({
-          handle: source,
-          source,
-          offer: "2on1",
-          page: "2on1_presale",
-          tier: nextTier,
-          has_email: true,
-          has_phone: true,
-          email: trimmedEmail,
-          name: name.trim() || undefined,
-        });
-        trackCheckoutStarted({ handle: source, source, offer: "2on1", tier: nextTier });
+      // Contact was already submitted on basics — do not re-fire contact_submitted
+      // here (that was inflating "contacts" vs unique people). Persist identity
+      // for the success page, then fire checkout_started once per session_id.
+      identifyCheckoutContact({
+        email: trimmedEmail,
+        phone: e164,
+        name: name.trim() || null,
+      });
+      try {
+        window.sessionStorage.setItem(
+          CHECKOUT_CONTACT_KEY,
+          JSON.stringify({
+            email: trimmedEmail,
+            name: name.trim() || undefined,
+            phone: e164,
+            why: why.trim(),
+            struggle,
+          }),
+        );
+      } catch {
+        /* private mode / quota */
       }
+      const checkoutSessionId =
+        typeof checkout.session_id === "string" ? checkout.session_id : null;
+      trackCheckoutStarted({
+        handle: source,
+        source,
+        creator_slug: source,
+        offer: "2on1",
+        page: "2on1_presale",
+        tier: nextTier,
+        email: trimmedEmail,
+        ...(checkoutSessionId
+          ? {
+              checkout_session_id: checkoutSessionId,
+              session_id: checkoutSessionId,
+            }
+          : {}),
+      });
       if (checkout.checkout_url) {
         window.location.href = checkout.checkout_url;
         return;
@@ -1314,6 +1326,7 @@ function PresaleModal({
       setSession({
         clientSecret: checkout.client_secret,
         publishableKey: checkout.publishable_key,
+        sessionId: checkoutSessionId,
       });
       setStep("checkout");
     } catch (err) {
@@ -1449,6 +1462,9 @@ function PresaleModal({
                   clientSecret={session.clientSecret}
                   publishableKey={session.publishableKey}
                   handle={source}
+                  checkoutSessionId={session.sessionId}
+                  // checkout_started already fired when the session was created
+                  trackCheckoutOpen={false}
                 />
               </div>
               <button
@@ -1608,6 +1624,7 @@ function PresaleModal({
                             trackApplyApplicationCompleted({
                               handle: source,
                               source,
+                              creator_slug: source,
                               offer: "2on1",
                               page: "2on1_presale",
                               why: why.trim(),

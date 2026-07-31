@@ -3082,6 +3082,29 @@ def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
         phone=phone, subscription_id=subscription_id, email=email
     )
 
+    # Authoritative funnel terminals (deduped vs client via $insert_id).
+    if session_id:
+        from app.services import coaching_funnel_analytics
+
+        distinct = email or phone
+        tier = (metadata.get("tier") or "").strip() or None
+        coaching_funnel_analytics.capture_checkout_completed(
+            distinct_id=distinct,
+            creator_slug=source,
+            checkout_session_id=str(session_id),
+            subscription_id=subscription_id,
+            tier=tier,
+            email=email,
+        )
+        coaching_funnel_analytics.capture_trial_started(
+            distinct_id=distinct,
+            creator_slug=source,
+            checkout_session_id=str(session_id),
+            subscription_id=subscription_id,
+            tier=tier,
+            email=email,
+        )
+
 
 def _maybe_send_2on1_presale_confirmation_email(
     *,
@@ -3312,6 +3335,25 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
         name=name,
     )
 
+    if session_id:
+        from app.services import coaching_funnel_analytics
+
+        distinct = cleaned_email or phone
+        coaching_funnel_analytics.capture_checkout_completed(
+            distinct_id=distinct,
+            creator_slug=source,
+            checkout_session_id=str(session_id),
+            subscription_id=subscription_id,
+            email=cleaned_email,
+        )
+        coaching_funnel_analytics.capture_trial_started(
+            distinct_id=distinct,
+            creator_slug=source,
+            checkout_session_id=str(session_id),
+            subscription_id=subscription_id,
+            email=cleaned_email,
+        )
+
 
 def fulfill_2on1_presale_launch_charge(invoice: Mapping[str, Any]) -> bool:
     """Stamp a 2:1 presale lead paid when their trialing sub's first invoice clears."""
@@ -3359,6 +3401,38 @@ def fulfill_2on1_presale_launch_charge(invoice: Mapping[str, Any]) -> bool:
         email = str(raw_invoice_email).strip().lower()
 
     launch.record_launch_paid(phone=phone, subscription_id=sub_id, email=email)
+
+    from app.services import coaching_funnel_analytics
+
+    lead_source = "jacob-and-nuno"
+    checkout_session_id: Optional[str] = None
+    if rows:
+        try:
+            lead_row = (
+                get_coaching_supabase()
+                .table("coaching_2on1_presale_leads")
+                .select("source, stripe_checkout_session_id")
+                .eq("launch_subscription_id", sub_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if lead_row:
+                lead_source = (
+                    str(lead_row[0].get("source") or "").strip() or lead_source
+                )
+                raw_cs = lead_row[0].get("stripe_checkout_session_id")
+                checkout_session_id = str(raw_cs).strip() if raw_cs else None
+        except Exception:  # noqa: BLE001
+            pass
+    coaching_funnel_analytics.capture_subscription_activated(
+        distinct_id=(email or phone or sub_id),
+        creator_slug=lead_source,
+        subscription_id=sub_id,
+        checkout_session_id=checkout_session_id,
+        email=email,
+    )
     return True
 
 

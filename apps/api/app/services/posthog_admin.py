@@ -192,46 +192,68 @@ _FUNNEL_STEPS: list[dict[str, Any]] = [
     {
         "event": "landing_page_opened",
         "label": "Page views",
-        "aliases": ["landing_page_opened"],
+        # Canonical: landing_viewed. Keep legacy name as the step key so the
+        # admin UI / existing HogQL consumers stay stable.
+        "aliases": ["landing_viewed", "landing_page_opened"],
         "kind": "ordered",
         "require_source": True,
     },
     {
         "event": "join_now_clicked",
         "label": "Apply / Join clicked",
-        "aliases": ["join_now_clicked", "checkout_cta_clicked", "apply_started"],
+        "aliases": [
+            "apply_clicked",
+            "join_now_clicked",
+            "checkout_cta_clicked",
+            "apply_started",
+        ],
         "kind": "intent",
         "require_source": True,
     },
     {
         "event": "contact_captured",
         "label": "Basics / contact",
-        "aliases": ["contact_captured", "email_phone_captured", "apply_basics_completed"],
+        "aliases": [
+            "contact_submitted",
+            "contact_captured",
+            "email_phone_captured",
+            "apply_basics_completed",
+        ],
         "kind": "ordered",
         "require_source": True,
     },
     {
         "event": "apply_application_completed",
         "label": "Application completed",
-        "aliases": ["apply_application_completed", "presale_quiz_completed"],
+        "aliases": [
+            "application_completed",
+            "apply_application_completed",
+            "presale_quiz_completed",
+        ],
         "kind": "ordered",
         "require_source": True,
     },
     {
         "event": "checkout_started",
         "label": "Checkout started",
-        "aliases": ["checkout_started", "apply_plan_selected"],
+        # Do NOT alias apply_plan_selected — choosing a plan is not checkout.
+        "aliases": ["checkout_started", "checkout_opened"],
         "kind": "ordered",
         "require_source": True,
     },
     {
         "event": "free_trial_started",
         "label": "Started free trial",
-        # purchase_completed is the legacy paid-checkout event; free_trial_started
-        # is the canonical name going forward. Do NOT also list
-        # card_hold_payment_completed — it fires alongside purchase_completed and
-        # would double the event readout.
-        "aliases": ["free_trial_started", "purchase_completed"],
+        # Canonical: trial_started (+ checkout_completed). Do NOT also list
+        # card_hold_payment_completed — it fires alongside trial and would
+        # double the people readout if both were counted as separate events
+        # for the same person in raw event totals (people funnel uses min ts).
+        "aliases": [
+            "trial_started",
+            "free_trial_started",
+            # Legacy paid-checkout event (still mirrored next to trial_started).
+            "purchase_completed",
+        ],
         "kind": "ordered",
         "require_source": True,
     },
