@@ -1864,6 +1864,51 @@ def fetch_total_user_count() -> int:
     return int(result.count or 0)
 
 
+def fetch_public_featured_users(*, limit: int = 12) -> List[Dict[str, Any]]:
+    """Public display cards for onboarding social proof (avatar + name only)."""
+    capped = max(1, min(int(limit), 24))
+    # Over-fetch so we can drop rows without a usable photo URL.
+    fetch_limit = min(capped * 3, 72)
+    supa = get_supabase()
+    try:
+        result = (
+            supa.table("profiles")
+            .select("id, username, full_name, avatar_url")
+            .not_.is_("avatar_url", "null")
+            .order("updated_at", desc=True)
+            .limit(fetch_limit)
+            .execute()
+        )
+    except Exception:
+        return []
+
+    users: List[Dict[str, Any]] = []
+    for row in result.data or []:
+        if not isinstance(row, dict):
+            continue
+        avatar = str(row.get("avatar_url") or "").strip()
+        if not avatar.startswith(("http://", "https://")):
+            continue
+        user_id = str(row.get("id") or "").strip()
+        if not user_id:
+            continue
+        username = str(row.get("username") or "").strip() or None
+        full_name = str(row.get("full_name") or "").strip() or None
+        if not username and not full_name:
+            continue
+        users.append(
+            {
+                "id": user_id,
+                "username": username,
+                "full_name": full_name,
+                "avatar_url": avatar,
+            }
+        )
+        if len(users) >= capped:
+            break
+    return users
+
+
 def list_user_friends(user_id: str) -> List[Dict[str, Any]]:
     """Friends this user added, newest first, with profile display fields."""
     supa = get_supabase()

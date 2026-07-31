@@ -79,6 +79,26 @@ class PublicCacheHeaderTests(unittest.TestCase):
         self.assertEqual(body["top_streaks"][0]["current_streak_days"], 50)
 
     @patch(
+        "app.routers.app_config.supabase_db.fetch_public_featured_users",
+        return_value=[
+            {
+                "id": "u1",
+                "username": "jacob",
+                "full_name": "Jacob Oestreicher",
+                "avatar_url": "https://www.fitfo.app/assets/team/jacob1.jpeg",
+            }
+        ],
+    )
+    def test_app_users_sets_cache_control(self, _users) -> None:
+        from app.services.http_cache import CACHE_APP_USERS
+
+        resp = self.client.get("/app/users?limit=6")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("cache-control"), CACHE_APP_USERS)
+        body = resp.json()
+        self.assertEqual(body["users"][0]["username"], "jacob")
+
+    @patch(
         "app.services.coaching_public.list_public_coaches",
         return_value=[{"id": "c1", "handle": "coach"}],
     )

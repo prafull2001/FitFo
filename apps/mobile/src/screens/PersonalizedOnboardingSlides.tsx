@@ -1,5 +1,4 @@
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
@@ -14,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Line, Polygon } from "react-native-svg";
 
 import { Text } from "../components/LocalizedText";
+import { OnboardingAmbientGradient } from "../components/OnboardingAmbientGradient";
 import { F } from "../lib/fonts";
 import {
   TRAINING_PROFILE_AXES,
@@ -36,7 +36,7 @@ export interface PersonalityQuizQuestion {
   options: Array<{
     icon: keyof typeof Ionicons.glyphMap;
     label: string;
-    sub: string;
+    sub?: string;
     value: string;
   }>;
   subtitle: string;
@@ -47,31 +47,27 @@ export const PERSONALITY_QUIZ_QUESTIONS: PersonalityQuizQuestion[] = [
   {
     code: "ENERGY",
     key: "energyWindow",
-    title: "When do you feel strongest?",
-    subtitle: "We will place demanding sessions where your energy is most reliable.",
+    title: "Best energy?",
+    subtitle: "Hard sessions go here.",
     options: [
       {
         icon: "sunny-outline",
         label: "Morning",
-        sub: "I like to win the day early.",
         value: "morning",
       },
       {
         icon: "partly-sunny-outline",
         label: "Midday",
-        sub: "I build momentum after I get moving.",
         value: "midday",
       },
       {
         icon: "moon-outline",
         label: "Evening",
-        sub: "I come alive later in the day.",
         value: "evening",
       },
       {
         icon: "shuffle-outline",
-        label: "It changes",
-        sub: "My schedule is different every week.",
+        label: "It varies",
         value: "varies",
       },
     ],
@@ -208,7 +204,7 @@ export const PERSONALITY_QUIZ_QUESTIONS: PersonalityQuizQuestion[] = [
 
 function getEdgeStyle(insets: { top: number; bottom: number }) {
   return {
-    paddingTop: EDGE_PAD + (Platform.OS === "android" ? insets.top : 0),
+    paddingTop: EDGE_PAD + insets.top,
     paddingBottom: EDGE_PAD + insets.bottom,
   };
 }
@@ -319,11 +315,26 @@ function SlideScaffold({
   const styles = useMemo(() => createStyles(themeMode), [themeMode]);
   return (
     <View style={[styles.slide, { width }]}>
+      <OnboardingAmbientGradient />
       <View style={[styles.slideInner, getEdgeStyle(insets)]}>
         <OnboardingProgress code={code} current={current} styles={styles} total={total} />
         <View style={styles.header}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.subtitle}>{subtitle}</Text>
+          <Text
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
+            numberOfLines={1}
+            style={styles.title}
+          >
+            {title}
+          </Text>
+          <Text
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            numberOfLines={1}
+            style={styles.subtitle}
+          >
+            {subtitle}
+          </Text>
         </View>
         <ScrollView
           contentContainerStyle={styles.bodyContent}
@@ -368,6 +379,7 @@ export function PersonalityQuizSlide({
   const styles = useMemo(() => createStyles(themeMode), [themeMode]);
   return (
     <View style={[styles.slide, { width }]}>
+      <OnboardingAmbientGradient />
       <View style={[styles.slideInner, getEdgeStyle(insets)]}>
         <OnboardingProgress
           code={question.code}
@@ -376,8 +388,24 @@ export function PersonalityQuizSlide({
           total={totalSteps}
         />
         <View style={styles.header}>
-          <Text style={styles.title}>{question.title}</Text>
-          <Text style={styles.subtitle}>{question.subtitle}</Text>
+          <Text
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
+            numberOfLines={1}
+            style={styles.title}
+          >
+            {question.title}
+          </Text>
+          {question.subtitle.trim() ? (
+            <Text
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+              numberOfLines={1}
+              style={styles.subtitle}
+            >
+              {question.subtitle}
+            </Text>
+          ) : null}
         </View>
         <ScrollView
           contentContainerStyle={styles.quizOptions}
@@ -397,21 +425,25 @@ export function PersonalityQuizSlide({
                   pressed ? styles.pressed : null,
                 ]}
               >
-                <View
-                  style={[
-                    styles.quizIcon,
-                    active ? styles.quizIconActive : null,
-                  ]}
-                >
+                <View style={styles.quizIcon}>
                   <Ionicons
-                    color={active ? styles.palette.buttonText : styles.palette.accent}
+                    color={active ? styles.palette.accent : styles.palette.textMuted}
                     name={option.icon}
-                    size={20}
+                    size={18}
                   />
                 </View>
                 <View style={styles.quizCopy}>
-                  <Text style={styles.quizLabel}>{option.label}</Text>
-                  <Text style={styles.quizSub}>{option.sub}</Text>
+                  <Text
+                    style={[
+                      styles.quizLabel,
+                      active ? styles.quizLabelActive : null,
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                  {option.sub?.trim() ? (
+                    <Text style={styles.quizSub}>{option.sub}</Text>
+                  ) : null}
                 </View>
                 <View
                   style={[
@@ -423,7 +455,7 @@ export function PersonalityQuizSlide({
                     <Ionicons
                       color={styles.palette.buttonText}
                       name="checkmark"
-                      size={13}
+                      size={11}
                     />
                   ) : null}
                 </View>
@@ -441,6 +473,12 @@ export function PersonalityQuizSlide({
     </View>
   );
 }
+
+const BUILDING_LINES = [
+  "Reading your training rhythm",
+  "Mapping your motivation",
+  "Building your profile",
+] as const;
 
 export function ProfileBuildingSlide({
   back,
@@ -461,35 +499,124 @@ export function ProfileBuildingSlide({
 }) {
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(themeMode), [themeMode]);
-  const [stage, setStage] = useState(0);
-  const progress = [20, 55, 100][stage];
+  const [displayPercent, setDisplayPercent] = useState(0);
+  const [stage, setStage] = useState(-1);
+  const [ready, setReady] = useState(false);
+  const progressAnim = useRef(new Animated.Value(0)).current;
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const lineAnims = useRef(
+    BUILDING_LINES.map(() => ({
+      opacity: new Animated.Value(0),
+      rise: new Animated.Value(14),
+      underline: new Animated.Value(0),
+    })),
+  ).current;
+  const barWidth = progressAnim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ["0%", "100%"],
+  });
 
   useEffect(() => {
     if (!isActive) {
-      setStage(0);
+      progressAnim.setValue(0);
+      fadeAnim.setValue(0);
+      lineAnims.forEach(({ opacity, rise, underline }) => {
+        opacity.setValue(0);
+        rise.setValue(14);
+        underline.setValue(0);
+      });
+      setDisplayPercent(0);
+      setStage(-1);
+      setReady(false);
       return;
     }
-    const timers = [
-      setTimeout(() => setStage(1), 650),
-      setTimeout(() => setStage(2), 1550),
-    ];
-    return () => timers.forEach(clearTimeout);
-  }, [isActive]);
 
-  const tasks = [
-    "Reading your training rhythm",
-    "Mapping your motivation",
-    "Building your profile",
-  ];
+    const listenerId = progressAnim.addListener(({ value }) => {
+      setDisplayPercent(Math.round(value));
+    });
+
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 420,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+
+    const run = Animated.sequence([
+      Animated.timing(progressAnim, {
+        toValue: 34,
+        duration: 700,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }),
+      Animated.timing(progressAnim, {
+        toValue: 68,
+        duration: 800,
+        easing: Easing.inOut(Easing.cubic),
+        useNativeDriver: false,
+      }),
+      Animated.timing(progressAnim, {
+        toValue: 100,
+        duration: 900,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }),
+    ]);
+
+    const revealLine = (index: number) => {
+      const anim = lineAnims[index];
+      if (!anim) return;
+      Animated.parallel([
+        Animated.timing(anim.opacity, {
+          toValue: 1,
+          duration: 480,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(anim.rise, {
+          toValue: 0,
+          duration: 520,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(anim.underline, {
+          toValue: 1,
+          duration: 560,
+          delay: 120,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: false,
+        }),
+      ]).start();
+    };
+
+    const stageTimers = [
+      setTimeout(() => {
+        setStage(0);
+        revealLine(0);
+      }, 180),
+      setTimeout(() => {
+        setStage(1);
+        revealLine(1);
+      }, 900),
+      setTimeout(() => {
+        setStage(2);
+        revealLine(2);
+      }, 1700),
+      setTimeout(() => setReady(true), 2500),
+    ];
+
+    run.start();
+
+    return () => {
+      progressAnim.removeListener(listenerId);
+      run.stop();
+      stageTimers.forEach(clearTimeout);
+    };
+  }, [fadeAnim, isActive, lineAnims, progressAnim]);
 
   return (
     <View style={[styles.slide, { width }]}>
-      <LinearGradient
-        colors={["rgba(255,111,34,0.20)", "rgba(0,0,0,0)", "rgba(255,111,34,0.08)"]}
-        end={{ x: 1, y: 1 }}
-        start={{ x: 0, y: 0 }}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <OnboardingAmbientGradient />
       <View style={[styles.slideInner, getEdgeStyle(insets)]}>
         <OnboardingProgress
           code="PROFILE"
@@ -497,53 +624,71 @@ export function ProfileBuildingSlide({
           styles={styles}
           total={totalSteps}
         />
-        <View style={styles.buildingBody}>
-          <View style={styles.brandMark}>
-            <Ionicons color={styles.palette.accent} name="analytics" size={24} />
-          </View>
-          <Text style={styles.buildingPercent}>{progress}%</Text>
+        <Animated.View style={[styles.buildingBody, { opacity: fadeAnim }]}>
+          <Text style={styles.buildingPercent}>{displayPercent}%</Text>
           <Text style={styles.buildingTitle}>Building your FitFo profile</Text>
-          <Text style={styles.buildingSubtitle}>
+          <Text
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            numberOfLines={1}
+            style={styles.buildingSubtitle}
+          >
             Your answers are becoming a practical training strategy.
           </Text>
           <View style={styles.buildingTrack}>
-            <View style={[styles.buildingFill, { width: `${progress}%` }]} />
+            <Animated.View style={[styles.buildingFill, { width: barWidth }]} />
           </View>
-          <View style={styles.taskList}>
-            {tasks.map((task, taskIndex) => {
-              const complete = taskIndex <= stage;
+
+          <View style={styles.verseList}>
+            {BUILDING_LINES.map((line, index) => {
+              const anim = lineAnims[index]!;
+              const underlineWidth = anim.underline.interpolate({
+                inputRange: [0, 1],
+                outputRange: ["0%", "100%"],
+              });
+              const live = index === stage && !ready;
               return (
-                <View key={task} style={styles.taskRow}>
-                  <View
-                    style={[
-                      styles.taskCheck,
-                      complete ? styles.taskCheckComplete : null,
-                    ]}
-                  >
-                    {complete ? (
-                      <Ionicons
-                        color={styles.palette.buttonText}
-                        name="checkmark"
-                        size={12}
-                      />
-                    ) : null}
-                  </View>
-                  <Text
-                    style={[
-                      styles.taskText,
-                      complete ? styles.taskTextComplete : null,
-                    ]}
-                  >
-                    {task}
+                <Animated.View
+                  key={line}
+                  style={[
+                    styles.verseRow,
+                    {
+                      opacity: anim.opacity,
+                      transform: [{ translateY: anim.rise }],
+                    },
+                  ]}
+                >
+                  <Text translate={false} style={styles.verseGhost}>
+                    {index + 1}
                   </Text>
-                </View>
+                  <View style={styles.verseCopy}>
+                    <Text
+                      style={[
+                        styles.verseText,
+                        live ? styles.verseTextLive : null,
+                        index <= stage ? styles.verseTextOn : null,
+                      ]}
+                    >
+                      {line}
+                    </Text>
+                    <View style={styles.verseRuleTrack}>
+                      <Animated.View
+                        style={[
+                          styles.verseRule,
+                          live ? styles.verseRuleLive : null,
+                          { width: underlineWidth },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                </Animated.View>
               );
             })}
           </View>
-        </View>
+        </Animated.View>
         <Footer
           back={back}
-          canContinue={stage === 2}
+          canContinue={ready}
           continueLabel="Reveal my profile"
           next={next}
           styles={styles}
@@ -572,77 +717,106 @@ function RadarChart({
   profile: TrainingProfile;
   styles: ReturnType<typeof createStyles>;
 }) {
-  const size = 230;
-  const center = size / 2;
-  const radius = 84;
+  const chartSize = 210;
+  const center = chartSize / 2;
+  const radius = 78;
+  const labelBand = 34;
+  const wrapSize = chartSize + labelBand * 2;
+  const wrapCenter = wrapSize / 2;
+  const labelRadius = radius + 22;
+  const labelBox = 84;
   const outerValues = TRAINING_PROFILE_AXES.map(() => 1);
   const scoreValues = TRAINING_PROFILE_AXES.map(
     (axis) => profile.scores[axis.key] / 100,
   );
 
   return (
-    <View style={styles.radarWrap}>
-      <Svg height={size} width={size}>
-        {[0.33, 0.66, 1].map((ring) => (
-          <Polygon
-            key={ring}
-            fill="transparent"
-            points={polygonPoints(outerValues.map(() => ring), radius, center)}
-            stroke={styles.palette.radarGrid}
-            strokeWidth={1}
-          />
-        ))}
-        {TRAINING_PROFILE_AXES.map((axis, index) => {
-          const angle =
-            -Math.PI / 2 + (index * Math.PI * 2) / TRAINING_PROFILE_AXES.length;
-          return (
-            <Line
-              key={axis.key}
+    <View style={[styles.radarWrap, { height: wrapSize, width: wrapSize }]}>
+      <View
+        style={[
+          styles.radarChart,
+          {
+            height: chartSize,
+            left: labelBand,
+            top: labelBand,
+            width: chartSize,
+          },
+        ]}
+      >
+        <Svg height={chartSize} width={chartSize}>
+          {[0.33, 0.66, 1].map((ring) => (
+            <Polygon
+              key={ring}
+              fill="transparent"
+              points={polygonPoints(
+                outerValues.map(() => ring),
+                radius,
+                center,
+              )}
               stroke={styles.palette.radarGrid}
               strokeWidth={1}
-              x1={center}
-              x2={center + Math.cos(angle) * radius}
-              y1={center}
-              y2={center + Math.sin(angle) * radius}
             />
-          );
-        })}
-        <Polygon
-          fill={styles.palette.radarFill}
-          points={polygonPoints(scoreValues, radius, center)}
-          stroke={styles.palette.accent}
-          strokeLinejoin="round"
-          strokeWidth={3}
-        />
-        {scoreValues.map((value, index) => {
-          const angle =
-            -Math.PI / 2 + (index * Math.PI * 2) / scoreValues.length;
-          return (
-            <Circle
-              key={TRAINING_PROFILE_AXES[index].key}
-              cx={center + Math.cos(angle) * radius * value}
-              cy={center + Math.sin(angle) * radius * value}
-              fill={styles.palette.accent}
-              r={4}
-            />
-          );
-        })}
-      </Svg>
-      <View style={styles.radarAxisTop}>
-        <Text style={styles.radarAxisLabel}>Consistency</Text>
+          ))}
+          {TRAINING_PROFILE_AXES.map((axis, index) => {
+            const angle =
+              -Math.PI / 2 +
+              (index * Math.PI * 2) / TRAINING_PROFILE_AXES.length;
+            return (
+              <Line
+                key={axis.key}
+                stroke={styles.palette.radarGrid}
+                strokeWidth={1}
+                x1={center}
+                x2={center + Math.cos(angle) * radius}
+                y1={center}
+                y2={center + Math.sin(angle) * radius}
+              />
+            );
+          })}
+          <Polygon
+            fill={styles.palette.radarFill}
+            points={polygonPoints(scoreValues, radius, center)}
+            stroke={styles.palette.accent}
+            strokeLinejoin="round"
+            strokeWidth={3}
+          />
+          {scoreValues.map((value, index) => {
+            const angle =
+              -Math.PI / 2 + (index * Math.PI * 2) / scoreValues.length;
+            return (
+              <Circle
+                key={TRAINING_PROFILE_AXES[index]!.key}
+                cx={center + Math.cos(angle) * radius * value}
+                cy={center + Math.sin(angle) * radius * value}
+                fill={styles.palette.accent}
+                r={4}
+              />
+            );
+          })}
+        </Svg>
       </View>
-      <View style={styles.radarAxisRightTop}>
-        <Text style={styles.radarAxisLabel}>Drive</Text>
-      </View>
-      <View style={styles.radarAxisRightBottom}>
-        <Text style={styles.radarAxisLabel}>Structure</Text>
-      </View>
-      <View style={styles.radarAxisLeftBottom}>
-        <Text style={styles.radarAxisLabel}>Recovery</Text>
-      </View>
-      <View style={styles.radarAxisLeftTop}>
-        <Text style={styles.radarAxisLabel}>Support</Text>
-      </View>
+      {TRAINING_PROFILE_AXES.map((axis, index) => {
+        const angle =
+          -Math.PI / 2 + (index * Math.PI * 2) / TRAINING_PROFILE_AXES.length;
+        const x = wrapCenter + Math.cos(angle) * labelRadius;
+        const y = wrapCenter + Math.sin(angle) * labelRadius;
+        return (
+          <View
+            key={axis.key}
+            pointerEvents="none"
+            style={[
+              styles.radarAxisLabelWrap,
+              {
+                left: x - labelBox / 2,
+                top: y - 8,
+                width: labelBox,
+              },
+            ]}
+          >
+            <Text style={styles.radarAxisLabel}>{axis.label}</Text>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -695,10 +869,7 @@ export function TrainingProfileRevealSlide({
 
   return (
     <View style={[styles.slide, { width }]}>
-      <LinearGradient
-        colors={["rgba(255,64,32,0.18)", "rgba(0,0,0,0)", "rgba(255,111,34,0.10)"]}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <OnboardingAmbientGradient />
       <View style={[styles.slideInner, getEdgeStyle(insets)]}>
         <OnboardingProgress
           code="REVEAL"
@@ -777,7 +948,7 @@ export function BeforeAfterSlide({
       continueLabel="Build this for me"
       current={currentStep}
       next={next}
-      subtitle="A practical picture of what could change when your plan fits your life."
+      subtitle="What can change when your plan fits your life."
       themeMode={themeMode}
       title="From friction to momentum."
       total={totalSteps}
@@ -812,8 +983,10 @@ export function BeforeAfterSlide({
         <Text style={styles.directionEyebrow}>A REALISTIC 4-WEEK DIRECTION</Text>
         <View style={styles.directionChart}>
           <View style={styles.directionLineMuted} />
-          <View style={styles.directionLineAccent} />
-          <View style={styles.directionDot} />
+          <View style={styles.directionAccentTrack}>
+            <View style={styles.directionLineAccent} />
+            <View style={styles.directionDot} />
+          </View>
         </View>
         <Text style={styles.directionCopy}>
           Less deciding. More useful sessions completed.
@@ -847,23 +1020,23 @@ export function TrainingMethodSlide({
   }> = [
     {
       icon: "trending-up-outline",
-      title: "Progressive challenge",
-      body: "Build training stress gradually instead of guessing.",
+      title: "Progression",
+      body: "Load builds gradually.",
     },
     {
       icon: "bed-outline",
-      title: "Recovery-aware planning",
-      body: "Rest and training volume work together.",
+      title: "Recovery",
+      body: "Rest is part of the plan.",
     },
     {
       icon: "repeat-outline",
-      title: "Fast feedback loops",
-      body: "Logs and check-ins keep the plan grounded in what happened.",
+      title: "Feedback",
+      body: "Logs keep it honest.",
     },
     {
       icon: "calendar-outline",
-      title: "Consistency by design",
-      body: "A realistic schedule beats a perfect plan you cannot repeat.",
+      title: "Consistency",
+      body: "Repeatable over perfect.",
     },
   ];
 
@@ -874,9 +1047,9 @@ export function TrainingMethodSlide({
       continueLabel="See my blueprint"
       current={currentStep}
       next={next}
-      subtitle="FitFo turns established training principles into a plan you can follow."
+      subtitle="Proven principles, made practical."
       themeMode={themeMode}
-      title="Built on training fundamentals."
+      title="How FitFo trains."
       total={totalSteps}
       width={width}
     >
@@ -969,9 +1142,9 @@ export function PlanBlueprintSlide({
   const styles = useMemo(() => createStyles(themeMode), [themeMode]);
   const weeks = [
     ["Week 1", "Set your baseline"],
-    ["Week 2", "Build your repeatable rhythm"],
+    ["Week 2", "Build a repeatable rhythm"],
     ["Week 3", "Progress the work"],
-    ["Week 4", "Review, adjust, and keep moving"],
+    ["Week 4", "Review and adjust"],
   ];
 
   return (
@@ -987,46 +1160,54 @@ export function PlanBlueprintSlide({
       total={totalSteps}
       width={width}
     >
-      <View style={styles.planHero}>
-        <Text style={styles.planEyebrow}>BUILT FOR</Text>
-        <Text style={styles.planArchetype}>{profile.archetype}</Text>
-        <View style={styles.commitmentPill}>
-          <Ionicons color={styles.palette.accent} name="lock-closed" size={14} />
-          <Text style={styles.commitmentText}>
-            Your minimum win: {commitmentLabel(commitment)}
-          </Text>
+      <View style={styles.planStack}>
+        <View style={styles.planHero}>
+          <Text style={styles.planEyebrow}>BUILT FOR</Text>
+          <Text style={styles.planArchetype}>{profile.archetype}</Text>
+          <View style={styles.commitmentPill}>
+            <Ionicons color={styles.palette.accent} name="lock-closed" size={13} />
+            <Text style={styles.commitmentText}>
+              Minimum win: {commitmentLabel(commitment)}
+            </Text>
+          </View>
         </View>
-      </View>
-      <View style={styles.timeline}>
-        {weeks.map(([week, label], index) => (
-          <View key={week} style={styles.timelineRow}>
-            <View style={styles.timelineRail}>
-              <View
-                style={[
-                  styles.timelineDot,
-                  index === 0 ? styles.timelineDotActive : null,
-                ]}
+        <View style={styles.timeline}>
+          {weeks.map(([week, label], index) => (
+            <View key={week} style={styles.timelineRow}>
+              <View style={styles.timelineRail}>
+                <View
+                  style={[
+                    styles.timelineDot,
+                    index === 0 ? styles.timelineDotActive : null,
+                  ]}
+                />
+                {index < weeks.length - 1 ? (
+                  <View style={styles.timelineLine} />
+                ) : null}
+              </View>
+              <View style={styles.timelineCopy}>
+                <Text style={styles.timelineWeek}>{week}</Text>
+                <Text style={styles.timelineLabel}>{label}</Text>
+              </View>
+            </View>
+          ))}
+        </View>
+        <View style={styles.planFeatures}>
+          {[
+            "Workouts matched to your level",
+            "Progress and streak tracking",
+            "Creator and community accountability",
+          ].map((feature) => (
+            <View key={feature} style={styles.planFeatureRow}>
+              <Ionicons
+                color={styles.palette.accent}
+                name="checkmark-circle"
+                size={16}
               />
-              {index < weeks.length - 1 ? <View style={styles.timelineLine} /> : null}
+              <Text style={styles.planFeatureText}>{feature}</Text>
             </View>
-            <View style={styles.timelineCopy}>
-              <Text style={styles.timelineWeek}>{week}</Text>
-              <Text style={styles.timelineLabel}>{label}</Text>
-            </View>
-          </View>
-        ))}
-      </View>
-      <View style={styles.planFeatures}>
-        {[
-          "Workouts matched to your level",
-          "Progress and streak tracking",
-          "Creator and community accountability",
-        ].map((feature) => (
-          <View key={feature} style={styles.planFeatureRow}>
-            <Ionicons color={styles.palette.accent} name="checkmark-circle" size={17} />
-            <Text style={styles.planFeatureText}>{feature}</Text>
-          </View>
-        ))}
+          ))}
+        </View>
       </View>
     </SlideScaffold>
   );
@@ -1074,12 +1255,14 @@ function createStyles(themeMode: ThemeMode) {
         fontFamily: MONO,
         fontSize: 11,
         letterSpacing: 1.2,
+        lineHeight: 16,
       },
       progressCount: {
         color: palette.textMuted,
         fontFamily: MONO,
         fontSize: 11,
         letterSpacing: 1,
+        lineHeight: 16,
       },
       progressTrack: {
         backgroundColor: palette.border,
@@ -1091,20 +1274,20 @@ function createStyles(themeMode: ThemeMode) {
         height: "100%",
       },
       header: {
-        gap: 6,
+        gap: 4,
       },
       title: {
         color: palette.text,
         fontFamily: F.display,
         fontSize: 29,
         letterSpacing: -0.8,
-        lineHeight: 33,
+        lineHeight: 36,
       },
       subtitle: {
-        color: palette.textSecondary,
-        fontFamily: F.medium,
-        fontSize: 15,
-        lineHeight: 22,
+        color: palette.textMuted,
+        fontFamily: F.regular,
+        fontSize: 14,
+        lineHeight: 20,
       },
       bodyScroll: {
         flex: 1,
@@ -1119,37 +1302,32 @@ function createStyles(themeMode: ThemeMode) {
       },
       quizOptions: {
         flexGrow: 1,
-        gap: 9,
+        gap: 6,
         justifyContent: "center",
         paddingBottom: 8,
         paddingTop: 4,
       },
       quizOption: {
         alignItems: "center",
-        backgroundColor: palette.surface,
-        borderColor: palette.border,
-        borderRadius: 4,
-        borderWidth: 1,
+        backgroundColor: "transparent",
+        borderColor: isDark ? "rgba(255,255,255,0.08)" : palette.border,
+        borderRadius: 10,
+        borderWidth: StyleSheet.hairlineWidth,
         flexDirection: "row",
         gap: 12,
-        minHeight: 66,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
+        minHeight: 52,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
       },
       quizOptionActive: {
-        backgroundColor: isDark ? "rgba(255,111,34,0.12)" : theme.colors.primaryLight,
-        borderColor: palette.accent,
+        backgroundColor: isDark ? "rgba(255,255,255,0.04)" : theme.colors.primaryLight,
+        borderColor: isDark ? "rgba(255,255,255,0.16)" : palette.accent,
       },
       quizIcon: {
         alignItems: "center",
-        backgroundColor: palette.surfaceMuted,
-        borderRadius: 4,
-        height: 42,
+        height: 22,
         justifyContent: "center",
-        width: 42,
-      },
-      quizIconActive: {
-        backgroundColor: palette.accent,
+        width: 22,
       },
       quizCopy: {
         flex: 1,
@@ -1157,25 +1335,28 @@ function createStyles(themeMode: ThemeMode) {
         minWidth: 0,
       },
       quizLabel: {
-        color: palette.text,
-        fontFamily: F.black,
-        fontSize: 16,
-        lineHeight: 21,
-      },
-      quizSub: {
         color: palette.textSecondary,
         fontFamily: F.medium,
+        fontSize: 15,
+        lineHeight: 20,
+      },
+      quizLabelActive: {
+        color: palette.text,
+      },
+      quizSub: {
+        color: palette.textMuted,
+        fontFamily: F.regular,
         fontSize: 12,
-        lineHeight: 17,
+        lineHeight: 16,
       },
       radio: {
         alignItems: "center",
-        borderColor: palette.border,
+        borderColor: isDark ? "rgba(255,255,255,0.22)" : palette.border,
         borderRadius: 999,
-        borderWidth: 2,
-        height: 24,
+        borderWidth: StyleSheet.hairlineWidth * 2,
+        height: 20,
         justifyContent: "center",
-        width: 24,
+        width: 20,
       },
       radioActive: {
         backgroundColor: palette.accent,
@@ -1223,85 +1404,99 @@ function createStyles(themeMode: ThemeMode) {
         justifyContent: "center",
         paddingBottom: 18,
       },
-      brandMark: {
-        alignItems: "center",
-        backgroundColor: isDark ? "rgba(255,111,34,0.14)" : theme.colors.primaryLight,
-        borderColor: isDark ? "rgba(255,111,34,0.28)" : theme.colors.borderSoft,
-        borderRadius: 999,
-        borderWidth: 1,
-        height: 56,
-        justifyContent: "center",
-        marginBottom: 20,
-        width: 56,
-      },
       buildingPercent: {
         color: palette.text,
         fontFamily: F.display,
-        fontSize: 66,
-        letterSpacing: -2.6,
-        lineHeight: 72,
+        fontSize: 64,
+        letterSpacing: -2.4,
+        lineHeight: 70,
       },
       buildingTitle: {
         color: palette.text,
-        fontFamily: F.display,
-        fontSize: 26,
-        letterSpacing: -0.7,
-        lineHeight: 31,
-        marginTop: 2,
+        fontFamily: F.medium,
+        fontSize: 24,
+        letterSpacing: -0.5,
+        lineHeight: 30,
+        marginTop: 6,
         textAlign: "center",
       },
       buildingSubtitle: {
-        color: palette.textSecondary,
-        fontFamily: F.medium,
-        fontSize: 14,
-        lineHeight: 20,
-        marginTop: 8,
-        maxWidth: 300,
+        alignSelf: "stretch",
+        color: palette.textMuted,
+        fontFamily: F.regular,
+        fontSize: 13,
+        lineHeight: 18,
+        marginTop: 6,
         textAlign: "center",
       },
       buildingTrack: {
-        backgroundColor: palette.surfaceMuted,
+        backgroundColor: isDark ? "rgba(255,255,255,0.08)" : palette.surfaceMuted,
         borderRadius: 999,
-        height: 7,
-        marginTop: 26,
+        height: 3,
+        marginTop: 28,
         overflow: "hidden",
-        width: "88%",
+        width: "78%",
       },
       buildingFill: {
         backgroundColor: palette.accent,
         borderRadius: 999,
         height: "100%",
       },
-      taskList: {
-        gap: 11,
-        marginTop: 22,
-        width: "78%",
+      verseList: {
+        alignSelf: "stretch",
+        gap: 18,
+        marginTop: 34,
+        paddingHorizontal: 4,
       },
-      taskRow: {
-        alignItems: "center",
+      verseRow: {
+        alignItems: "flex-start",
         flexDirection: "row",
-        gap: 10,
+        gap: 14,
+        minHeight: 36,
       },
-      taskCheck: {
-        alignItems: "center",
-        borderColor: palette.border,
-        borderRadius: 999,
-        borderWidth: 1,
-        height: 22,
-        justifyContent: "center",
-        width: 22,
+      verseGhost: {
+        color: isDark ? "rgba(255,255,255,0.10)" : "rgba(22,40,103,0.12)",
+        fontFamily: F.display,
+        fontSize: 34,
+        letterSpacing: -1.2,
+        lineHeight: 34,
+        marginTop: -2,
+        width: 28,
       },
-      taskCheckComplete: {
-        backgroundColor: palette.accent,
-        borderColor: palette.accent,
+      verseCopy: {
+        flex: 1,
+        gap: 8,
+        minWidth: 0,
+        paddingTop: 6,
       },
-      taskText: {
+      verseText: {
         color: palette.textMuted,
-        fontFamily: F.medium,
-        fontSize: 14,
+        fontFamily: F.regular,
+        fontSize: 16,
+        letterSpacing: -0.2,
+        lineHeight: 22,
       },
-      taskTextComplete: {
+      verseTextOn: {
+        color: palette.textSecondary,
+      },
+      verseTextLive: {
         color: palette.text,
+        fontFamily: F.medium,
+      },
+      verseRuleTrack: {
+        backgroundColor: isDark ? "rgba(255,255,255,0.06)" : palette.border,
+        borderRadius: 999,
+        height: 1.5,
+        overflow: "hidden",
+        width: "100%",
+      },
+      verseRule: {
+        backgroundColor: isDark ? "rgba(255,255,255,0.28)" : palette.textSecondary,
+        borderRadius: 999,
+        height: "100%",
+      },
+      verseRuleLive: {
+        backgroundColor: palette.accent,
       },
       revealContent: {
         flexGrow: 1,
@@ -1336,45 +1531,26 @@ function createStyles(themeMode: ThemeMode) {
       },
       radarWrap: {
         alignSelf: "center",
-        height: 250,
-        marginVertical: 2,
+        marginVertical: 4,
         position: "relative",
-        width: 290,
+      },
+      radarChart: {
+        position: "absolute",
+      },
+      radarAxisLabelWrap: {
+        alignItems: "center",
+        justifyContent: "center",
+        position: "absolute",
       },
       radarAxisLabel: {
         color: palette.textSecondary,
-        fontFamily: F.bold,
+        fontFamily: F.medium,
         fontSize: 10,
         lineHeight: 13,
-      },
-      radarAxisTop: {
-        alignItems: "center",
-        left: 80,
-        position: "absolute",
-        right: 80,
-        top: 0,
-      },
-      radarAxisRightTop: {
-        position: "absolute",
-        right: 0,
-        top: 66,
-      },
-      radarAxisRightBottom: {
-        bottom: 40,
-        position: "absolute",
-        right: 7,
-      },
-      radarAxisLeftBottom: {
-        bottom: 40,
-        left: 0,
-        position: "absolute",
-      },
-      radarAxisLeftTop: {
-        left: 8,
-        position: "absolute",
-        top: 66,
+        textAlign: "center",
       },
       profileInsights: {
+        alignSelf: "stretch",
         backgroundColor: palette.surface,
         borderColor: palette.border,
         borderRadius: 4,
@@ -1492,22 +1668,26 @@ function createStyles(themeMode: ThemeMode) {
         top: 42,
         transform: [{ rotate: "-3deg" }],
       },
-      directionLineAccent: {
-        backgroundColor: palette.accent,
-        height: 4,
+      directionAccentTrack: {
+        alignItems: "center",
+        flexDirection: "row",
         left: 0,
         position: "absolute",
         right: 0,
-        top: 28,
+        top: 26,
         transform: [{ rotate: "-9deg" }],
+      },
+      directionLineAccent: {
+        backgroundColor: palette.accent,
+        borderRadius: 2,
+        flex: 1,
+        height: 4,
       },
       directionDot: {
         backgroundColor: palette.accent,
         borderRadius: 999,
         height: 12,
-        position: "absolute",
-        right: -1,
-        top: 3,
+        marginLeft: -2,
         width: 12,
       },
       directionCopy: {
@@ -1532,8 +1712,7 @@ function createStyles(themeMode: ThemeMode) {
         borderColor: palette.border,
         borderRadius: 4,
         borderWidth: 1,
-        gap: 7,
-        minHeight: 146,
+        gap: 6,
         padding: 12,
         width: "48%",
       },
@@ -1541,21 +1720,21 @@ function createStyles(themeMode: ThemeMode) {
         alignItems: "center",
         backgroundColor: palette.surfaceMuted,
         borderRadius: 4,
-        height: 38,
+        height: 34,
         justifyContent: "center",
-        width: 38,
+        width: 34,
       },
       methodTitle: {
         color: palette.text,
-        fontFamily: F.black,
-        fontSize: 14,
-        lineHeight: 18,
+        fontFamily: F.medium,
+        fontSize: 13,
+        lineHeight: 17,
       },
       methodBody: {
-        color: palette.textSecondary,
-        fontFamily: F.medium,
+        color: palette.textMuted,
+        fontFamily: F.regular,
         fontSize: 11,
-        lineHeight: 16,
+        lineHeight: 15,
       },
       methodNote: {
         alignItems: "center",
@@ -1570,14 +1749,22 @@ function createStyles(themeMode: ThemeMode) {
         fontSize: 11,
         lineHeight: 15,
       },
+      planStack: {
+        flexGrow: 1,
+        gap: 18,
+        justifyContent: "space-between",
+        paddingVertical: 4,
+        width: "100%",
+      },
       planHero: {
         alignItems: "center",
         backgroundColor: palette.surface,
         borderColor: palette.border,
         borderRadius: 4,
         borderWidth: 1,
-        gap: 5,
-        padding: 16,
+        gap: 6,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
       },
       planEyebrow: {
         color: palette.accent,
@@ -1587,10 +1774,10 @@ function createStyles(themeMode: ThemeMode) {
       },
       planArchetype: {
         color: palette.text,
-        fontFamily: F.display,
-        fontSize: 24,
-        letterSpacing: -0.5,
-        lineHeight: 29,
+        fontFamily: F.medium,
+        fontSize: 20,
+        letterSpacing: -0.3,
+        lineHeight: 25,
         textAlign: "center",
       },
       commitmentPill: {
@@ -1599,34 +1786,40 @@ function createStyles(themeMode: ThemeMode) {
         borderRadius: 999,
         flexDirection: "row",
         gap: 6,
-        marginTop: 6,
+        marginTop: 2,
         paddingHorizontal: 11,
-        paddingVertical: 7,
+        paddingVertical: 6,
       },
       commitmentText: {
         color: palette.textSecondary,
-        fontFamily: F.bold,
+        fontFamily: F.regular,
         fontSize: 11,
       },
       timeline: {
-        paddingHorizontal: 6,
+        flexGrow: 1,
+        minHeight: 180,
+        paddingHorizontal: 4,
+        paddingTop: 10,
       },
       timelineRow: {
+        alignItems: "flex-start",
+        flex: 1,
         flexDirection: "row",
-        gap: 11,
-        minHeight: 55,
+        gap: 12,
       },
       timelineRail: {
         alignItems: "center",
-        width: 18,
+        alignSelf: "stretch",
+        width: 16,
       },
       timelineDot: {
         backgroundColor: palette.surfaceMuted,
         borderColor: palette.border,
         borderRadius: 999,
-        borderWidth: 2,
-        height: 16,
-        width: 16,
+        borderWidth: 1.5,
+        height: 12,
+        marginTop: 3,
+        width: 12,
       },
       timelineDotActive: {
         backgroundColor: palette.accent,
@@ -1635,12 +1828,13 @@ function createStyles(themeMode: ThemeMode) {
       timelineLine: {
         backgroundColor: palette.border,
         flex: 1,
-        width: 2,
+        marginTop: 4,
+        marginBottom: 2,
+        width: 1.5,
       },
       timelineCopy: {
         flex: 1,
-        gap: 1,
-        paddingBottom: 10,
+        gap: 2,
       },
       timelineWeek: {
         color: palette.accent,
@@ -1649,16 +1843,17 @@ function createStyles(themeMode: ThemeMode) {
         letterSpacing: 1,
       },
       timelineLabel: {
-        color: palette.text,
-        fontFamily: F.bold,
+        color: palette.textSecondary,
+        fontFamily: F.regular,
         fontSize: 13,
         lineHeight: 18,
       },
       planFeatures: {
         backgroundColor: palette.surfaceMuted,
         borderRadius: 4,
-        gap: 9,
-        padding: 13,
+        gap: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 14,
       },
       planFeatureRow: {
         alignItems: "center",
@@ -1668,7 +1863,7 @@ function createStyles(themeMode: ThemeMode) {
       planFeatureText: {
         color: palette.textSecondary,
         flex: 1,
-        fontFamily: F.medium,
+        fontFamily: F.regular,
         fontSize: 12,
         lineHeight: 17,
       },

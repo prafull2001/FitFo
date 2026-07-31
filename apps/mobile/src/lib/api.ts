@@ -276,6 +276,26 @@ export async function fetchAppCommunityStats(): Promise<AppCommunityStatsRespons
   return request<AppCommunityStatsResponse>("/app/community-stats");
 }
 
+export interface AppPublicUser {
+  id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url: string;
+}
+
+export interface AppUsersResponse {
+  users: AppPublicUser[];
+}
+
+export async function fetchAppUsers(
+  limit = 12,
+): Promise<AppUsersResponse> {
+  const query = new URLSearchParams({
+    limit: String(Math.max(1, Math.min(limit, 24))),
+  });
+  return request<AppUsersResponse>(`/app/users?${query}`);
+}
+
 export async function translateAppStrings(
   params: TranslationBatchRequest,
 ): Promise<TranslationBatchResponse> {

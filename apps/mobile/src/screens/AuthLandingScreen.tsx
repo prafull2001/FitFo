@@ -40,6 +40,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { AppleSignInButton } from "../components/AppleSignInButton";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { FindAccountPanel } from "../components/FindAccountPanel";
+import { OnboardingAmbientGradient } from "../components/OnboardingAmbientGradient";
 import { PhoneNumberField } from "../components/PhoneNumberField";
 import { WelcomeCreatorsVideo } from "../components/WelcomeCreatorsVideo";
 import {
@@ -106,11 +107,12 @@ import {
   TrainingMethodSlide,
   TrainingProfileRevealSlide,
 } from "./PersonalizedOnboardingSlides";
+import { OnboardingReviewScreen } from "./OnboardingReviewScreen";
 
 // WELCOME(0) → SIGNUP INTRO(1, login-without-account) → SEX(2) → DOB(3) → GOALS(4)
 // → GOAL INSIGHT(5) → WEIGHT(6) → HEIGHT(7) → EXPERIENCE(8) → FREQUENCY(9)
 // → PERSONALITY QUIZ(10-14) → BUILD(15) → PROFILE(16) → BEFORE/AFTER(17)
-// → METHOD(18) → PLAN(19) → HANDLE(20) → AUTH(21).
+// → METHOD(18) → PLAN(19) → REVIEW STORIES(20) → HANDLE(21) → AUTH(22).
 const SIGNUP_INTRO_SLIDE_INDEX = 1;
 const FIRST_ONBOARDING_SLIDE_INDEX = 2;
 const PROFILE_BUILD_SLIDE_INDEX = 15;
@@ -118,8 +120,9 @@ const PROFILE_REVEAL_SLIDE_INDEX = 16;
 const BEFORE_AFTER_SLIDE_INDEX = 17;
 const METHOD_SLIDE_INDEX = 18;
 const PLAN_BLUEPRINT_SLIDE_INDEX = 19;
-const HANDLE_SLIDE_INDEX = 20;
-const AUTH_SLIDE_INDEX = 21;
+const REVIEW_STORIES_SLIDE_INDEX = 20;
+const HANDLE_SLIDE_INDEX = 21;
+const AUTH_SLIDE_INDEX = 22;
 const ONBOARDING_STEP_COUNT = 15;
 /** Equal breathing room above the step chrome and below the footer CTAs. */
 const ONBOARDING_EDGE_PAD = 24;
@@ -127,10 +130,8 @@ const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 
 /** Shared top/bottom padding for every onboarding step (safe-area aware). */
 function getOnboardingStepEdgeStyle(insets: { top: number; bottom: number }) {
-  // Root already applies the iOS status-bar inset; Android needs it here.
-  const topSafe = Platform.OS === "android" ? insets.top : 0;
   return {
-    paddingTop: ONBOARDING_EDGE_PAD + topSafe,
+    paddingTop: ONBOARDING_EDGE_PAD + insets.top,
     paddingBottom: ONBOARDING_EDGE_PAD + insets.bottom,
   };
 }
@@ -282,9 +283,14 @@ const goals: Array<{
   { icon: "checkmark-circle-outline", label: "Stay consistent", value: "stay_active" },
 ];
 
-const sexOptions: Array<{ label: string; sub: string; value: OnboardingSex }> = [
-  { label: "Male", sub: "He / him", value: "male" },
-  { label: "Female", sub: "She / her", value: "female" },
+const sexOptions: Array<{
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  label: string;
+  sub: string;
+  value: OnboardingSex;
+}> = [
+  { icon: "gender-male", label: "Male", sub: "He / him", value: "male" },
+  { icon: "gender-female", label: "Female", sub: "She / her", value: "female" },
 ];
 
 const experienceOptions: Array<{
@@ -1071,6 +1077,7 @@ export function AuthLandingScreen({
       activeIndex === BEFORE_AFTER_SLIDE_INDEX ||
       activeIndex === METHOD_SLIDE_INDEX ||
       activeIndex === PLAN_BLUEPRINT_SLIDE_INDEX ||
+      activeIndex === REVIEW_STORIES_SLIDE_INDEX ||
       activeIndex === HANDLE_SLIDE_INDEX
     ) {
       return;
@@ -1363,18 +1370,7 @@ export function AuthLandingScreen({
             : undefined
         }
         keyboardVerticalOffset={statusBarInset}
-        style={[
-          styles.root,
-          {
-            // Welcome is edge-to-edge under the status bar; other slides keep the inset.
-            paddingTop:
-              activeIndex === 0
-                ? 0
-                : Platform.OS === "ios"
-                  ? statusBarInset
-                  : 0,
-          },
-        ]}
+        style={styles.root}
       >
       <ScrollView
         ref={scrollRef}
@@ -1552,20 +1548,45 @@ export function AuthLandingScreen({
           code="SEX"
           index={1}
           next={next}
-          title="What's your biological sex?"
-          subtitle="Calibrates baselines and load recommendations."
+          title="Biological sex?"
+          subtitle="Used for training baselines."
           width={width}
         >
           <View style={styles.optionList}>
-            {sexOptions.map((option) => (
-              <OptionRow
-                key={option.value}
-                active={sex === option.value}
-                label={option.label}
-                onPress={() => setSex(option.value)}
-                sub={option.sub}
-              />
-            ))}
+            {sexOptions.map((option) => {
+              const active = sex === option.value;
+              return (
+                <Pressable
+                  key={option.value}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setSex(option.value)}
+                  style={[styles.sexOptionRow, active && styles.sexOptionRowActive]}
+                >
+                  <MaterialCommunityIcons
+                    color={active ? colors.accent : colors.textMuted}
+                    name={option.icon}
+                    size={28}
+                  />
+                  <View style={styles.sexOptionCopy}>
+                    <Text
+                      style={[
+                        styles.sexOptionLabel,
+                        active && styles.sexOptionLabelActive,
+                      ]}
+                    >
+                      {option.label}
+                    </Text>
+                    <Text style={styles.sexOptionSub}>{option.sub}</Text>
+                  </View>
+                  <View style={[styles.sexRadio, active && styles.radioActive]}>
+                    {active ? (
+                      <Ionicons color={colors.onAccent} name="checkmark" size={14} />
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         </StepSlide>
 
@@ -1850,6 +1871,16 @@ export function AuthLandingScreen({
           width={width}
         />
 
+        <OnboardingReviewScreen
+          daysPerWeek={daysPerWeek}
+          goal={selectedGoals[0] ?? null}
+          onBack={back}
+          onContinue={next}
+          storiesOnly
+          themeMode={themeMode}
+          width={width}
+        />
+
         {/* 15 / HANDLE */}
         <StepSlide
           back={back}
@@ -1905,6 +1936,7 @@ export function AuthLandingScreen({
         </StepSlide>
 
         <View style={[styles.slide, { width }]}>
+          <OnboardingAmbientGradient />
           <KeyboardAvoidingView
             behavior={Platform.OS === "ios" ? "padding" : undefined}
             keyboardVerticalOffset={0}
@@ -1918,7 +1950,7 @@ export function AuthLandingScreen({
             contentContainerStyle={[
               styles.authSlideScrollContent,
               {
-                paddingTop: 32,
+                paddingTop: ONBOARDING_EDGE_PAD + insets.top,
                 paddingBottom: Math.max(insets.bottom, 16) + 16,
               },
             ]}
@@ -2702,6 +2734,7 @@ function OnboardingMilestoneSlide({
 
   return (
     <View style={[styles.slide, { width }]}>
+      <OnboardingAmbientGradient />
       <View style={[styles.stepSlide, getOnboardingStepEdgeStyle(insets)]}>
         <View style={styles.progressShell}>
           <View style={styles.progressEyebrowRow}>
@@ -2847,6 +2880,7 @@ function SignupOnboardingIntroSlide({
 
   return (
     <View style={[styles.slide, styles.signupIntroOuter, { width }]}>
+      <OnboardingAmbientGradient />
       <View
         style={styles.signupIntroSlide}
       >
@@ -2973,6 +3007,7 @@ function StepSlide({
   const stepCode = String(index).padStart(2, "0");
   return (
     <View style={[styles.slide, { width }]}>
+      <OnboardingAmbientGradient />
       <View
         style={[
           styles.stepSlide,
@@ -3871,7 +3906,7 @@ function createAuthStyles(colors: AuthColors) {
     color: "#0A0A0A",
   },
   stepSlide: {
-    backgroundColor: colors.stepBackground,
+    backgroundColor: "transparent",
     flex: 1,
     gap: 12,
     paddingHorizontal: 22,
@@ -3896,12 +3931,14 @@ function createAuthStyles(colors: AuthColors) {
     fontFamily: MONO,
     fontSize: 11,
     letterSpacing: 1.2,
+    lineHeight: 16,
   },
   progressCount: {
     color: colors.textMuted,
     fontFamily: MONO,
     fontSize: 11,
     letterSpacing: 1,
+    lineHeight: 16,
   },
   progressTrack: {
     height: 2,
@@ -4405,7 +4442,7 @@ function createAuthStyles(colors: AuthColors) {
     textAlign: "center",
   },
   optionList: {
-    gap: 8,
+    gap: 6,
   },
   optionRow: {
     minHeight: 58,
@@ -4421,6 +4458,55 @@ function createAuthStyles(colors: AuthColors) {
   optionRowActive: {
     borderColor: colors.accent,
     backgroundColor: colors.accentSoft,
+  },
+  sexOptionRow: {
+    alignItems: "center",
+    backgroundColor: "transparent",
+    borderColor: colors.border,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    gap: 14,
+    minHeight: 72,
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+  },
+  sexOptionRowActive: {
+    backgroundColor: colors.isDark
+      ? "rgba(255,255,255,0.04)"
+      : colors.accentSoft,
+    borderColor: colors.isDark
+      ? "rgba(255,255,255,0.16)"
+      : colors.accentBorder,
+  },
+  sexOptionCopy: {
+    flex: 1,
+    gap: 2,
+    minWidth: 0,
+  },
+  sexOptionLabel: {
+    color: colors.textSecondary,
+    fontFamily: F.medium,
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  sexOptionLabelActive: {
+    color: colors.text,
+  },
+  sexOptionSub: {
+    color: colors.textMuted,
+    fontFamily: F.regular,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  sexRadio: {
+    width: 24,
+    height: 24,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    borderColor: colors.borderStrong,
+    alignItems: "center",
+    justifyContent: "center",
   },
   optionCopy: {
     flex: 1,
@@ -4439,10 +4525,10 @@ function createAuthStyles(colors: AuthColors) {
     lineHeight: 17,
   },
   radio: {
-    width: 24,
-    height: 24,
+    width: 20,
+    height: 20,
     borderRadius: 999,
-    borderWidth: 2,
+    borderWidth: StyleSheet.hairlineWidth * 2,
     borderColor: colors.borderStrong,
     alignItems: "center",
     justifyContent: "center",
@@ -5967,11 +6053,11 @@ function createAuthStyles(colors: AuthColors) {
     flex: 1,
   },
   signupIntroOuter: {
-    backgroundColor: colors.stepBackground,
+    backgroundColor: colors.isDark ? "#000000" : colors.background,
     flex: 1,
   },
   signupIntroSlide: {
-    backgroundColor: colors.stepBackground,
+    backgroundColor: "transparent",
     flex: 1,
   },
   signupIntroInner: {
@@ -6040,7 +6126,7 @@ function createAuthStyles(colors: AuthColors) {
     lineHeight: 22,
   },
   authSlideScroll: {
-    backgroundColor: colors.authBackground,
+    backgroundColor: "transparent",
     flex: 1,
   },
   authSlideScrollContent: {
