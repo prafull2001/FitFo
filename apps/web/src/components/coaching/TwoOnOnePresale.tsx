@@ -14,9 +14,11 @@ import {
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import {
   fetchCheckoutStatus,
+  preview2on1Discount,
   save2on1ApplyProgress,
   start2on1PresaleCheckout,
   CoachingApiError,
+  type TwoOnOneDiscountPreview,
 } from "@/lib/coachingApi";
 import {
   identifyCheckoutContact,
@@ -28,6 +30,7 @@ import {
   trackJoinNowClicked,
   trackLandingPageOpened,
 } from "@/lib/analytics";
+import { readDiscountCode, saveDiscountCode } from "@/lib/referralTracking";
 import { APP_STORE_URL, OPEN_APP_WEB_PATH, buildRedeemAppUrl } from "@/lib/siteUrls";
 
 import "./jnCoaching.css";
@@ -183,15 +186,12 @@ function priceToNumber(price: string): number {
   return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
 }
 
-// Half-off code. Keep in sync with the backend TWOON1_HALF_OFF_CODES (the
-// server is the source of truth for what's actually charged).
-const HALF_OFF_CODE = "HALFOFF";
-
-// Halve every "$N" in a price string, so "$125/mo" → "$62.50/mo" and
-// "$250 every 3 months" → "$125 every 3 months".
-function halveMoney(text: string): string {
+// Apply a percent-off to every "$N" in a price string.
+// "$124.99/mo" at 50% → "$62.50/mo"; "$249.99 every 3 months" at 10% → "$224.99…".
+function applyPctToMoney(text: string, pct: number): string {
+  const factor = 1 - pct / 100;
   return text.replace(/\$(\d+(?:\.\d+)?)/g, (_, n: string) => {
-    const v = Number(n) / 2;
+    const v = Math.round(Number(n) * factor * 100) / 100;
     return `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
   });
 }
@@ -1059,34 +1059,70 @@ function PresaleModal({
     sessionId?: string | null;
   } | null>(null);
   const [code, setCode] = useState("");
-  const [codeApplied, setCodeApplied] = useState(false);
+  const [discount, setDiscount] = useState<TwoOnOneDiscountPreview | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
+  const [codeChecking, setCodeChecking] = useState(false);
+  const codeApplied = discount != null;
+  // Permanent codes rewrite recurring list prices; first-month codes leave
+  // list prices alone and only discount the first invoice at Stripe.
+  const permanentPct =
+    discount && discount.discount_duration_months == null
+      ? discount.discount_pct
+      : 0;
 
   const country =
     COUNTRIES.find((c) => c.code === countryCode) ?? COUNTRIES[0];
 
-  // Displayed prices reflect the half-off code once applied; the server
+  // Displayed prices reflect a permanent code once applied; the server
   // re-checks the code and charges the discounted amount.
-  const displayPrice = codeApplied ? halveMoney(tierCfg.price) : tierCfg.price;
-  const displayRecurring = codeApplied
-    ? halveMoney(tierCfg.recurring)
-    : tierCfg.recurring;
+  const displayRecurring =
+    permanentPct > 0
+      ? applyPctToMoney(tierCfg.recurring, permanentPct)
+      : tierCfg.recurring;
 
-  function applyCode() {
-    const normalized = code.trim().toUpperCase();
+  const applyCode = useCallback(async (raw?: string) => {
+    const normalized = (raw ?? code).trim().toUpperCase();
     if (!normalized) {
-      setCodeApplied(false);
+      setDiscount(null);
       setCodeError("Enter a code first.");
       return;
     }
-    if (normalized === HALF_OFF_CODE) {
-      setCodeApplied(true);
-      setCodeError(null);
-    } else {
-      setCodeApplied(false);
-      setCodeError("That code isn't valid.");
+    setCodeChecking(true);
+    setCodeError(null);
+    try {
+      const preview = await preview2on1Discount(normalized);
+      if (!preview) {
+        setDiscount(null);
+        setCodeError("That code isn't valid.");
+        return;
+      }
+      setCode(preview.code);
+      setDiscount(preview);
+      saveDiscountCode(preview.code);
+    } catch {
+      setDiscount(null);
+      setCodeError("Couldn't verify that code. Try again.");
+    } finally {
+      setCodeChecking(false);
     }
-  }
+  }, [code]);
+
+  const clearCode = useCallback(() => {
+    setDiscount(null);
+    setCode("");
+    setCodeError(null);
+    saveDiscountCode(null);
+  }, []);
+
+  // Prefill from ?discount= / ?promo= (or this tab's session) and validate.
+  useEffect(() => {
+    const fromUrl = readDiscountCode();
+    if (!fromUrl) return;
+    setCode(fromUrl);
+    void applyCode(fromUrl);
+    // Only on mount — buyer can still clear/change the code after.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function basicsValid(): boolean {
     if (!name.trim()) return false;
@@ -1269,7 +1305,7 @@ function PresaleModal({
         email: trimmedEmail,
         source,
         tier: nextTier,
-        discount_code: codeApplied ? code.trim() : undefined,
+        discount_code: discount?.code,
         audience_quiz: {
           why: why.trim(),
           struggle,
@@ -1383,12 +1419,78 @@ function PresaleModal({
               <p className="mt-2 text-sm leading-relaxed text-white/50">
                 Pick your plan. {FREE_TRIAL_DAYS} days free either way, cancel anytime.
               </p>
+
+              <div className="field mt-5">
+                <label htmlFor="jn-discount-code">Discount code</label>
+                <div className="flex items-end gap-3">
+                  <input
+                    id="jn-discount-code"
+                    type="text"
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    value={code}
+                    disabled={codeApplied || codeChecking}
+                    onChange={(e) => {
+                      setCode(e.target.value.toUpperCase());
+                      setCodeError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void applyCode();
+                      }
+                    }}
+                    placeholder="Enter code"
+                    className="min-w-0 flex-1 !uppercase"
+                  />
+                  {codeApplied ? (
+                    <button
+                      type="button"
+                      onClick={clearCode}
+                      className="mb-[14px] shrink-0 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/55 transition hover:text-white"
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={codeChecking || !code.trim()}
+                      onClick={() => void applyCode()}
+                      className="mb-[14px] shrink-0 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/70 transition hover:text-white disabled:opacity-40"
+                    >
+                      {codeChecking ? "Checking…" : "Apply"}
+                    </button>
+                  )}
+                </div>
+                {codeError ? (
+                  <p className="mt-2 text-[13px] text-[#E07B6A]">{codeError}</p>
+                ) : null}
+                {discount ? (
+                  <p className="mt-2 text-[13px] text-white/55">
+                    {discount.discount_duration_months == null
+                      ? `${discount.discount_pct}% off applied to every bill.`
+                      : `${discount.discount_pct}% off your first bill after the trial.`}
+                  </p>
+                ) : null}
+              </div>
+
               <div className="mt-6 grid gap-3">
                 <div className="border border-white/20 p-5 text-left">
-                  <span className="label text-white/45">Best value · save $125</span>
+                  <span className="label text-white/45">
+                    {permanentPct > 0
+                      ? `Best value · ${permanentPct}% off`
+                      : "Best value · save $125"}
+                  </span>
                   <div className="mt-3 flex items-baseline gap-2">
-                    <span className="text-[15px] text-white/35 line-through">$375</span>
-                    <span className="text-[22px] font-semibold text-white">$249.99</span>
+                    <span className="text-[15px] text-white/35 line-through">
+                      {permanentPct > 0 ? "$249.99" : "$375"}
+                    </span>
+                    <span className="text-[22px] font-semibold text-white">
+                      {permanentPct > 0
+                        ? applyPctToMoney("$249.99", permanentPct)
+                        : "$249.99"}
+                    </span>
                     <span className="text-[13px] text-white/50">every 3 months</span>
                   </div>
                   <p className="mt-1 text-[13px] leading-snug text-white/50">
@@ -1406,7 +1508,14 @@ function PresaleModal({
 
                 <div className="border border-white/12 p-5 text-left">
                   <div className="flex items-baseline gap-2">
-                    <span className="text-[20px] font-semibold text-white">$124.99</span>
+                    {permanentPct > 0 ? (
+                      <span className="text-[15px] text-white/35 line-through">$124.99</span>
+                    ) : null}
+                    <span className="text-[20px] font-semibold text-white">
+                      {permanentPct > 0
+                        ? applyPctToMoney("$124.99", permanentPct)
+                        : "$124.99"}
+                    </span>
                     <span className="text-[13px] text-white/50">/mo</span>
                   </div>
                   <p className="mt-1 text-[13px] leading-snug text-white/50">
@@ -1425,12 +1534,23 @@ function PresaleModal({
                 <div className="border border-white/12 p-5 text-left">
                   <span className="label text-white/45">Community</span>
                   <div className="mt-3 flex items-baseline gap-2">
-                    <span className="text-[20px] font-semibold text-white">$29.99</span>
+                    {permanentPct > 0 ? (
+                      <span className="text-[15px] text-white/35 line-through">$29.99</span>
+                    ) : null}
+                    <span className="text-[20px] font-semibold text-white">
+                      {permanentPct > 0
+                        ? applyPctToMoney("$29.99", permanentPct)
+                        : "$29.99"}
+                    </span>
                     <span className="text-[13px] text-white/50">/mo</span>
                   </div>
                   <p className="mt-1 text-[13px] leading-snug text-white/50">
                     Self-guided community · coach-built program in the app.{" "}
-                    {FREE_TRIAL_DAYS} days free, then $29.99/mo.
+                    {FREE_TRIAL_DAYS} days free, then{" "}
+                    {permanentPct > 0
+                      ? applyPctToMoney("$29.99", permanentPct)
+                      : "$29.99"}
+                    /mo.
                   </p>
                   <button
                     type="button"
@@ -1453,7 +1573,9 @@ function PresaleModal({
               <h3 className="m-q">Complete your signup</h3>
               <p className="text-sm leading-relaxed text-white/55">
                 <strong className="text-white">
-                  $0 today, then {displayRecurring} on {trialEndLabel(FREE_TRIAL_DAYS)}.
+                  {discount && discount.discount_duration_months != null
+                    ? `$0 today, then ${applyPctToMoney(tierCfg.recurring, discount.discount_pct)} on ${trialEndLabel(FREE_TRIAL_DAYS)} (${discount.discount_pct}% off first bill), then ${tierCfg.recurring}.`
+                    : `$0 today, then ${displayRecurring} on ${trialEndLabel(FREE_TRIAL_DAYS)}.`}
                 </strong>{" "}
                 Add your card to begin the {FREE_TRIAL_DAYS}-day free trial.
               </p>

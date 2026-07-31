@@ -424,6 +424,24 @@ def get_2on1_presale_stats() -> JSONResponse:
     return JSONResponse(stats, status_code=200)
 
 
+@router.get("/2on1-presale/discount")
+def preview_2on1_presale_discount(
+    code: str = Query(..., min_length=3, max_length=24),
+) -> JSONResponse:
+    """Public preview for discount codes on the Jacob & Nuno billing step."""
+    resolved = coaching_public.resolve_2on1_discount(code)
+    if not resolved:
+        return JSONResponse({"error": "discount_not_found"}, status_code=404)
+    return JSONResponse(
+        {
+            "code": resolved["code"],
+            "discount_pct": resolved["pct"],
+            "discount_duration_months": resolved["duration_months"],
+        },
+        status_code=200,
+    )
+
+
 @router.post("/2on1-presale/checkout")
 def start_2on1_presale_checkout(body: TwoOnOnePresaleCheckoutRequest) -> JSONResponse:
     """Start the $100/mo 2:1 coaching subscription — charged immediately."""

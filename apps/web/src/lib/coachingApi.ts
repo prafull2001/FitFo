@@ -667,6 +667,41 @@ export async function fetchPresaleStats(handle: string): Promise<PresaleSpotStat
   throw new CoachingApiError(502, "stats_failed");
 }
 
+export type TwoOnOneDiscountPreview = {
+  code: string;
+  discount_pct: number;
+  /** null = permanent (baked into recurring price); 1 = first invoice only. */
+  discount_duration_months: number | null;
+};
+
+/** Public preview for 2:1 / JN funnel discount codes (HALFOFF, drip, env). */
+export async function preview2on1Discount(
+  code: string,
+): Promise<TwoOnOneDiscountPreview | null> {
+  const encodedCode = encodeURIComponent(code.trim());
+  const urls =
+    typeof window !== "undefined"
+      ? [
+          `/api/coaching/2on1-presale/discount?code=${encodedCode}`,
+          `${COACHING_API_BASE}/2on1-presale/discount?code=${encodedCode}`,
+        ]
+      : [`${COACHING_API_BASE}/2on1-presale/discount?code=${encodedCode}`];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) {
+        if (res.status === 404 || res.status === 409) return null;
+        continue;
+      }
+      return (await res.json()) as TwoOnOneDiscountPreview;
+    } catch {
+      /* try next URL */
+    }
+  }
+  return null;
+}
+
 /** Live signup count for the 2:1 presale (e.g. 391 people in). */
 export async function fetch2on1PresaleStats(): Promise<TwoOnOnePresaleStats> {
   const urls =
