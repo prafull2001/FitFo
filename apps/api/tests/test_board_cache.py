@@ -155,7 +155,7 @@ class BoardRouterCacheTests(unittest.TestCase):
         self.assertEqual(calls["n"], 2)
         self.assertEqual(forced["n"], 2)
 
-    def test_warm_board_cache_covers_every_section_and_window(self) -> None:
+    def test_warm_board_cache_skips_heavy_sections_and_all_time(self) -> None:
         seen = []
 
         def fake_render(slug, days):
@@ -167,10 +167,34 @@ class BoardRouterCacheTests(unittest.TestCase):
             # A second sweep right away finds everything fresh.
             ran_again = admin_board.warm_board_cache()
 
-        expected = len(admin_board._SECTIONS) * len(admin_board._WARM_WINDOWS)
+        warm_slugs = [
+            s for s in admin_board._SECTIONS if s not in admin_board._WARM_SKIP_SECTIONS
+        ]
+        expected = len(warm_slugs) * len(admin_board._WARM_WINDOWS)
         self.assertEqual(ran, expected)
         self.assertEqual(len(seen), expected)
         self.assertEqual(ran_again, 0)
+        self.assertTrue(all(days == 30 for _, days in seen))
+        self.assertTrue(
+            all(slug not in admin_board._WARM_SKIP_SECTIONS for slug, _ in seen)
+        )
+
+    def test_timeout_failures_are_negative_cached(self) -> None:
+        calls = {"n": 0}
+
+        def compute():
+            calls["n"] += 1
+            return {
+                "available": False,
+                "unavailable_reason": "board_retention_metrics Postgres timeout: 57014",
+            }
+
+        first = board_cache.render_cached("timeout-k", compute)
+        second = board_cache.render_cached("timeout-k", compute)
+
+        self.assertEqual(calls["n"], 1)
+        self.assertTrue(first.get("cache_negative"))
+        self.assertEqual(second["unavailable_reason"], first["unavailable_reason"])
 
     def test_coach_drilldown_is_cached_per_coach(self) -> None:
         calls = {"n": 0}

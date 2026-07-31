@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
+from app.services import board_rpc
 from app.services.supabase_db import get_supabase
 from app.services.board_window import normalize_board_days
 
@@ -235,7 +236,7 @@ def get_churn_board(*, days: int = 30) -> Dict[str, Any]:
     window = normalize_board_days(days)
 
     try:
-        result = get_supabase().rpc("board_churn_metrics", {"p_days": window}).execute()
+        result = board_rpc.call("board_churn_metrics", {"p_days": window})
         row: Any = result.data
         if isinstance(row, list):
             row = row[0] if row else None
@@ -244,6 +245,14 @@ def get_churn_board(*, days: int = 30) -> Dict[str, Any]:
         logger.warning("board_churn_metrics RPC returned no usable row")
     except Exception as exc:  # noqa: BLE001 — RPC missing/erroring falls through to fallback
         logger.info("board_churn_metrics RPC unavailable (%s); falling back to admin_churn", exc)
+        if board_rpc.is_timeout_error(exc):
+            return {
+                **_EMPTY,
+                "available": False,
+                "days": window,
+                "unavailable_reason": str(exc),
+                "cache_negative": True,
+            }
 
     try:
         return _fallback_payload(days=window)

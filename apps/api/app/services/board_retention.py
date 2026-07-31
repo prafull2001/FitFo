@@ -31,7 +31,7 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict
 
-from app.services import supabase_db
+from app.services import board_rpc
 from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
@@ -103,18 +103,19 @@ def get_retention_board(*, days: int = 30) -> Dict[str, Any]:
     """
     window = normalize_board_days(days)
     try:
-        result = (
-            supabase_db.get_supabase()
-            .rpc("board_retention_metrics", {"p_days": window})
-            .execute()
-        )
+        result = board_rpc.call("board_retention_metrics", {"p_days": window})
     except Exception as exc:
         logger.warning(
             "board_retention_metrics RPC failed (has sql/215_board_retention.sql "
             "been applied?): %s",
             exc,
         )
-        return {**_DEGRADED, "days": window}
+        return {
+            **_DEGRADED,
+            "days": window,
+            "unavailable_reason": str(exc),
+            "cache_negative": board_rpc.is_timeout_error(exc),
+        }
 
     row: Any = result.data
     if isinstance(row, list):

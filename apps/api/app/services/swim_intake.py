@@ -229,6 +229,20 @@ def submit_swim_intake(
 
     program: Optional[Dict[str, Any]] = None
     if row.get("completed_at"):
+        # Mirror lift intake so app gates (blocking intake, coach-tab tip) clear.
+        if not client.get("intake_completed_at"):
+            try:
+                get_coaching_supabase().table("coaching_clients").update(
+                    {
+                        "intake_completed_at": row["completed_at"],
+                        "source": "swim_intake",
+                    }
+                ).eq("id", client_id).execute()
+            except Exception:  # noqa: BLE001 — intake row is already saved
+                _LOG.exception(
+                    "swim intake: failed to stamp intake_completed_at client=%s",
+                    client_id,
+                )
         payload = row.get("payload") if isinstance(row.get("payload"), Mapping) else {}
         try:
             program = ensure_swim_program(client_id, str(client["coach_id"]), payload)

@@ -123,7 +123,8 @@ import {
 } from "./src/components/SavedWorkoutsCoachmark";
 import { FitfoLoadingAnimation } from "./src/components/FitfoLoadingAnimation";
 import { RootErrorBoundary } from "./src/components/RootErrorBoundary";
-import { BottomNav } from "./src/components/BottomNav";
+import { BottomNav, type BottomNavTabRect } from "./src/components/BottomNav";
+import { CoachingTabTip } from "./src/components/CoachingTabTip";
 import { MainTabPager } from "./src/components/MainTabPager";
 import {
   ScheduleWorkoutModal,
@@ -531,7 +532,6 @@ import {
   getLegacyUpgradePrompt,
   type UpgradePromptKey,
 } from "./src/lib/fitfoProContent";
-import { CoachingIntroScreen } from "./src/screens/CoachingIntroScreen";
 import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
 import { ProfilePhotoOnboardingScreen } from "./src/screens/ProfilePhotoOnboardingScreen";
 import { JoinCommunityScreen } from "./src/screens/JoinCommunityScreen";
@@ -1817,6 +1817,17 @@ export default function App() {
       coachingMe?.client?.id &&
       !coachingMe.client.intake_completed_at,
   );
+  // Tip pointing at the Coaching tab — looser than the blocking intake gate so
+  // linked members without a client id yet (or low-tier plan members) still get
+  // nudged when their brief is unfinished.
+  const needsCoachingIntakeTip = Boolean(
+    coachingMeHydrated &&
+      !coachingHubLoading &&
+      coachingHubPayload !== null &&
+      hasCoachingPlanEntitlement(coachingHubPayload) &&
+      Boolean(coachingMe?.linked || coachingMe?.client?.id) &&
+      !coachingMe?.client?.intake_completed_at,
+  );
 
   const isCreatorCommunityMember = useCallback(
     (creator: CreatorWorkoutCatalog) => {
@@ -2223,6 +2234,11 @@ export default function App() {
   const needsUsername = Boolean(
     currentUser && userPastOnboarding && !currentUser.username?.trim(),
   );
+  // ANY coaching member has already paid (low-tier community, high-tier plan,
+  // or a redeemed access code). Used to skip Pro paywall and the v2 What's New
+  // wizard (code signup writes minimal onboarding that would otherwise look
+  // incomplete; coaching intake collects the real details).
+  const isPaidCoachingMember = isCoachingMember || isHubCommunityMember;
   // One-time v2 welcome + missing-info wizard for pre-v2 users. Gated by the
   // hydrated state machine (not live profile fields) and suppressed during the
   // brand-new signup flow.
@@ -2231,7 +2247,9 @@ export default function App() {
     v2MigrationState === "needed" &&
     !isOnboardingReviewVisible &&
     !pendingInstagramOnboarding &&
-    !pendingProfilePhotoOnboarding;
+    !pendingProfilePhotoOnboarding &&
+    !isPaidCoachingMember &&
+    !isRedeemingCoachingCode;
   // Persisted when the user taps "continue free" on the post-onboarding paywall.
   const [freeAppAccessGranted, setFreeAppAccessGranted] = useState(false);
   const onboardingSetupComplete =
@@ -2248,16 +2266,14 @@ export default function App() {
   // which set freeAppAccessGranted) must always unlock the app. Accounts with
   // no onboarding data skip every earlier setup gate and land on the paywall,
   // so requiring onboarding in this clause traps them there forever.
-  // ANY coaching member has already paid (low-tier community, high-tier plan,
-  // or a redeemed access code), so they must never be shown the 3-day Pro trial
-  // or paywall. Grant access the moment the coaching hub resolves their
-  // membership, without waiting on the (sometimes-lagging) Pro entitlement flag.
-  const isPaidCoachingMember = isCoachingMember || isHubCommunityMember;
+  // Grant access the moment the coaching hub resolves membership, without
+  // waiting on the (sometimes-lagging) Pro entitlement flag or the rest of
+  // onboarding setup (username still renders above this gate).
   const hasAppAccess =
     (Boolean(currentUser?.id) && freeAppAccessGranted) ||
+    (Boolean(currentUser?.id) && isPaidCoachingMember) ||
     (onboardingSetupComplete && hasProAccess) ||
-    (onboardingSetupComplete && isLowTierCoaching) ||
-    (onboardingSetupComplete && isPaidCoachingMember);
+    (onboardingSetupComplete && isLowTierCoaching);
   // A signed-in user whose coaching entitlement hasn't resolved yet (hub still
   // loading, or a code mid-redeem) must NOT see the paywall — that's the bug
   // where paid coaching members got the trial screen. Hold the loading screen
@@ -2284,11 +2300,15 @@ export default function App() {
    */
   const [hasSeenTrialExplainer, setHasSeenTrialExplainer] = useState(false);
 
-  // One-time "Introducing FitFo Coaching" screen shown once access is resolved,
-  // right before the main app. Persisted per-user so it never replays. Defaults
-  // to `true` (skip) until we've hydrated from disk to avoid a flash for
-  // returning users.
+  // One-time tip pointing at the Coaching tab. Persisted per-user so it never
+  // replays. Defaults to `true` (skip) until hydrated to avoid a flash for
+  // returning users. Incomplete-intake tip is separate: dismissible for this
+  // session only, then returns on the next app open until intake is done.
   const [hasSeenCoachingIntro, setHasSeenCoachingIntro] = useState(true);
+  const [intakeTipDismissedThisSession, setIntakeTipDismissedThisSession] =
+    useState(false);
+  const [coachingTabRect, setCoachingTabRect] =
+    useState<BottomNavTabRect | null>(null);
 
   // First open of each calendar day, a coaching member who hasn't logged their
   // daily check-in yet gets the check-in auto-opened as a reminder. They can
@@ -2451,20 +2471,49 @@ export default function App() {
     }
   }, [coachingIntroStorageKey]);
 
-  const handleExploreCoachingFromIntro = useCallback(() => {
-    handleFinishCoachingIntro();
-    setActiveTab("coaching");
-  }, [handleFinishCoachingIntro]);
-
-  // If the user is already a coaching/community member (e.g. they redeemed a
-  // coaching code during onboarding), never pitch the coaching intro — mark it
-  // seen so it stays skipped on this and future launches.
-  const alreadyCoachingMember = isCoachingMember || isHubCommunityMember;
+  // Fresh session (or account switch) → show the intake tip again if needed.
   useEffect(() => {
-    if (!hasSeenCoachingIntro && alreadyCoachingMember) {
+    setIntakeTipDismissedThisSession(false);
+  }, [currentUser?.id]);
+
+  const handleExploreCoachingFromIntro = useCallback(() => {
+    if (needsCoachingIntakeTip) {
+      // Hide for this session; returns on next app open if intake still open.
+      setIntakeTipDismissedThisSession(true);
+    } else {
       handleFinishCoachingIntro();
     }
-  }, [alreadyCoachingMember, hasSeenCoachingIntro, handleFinishCoachingIntro]);
+    setActiveTab("coaching");
+  }, [handleFinishCoachingIntro, needsCoachingIntakeTip]);
+
+  const handleDismissCoachingTabTip = useCallback(() => {
+    if (needsCoachingIntakeTip) {
+      setIntakeTipDismissedThisSession(true);
+      return;
+    }
+    handleFinishCoachingIntro();
+  }, [handleFinishCoachingIntro, needsCoachingIntakeTip]);
+
+  // If the user is already a coaching/community member (e.g. they redeemed a
+  // coaching code) AND intake is done, skip the hub tip. Incomplete intake
+  // still gets the tip pointing at Coaching so they finish their brief.
+  const alreadyCoachingMember = isCoachingMember || isHubCommunityMember;
+  useEffect(() => {
+    if (
+      !hasSeenCoachingIntro &&
+      alreadyCoachingMember &&
+      !coachingHubLoading &&
+      !needsCoachingIntakeTip
+    ) {
+      handleFinishCoachingIntro();
+    }
+  }, [
+    alreadyCoachingMember,
+    coachingHubLoading,
+    handleFinishCoachingIntro,
+    hasSeenCoachingIntro,
+    needsCoachingIntakeTip,
+  ]);
 
   // Per-user, per-day key: stores the last calendar day (YYYY-MM-DD) the daily
   // check-in was auto-surfaced so it only pops once a day.
@@ -2587,6 +2636,31 @@ export default function App() {
       cancelled = true;
     };
   }, [freeAccessStorageKey]);
+
+  // Unlock the main app after a coaching access-code redeem. Must run before
+  // clearing `isRedeemingCoachingCode`, otherwise hub/Pro state can lag one
+  // frame and flash the FitFo Pro paywall at paid coaching members.
+  const unlockAppAfterCoachingRedeem = useCallback(
+    (userId?: string | null) => {
+      freeAccessLockedRef.current = true;
+      setFreeAppAccessGranted(true);
+      setIsUpgradePaywallVisible(false);
+      const key = userId
+        ? `@fitfo:free-access-granted:v1:${userId}`
+        : freeAccessStorageKey;
+      if (key) {
+        void AsyncStorage.setItem(key, "1").catch(() => undefined);
+      }
+      // Coaching intake owns profile details — never show Fitfo v2 What's New.
+      if (userId) {
+        void AsyncStorage.setItem(getV2MigrationDoneKey(userId), "1").catch(
+          () => undefined,
+        );
+      }
+      setV2MigrationState("done");
+    },
+    [freeAccessStorageKey],
+  );
 
   // Enter the free app without subscribing. Must not mark the trial explainer
   // as seen here — that would route to PaywallScreen if access isn't granted yet.
@@ -4507,6 +4581,7 @@ export default function App() {
         return;
       }
       const { coachName } = await redeemCodeWithFallback(code);
+      unlockAppAfterCoachingRedeem(currentUser?.id);
       await loadCoachingMe(accessToken);
       await refetchCoachingHubAsync();
       void refreshProfileAfterClaim();
@@ -4517,10 +4592,12 @@ export default function App() {
     },
     [
       accessToken,
+      currentUser?.id,
       redeemCodeWithFallback,
       loadCoachingMe,
       refetchCoachingHubAsync,
       refreshProfileAfterClaim,
+      unlockAppAfterCoachingRedeem,
     ],
   );
 
@@ -4540,6 +4617,7 @@ export default function App() {
     setIsRedeemingCoachingCode(true);
     try {
       const { coachName } = await redeemCodeWithFallback(code);
+      unlockAppAfterCoachingRedeem(currentUser?.id);
       trackCommunityJoined({
         user_id: currentUser?.id ?? null,
         source: "deep_link_redeem",
@@ -4586,6 +4664,7 @@ export default function App() {
     loadCoachingMe,
     refetchCoachingHubAsync,
     refreshProfileAfterClaim,
+    unlockAppAfterCoachingRedeem,
   ]);
 
   // Onboarding "Join your community" step: redeem the access code the coach DM'd
@@ -4599,6 +4678,7 @@ export default function App() {
       setCommunityJoinError(null);
       try {
         const { coachName } = await redeemCodeWithFallback(code);
+        unlockAppAfterCoachingRedeem(currentUser?.id);
         trackCommunityJoined({
           user_id: currentUser?.id ?? null,
           source: "onboarding",
@@ -4652,6 +4732,7 @@ export default function App() {
       loadCoachingMe,
       refreshProfileAfterClaim,
       refetchCoachingHubAsync,
+      unlockAppAfterCoachingRedeem,
     ],
   );
 
@@ -8542,6 +8623,12 @@ export default function App() {
       setPendingProfilePhotoOnboarding(false);
       setAuthLandingOnboardingPayload(null);
       setProposedUsername(null);
+      // Minimal onboarding has no username/birthday — seed the done flag now
+      // so the v2 What's New wizard never races in before redeem finishes.
+      void AsyncStorage.setItem(getV2MigrationDoneKey(profile.id), "1").catch(
+        () => undefined,
+      );
+      setV2MigrationState("done");
 
       let updated: UserProfile = profile;
       try {
@@ -8565,6 +8652,9 @@ export default function App() {
         if (code) {
           try {
             const { coachName } = await redeemCodeWithFallback(code, token);
+            // Unlock before hub/Pro state lands — otherwise clearing
+            // isRedeemingCoachingCode can flash the FitFo Pro paywall.
+            unlockAppAfterCoachingRedeem(updated.id);
             void clearPendingClaimCode();
             posthog.capture("coaching_code_signup_redeemed", {
               user_id: updated.id,
@@ -8584,7 +8674,9 @@ export default function App() {
             await refetchCoachingHubAsync();
             setLowTierCommunityProgramReady(false);
             setCoachingSection("today");
-            setActiveTab("coaching");
+            // Land on Workouts so the coach-tab tip can point at the icon
+            // (Coaching member shell hides the bottom nav).
+            setActiveTab("saved");
             setPendingCoachProUnlock({ coachName });
           } catch (error) {
             void clearPendingClaimCode();
@@ -8611,6 +8703,7 @@ export default function App() {
       posthog,
       redeemCodeWithFallback,
       refetchCoachingHubAsync,
+      unlockAppAfterCoachingRedeem,
     ],
   );
 
@@ -12572,14 +12665,8 @@ export default function App() {
               onUnlocked={handlePaywallUnlocked}
               themeMode={themeMode}
             />
-          ) : !hasSeenCoachingIntro && !alreadyCoachingMember ? (
-            <CoachingIntroScreen
-              onContinue={handleFinishCoachingIntro}
-              onExploreCoaching={handleExploreCoachingFromIntro}
-              themeMode={themeMode}
-            />
           ) : (
-            <>
+            <View style={styles.appShell}>
               <View style={styles.screenArea}>
                 {mainTabScreen}
                 <FitFoModal
@@ -12758,6 +12845,7 @@ export default function App() {
                   activeTab={bottomNavActiveTab}
                   badges={{ feed: communityFabUnreadCount }}
                   onChangeTab={handleSelectMainTab}
+                  onCoachingTabMeasured={setCoachingTabRect}
                   onImportWorkout={() => {
                     setIsFitnessProfileVisible(false);
                     setIsSettingsVisible(false);
@@ -12770,7 +12858,43 @@ export default function App() {
                   themeMode={themeMode}
                 />
               ) : null}
-            </>
+              <CoachingTabTip
+                body={
+                  needsCoachingIntakeTip
+                    ? undefined
+                    : "Plan, check-ins, and coach chat."
+                }
+                onDismiss={handleDismissCoachingTabTip}
+                onOpenCoaching={handleExploreCoachingFromIntro}
+                primaryLabel={
+                  needsCoachingIntakeTip ? "Complete intake" : "Open Coaching"
+                }
+                rect={coachingTabRect}
+                themeMode={themeMode}
+                title={
+                  needsCoachingIntakeTip
+                    ? "Finish your coaching brief"
+                    : "Coaching lives here"
+                }
+                visible={
+                  Boolean(currentUser) &&
+                  hasAppAccess &&
+                  isBottomNavVisible &&
+                  Boolean(coachingTabRect) &&
+                  activeTab !== "coaching" &&
+                  !needsUsername &&
+                  !lowTierCommunityIntakeGateActive &&
+                  !pendingOnboardingReview &&
+                  !pendingCommunityJoin &&
+                  ((needsCoachingIntakeTip &&
+                    !intakeTipDismissedThisSession) ||
+                    (!needsCoachingIntakeTip &&
+                      !hasSeenCoachingIntro &&
+                      !alreadyCoachingMember &&
+                      !coachingHubLoading))
+                }
+              />
+            </View>
           )
         ) : coachSession ? (
           <CoachShell

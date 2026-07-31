@@ -35,7 +35,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
-from app.services import supabase_db
+from app.services import board_rpc, supabase_db
 from app.services.admin_business import list_failed_payments
 from app.services.admin_revenuecat_metrics import (
     get_revenuecat_active_user_metrics,
@@ -90,10 +90,8 @@ def _safe_call(name: str, fn, *args, **kwargs) -> Optional[Dict[str, Any]]:
 
 def _call_rpc(window: int) -> Optional[Dict[str, Any]]:
     try:
-        result = (
-            supabase_db.get_supabase()
-            .rpc("board_monetization_metrics", {"p_days": window})
-            .execute()
+        result = board_rpc.call(
+            "board_monetization_metrics", {"p_days": window}
         )
     except Exception as exc:  # noqa: BLE001 — degrade, handled by caller
         logger.warning("board_monetization_metrics RPC failed: %s", exc)

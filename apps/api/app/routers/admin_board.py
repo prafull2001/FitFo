@@ -126,20 +126,36 @@ def _render_cached(slug: str, days: int, refresh: bool) -> Dict[str, Any]:
     )
 
 
-# Windows the scheduler keeps hot: the default view and the all-time view.
-_WARM_WINDOWS = (30, BOARD_ALL_TIME_DAYS)
+# Only the default 30d window. All-time (9999d) board RPCs routinely hit
+# Postgres statement_timeout and starve the shared PostgREST pool — never warm
+# them from the scheduler.
+_WARM_WINDOWS = (30,)
+
+# These RPCs are the ones that have timed out under load in production.
+# Admins can still open the tab (fail-fast + circuit); the warm sweep must not.
+_WARM_SKIP_SECTIONS = frozenset(
+    {
+        "retention",
+        "screens",
+        "engagement",
+        "reliability",
+        "daily",
+    }
+)
 
 
 def warm_board_cache() -> int:
-    """Sequentially recompute stale sections for the common windows.
+    """Sequentially recompute stale *light* sections for the 30d window.
 
     Called from the APScheduler tick so admins land on a warm cache instead
-    of watching a skeleton while a 700-line SQL function scans all of
-    product history. Sequential on purpose — one heavy query at a time.
+    of watching a skeleton. Sequential on purpose - one query at a time.
+    Heavy / timeout-prone sections are skipped; all-time is never warmed.
     Returns how many section×window recomputes actually ran.
     """
     ran = 0
     for slug in _SECTIONS:
+        if slug in _WARM_SKIP_SECTIONS:
+            continue
         for days in _WARM_WINDOWS:
             key = (slug, normalize_board_days(days), is_board_all_time(days))
             if board_cache.warm_key(key, lambda s=slug, d=days: _render(s, d)):
