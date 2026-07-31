@@ -589,6 +589,104 @@
     // Applications POST to /api/apply → Jesse's coaching dashboard leads
     // (coaching_presale_leads). Yes on financial commitment continues to
     // /jesse/checkout for Stripe payment.
+    //
+    // Funnel analytics (PostHog) — this page is static HTML outside the Next
+    // app shell, so we load the public key from /api/analytics/public-config
+    // and fire the same canonical events as JN Coaching.
+    var CREATOR_SLUG = "jesse";
+    var FUNNEL_CTX = {
+      handle: CREATOR_SLUG,
+      source: CREATOR_SLUG,
+      creator_slug: CREATOR_SLUG,
+      offer: "creator",
+      page: "creator_presale"
+    };
+    var phReady = null;
+    function ensurePosthog() {
+      if (phReady) return phReady;
+      phReady = fetch("/api/analytics/public-config")
+        .then(function (r) { return r.json(); })
+        .then(function (cfg) {
+          if (!cfg || !cfg.enabled || !cfg.key) return null;
+          return new Promise(function (resolve) {
+            if (window.posthog && window.posthog.__loaded) {
+              resolve(window.posthog);
+              return;
+            }
+            var host = (cfg.host || "https://us.i.posthog.com").replace(/\/$/, "");
+            var s = document.createElement("script");
+            s.src = host + "/static/array.js";
+            s.async = true;
+            s.onload = function () {
+              try {
+                window.posthog.init(cfg.key, {
+                  api_host: host,
+                  capture_pageview: false,
+                  autocapture: false,
+                  person_profiles: "identified_only"
+                });
+                resolve(window.posthog);
+              } catch (ex) {
+                resolve(null);
+              }
+            };
+            s.onerror = function () { resolve(null); };
+            document.head.appendChild(s);
+          });
+        })
+        .catch(function () { return null; });
+      return phReady;
+    }
+    function funnelOnceKey(insertId) {
+      return "fitfo:funnel:once:" + insertId;
+    }
+    function funnelFired(insertId) {
+      try { return window.sessionStorage.getItem(funnelOnceKey(insertId)) === "1"; }
+      catch (ex) { return false; }
+    }
+    function markFunnelFired(insertId) {
+      try { window.sessionStorage.setItem(funnelOnceKey(insertId), "1"); }
+      catch (ex) {}
+    }
+    function captureFunnel(eventNames, props, insertId) {
+      if (insertId && funnelFired(insertId)) return;
+      if (insertId) markFunnelFired(insertId);
+      var payload = Object.assign({ timestamp: new Date().toISOString() }, FUNNEL_CTX, props || {});
+      if (insertId) payload.$insert_id = insertId;
+      ensurePosthog().then(function (ph) {
+        if (!ph) return;
+        try {
+          if (!payload.anonymous_id && ph.get_distinct_id) {
+            payload.anonymous_id = ph.get_distinct_id();
+          }
+          (eventNames || []).forEach(function (name, i) {
+            var p = Object.assign({}, payload);
+            if (insertId && i > 0) p.$insert_id = name + ":" + insertId;
+            ph.capture(name, p);
+          });
+        } catch (ex) {}
+      });
+    }
+    function identifyContact(email, phone, name) {
+      var cleaned = String(email || "").trim().toLowerCase();
+      if (!cleaned || cleaned.indexOf("@") < 0) return;
+      ensurePosthog().then(function (ph) {
+        if (!ph) return;
+        try {
+          var traits = { email: cleaned };
+          if (phone) traits.phone = phone;
+          if (name) traits.name = name;
+          ph.identify(cleaned, traits);
+        } catch (ex) {}
+      });
+    }
+    // Landing view once per tab session.
+    captureFunnel(
+      ["landing_viewed", "landing_page_opened", "presale_viewed"],
+      { live: true },
+      "landing_viewed:" + CREATOR_SLUG + ":session"
+    );
+
     var DISCOUNT_STORAGE_KEY = "fitfo.coaching_discount_code";
     (function captureDiscountFromUrl(){
       try {
@@ -679,6 +777,11 @@
     }
     function openApply(e){
       if (e) e.preventDefault();
+      captureFunnel(
+        ["apply_clicked", "join_now_clicked", "checkout_cta_clicked", "apply_started"],
+        { cta: "apply_for_coaching" },
+        "apply_clicked:" + CREATOR_SLUG + ":session"
+      );
       // Always open to a fresh application, even after a previous submission
       var form = document.getElementById("applyForm");
       form.reset();
@@ -709,7 +812,26 @@
     overlay.addEventListener("click", function(e){ if (e.target === overlay) closeApply(); });
     document.addEventListener("keydown", function(e){ if (e.key === "Escape") closeApply(); });
     backBtn.addEventListener("click", function(){ if (current > 0) showStep(current - 1); });
-    nextBtn.addEventListener("click", function(){ if (stepValid(current)) showStep(current + 1); });
+    nextBtn.addEventListener("click", function(){
+      if (!stepValid(current)) return;
+      if (current === 0) {
+        var email0 = document.getElementById("f-email").value.trim();
+        var name0 = document.getElementById("f-name").value.trim();
+        var phone0 = document.getElementById("f-phone").value.trim();
+        identifyContact(email0, phone0, name0);
+        captureFunnel(
+          [
+            "contact_submitted",
+            "contact_captured",
+            "email_phone_captured",
+            "apply_basics_completed"
+          ],
+          { email: email0, name: name0 || undefined, has_email: true, has_phone: true },
+          "contact_submitted:" + CREATOR_SLUG + ":" + email0.toLowerCase()
+        );
+      }
+      showStep(current + 1);
+    });
     // Choice pills auto-advance, quiz style. On the final Yes → jump into pay.
     Array.prototype.forEach.call(document.querySelectorAll('.choice input'), function(r){
       r.addEventListener("change", function(){
@@ -809,7 +931,47 @@
         stashQuiz();
         var secret = data && data.client_secret;
         var pk = data && data.publishable_key;
+        var sessionId = data && data.session_id;
         var fallbackPath = (data && data.checkout_path) || checkoutUrlForAnswers(answers);
+        identifyContact(answers.email, answers.phone, answers.name);
+        captureFunnel(
+          [
+            "application_completed",
+            "apply_application_completed",
+            "presale_quiz_completed"
+          ],
+          {
+            email: answers.email,
+            why: answers.goal,
+            struggle: answers.struggle,
+            commitment: answers.commitment,
+            application_id: (data && data.lead_id) || undefined
+          },
+          "application_completed:" + CREATOR_SLUG + ":" + String(answers.email || "").toLowerCase()
+        );
+        if (sessionId) {
+          captureFunnel(
+            ["checkout_started", "checkout_opened"],
+            {
+              email: answers.email,
+              checkout_session_id: sessionId,
+              session_id: sessionId,
+              application_id: (data && data.lead_id) || undefined,
+              tier: "coaching"
+            },
+            "checkout_started:" + sessionId
+          );
+        } else {
+          captureFunnel(
+            ["checkout_started", "checkout_opened"],
+            {
+              email: answers.email,
+              application_id: (data && data.lead_id) || undefined,
+              tier: "coaching"
+            },
+            "checkout_started:" + CREATOR_SLUG + ":" + String(answers.email || "").toLowerCase()
+          );
+        }
         if (!secret || !pk || !window.Stripe) {
           window.location.href = fallbackPath;
           return Promise.resolve();
@@ -842,8 +1004,40 @@
         });
       })
       .then(function (data) {
+        identifyContact(answers.email, answers.phone, answers.name);
+        captureFunnel(
+          [
+            "contact_submitted",
+            "contact_captured",
+            "email_phone_captured",
+            "apply_basics_completed"
+          ],
+          {
+            email: answers.email,
+            name: answers.name || undefined,
+            has_email: true,
+            has_phone: true,
+            application_id: (data && data.lead_id) || undefined
+          },
+          "contact_submitted:" + CREATOR_SLUG + ":" + String(answers.email || "").toLowerCase()
+        );
         if (!(goPay || (data && data.pay))) {
           stashQuiz();
+          captureFunnel(
+            [
+              "application_completed",
+              "apply_application_completed",
+              "presale_quiz_completed"
+            ],
+            {
+              email: answers.email,
+              why: answers.goal,
+              struggle: answers.struggle,
+              commitment: answers.commitment,
+              application_id: (data && data.lead_id) || undefined
+            },
+            "application_completed:" + CREATOR_SLUG + ":" + String(answers.email || "").toLowerCase()
+          );
           succeedApplied();
           return null;
         }

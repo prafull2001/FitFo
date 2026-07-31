@@ -302,16 +302,24 @@ def _landing_attribution_clause(safe_source: str) -> str:
     Jesse/Gabe/etc. show 0 views while drop-off rows (DB, coach_id) looked
     healthy. Also accept handle matches when source is empty/null/same, but
     ignore webinar/live RSVP rows that reuse the same handle.
+
+    Jesse's static apply once soft-saved with ``source=jesse-apply`` — keep
+    that alias so historical rows still attribute. ``creator_slug`` is the
+    canonical field going forward.
     """
+    apply_alias = f"{safe_source}-apply"
     return (
         "("
         f"properties.source = '{safe_source}' "
+        f"OR properties.source = '{apply_alias}' "
+        f"OR properties.creator_slug = '{safe_source}' "
         "OR ("
         f"properties.handle = '{safe_source}' "
         "AND ("
         "properties.source IS NULL "
         "OR properties.source = '' "
-        f"OR properties.source = '{safe_source}'"
+        f"OR properties.source = '{safe_source}' "
+        f"OR properties.source = '{apply_alias}'"
         ")"
         ")"
         ")"
@@ -400,14 +408,32 @@ def get_2on1_funnel_summary(
 
     # Per person: earliest timestamp for each ordered sourced step.
     sourced_ordered = [s for s in ordered_steps if s["require_source"]]
+    # JN fires the full mid-funnel in PostHog. Creator static landings (Jesse)
+    # historically only fired landing + checkout + purchase — requiring contact
+    # / application as hard gates zeroed every later "people" count even when
+    # checkout events existed. For creators, those mid steps stay visible as
+    # raw uniq people but do not gate the ordered chain.
+    is_jn_source = safe_source in {"jacob-and-nuno", "2on1"} or safe_source.startswith(
+        "jacob"
+    )
+    creator_optional_gates = {
+        "contact_captured",
+        "apply_application_completed",
+    }
+    chain_steps = (
+        sourced_ordered
+        if is_jn_source
+        else [s for s in sourced_ordered if s["event"] not in creator_optional_gates]
+    )
     t_exprs = ", ".join(
         f"min(if(event IN ({_quote_names(step['aliases'])}), timestamp, NULL)) "
         f"AS t{i}"
-        for i, step in enumerate(sourced_ordered)
+        for i, step in enumerate(chain_steps)
     )
-    # Strict chain over sourced ordered steps only (view→contact→checkout→trial).
+    # Strict chain over hard gates only (JN: view→contact→app→checkout→trial;
+    # creators: view→checkout→trial).
     order_terms: list[str] = []
-    for i in range(len(sourced_ordered)):
+    for i in range(len(chain_steps)):
         parts = ["t0 IS NOT NULL"]
         for j in range(1, i + 1):
             parts.append(f"t{j} IS NOT NULL AND t{j} >= t{j - 1}")
@@ -450,15 +476,15 @@ def get_2on1_funnel_summary(
     trial_index = next(
         (
             i
-            for i, step in enumerate(sourced_ordered)
+            for i, step in enumerate(chain_steps)
             if step["event"] == "free_trial_started"
         ),
-        len(sourced_ordered) - 1,
+        len(chain_steps) - 1,
     )
     signup_people = 0
     signup_events = 0
     if signup_aliases:
-        trial_aliases = sourced_ordered[trial_index]["aliases"]
+        trial_aliases = chain_steps[trial_index]["aliases"]
         # People who have trial (with source) then a signup event after it.
         signup_people_rows = _run_hogql(
             f"WITH trials AS ("
@@ -514,7 +540,7 @@ def get_2on1_funnel_summary(
         f"  )) AS name, "
         f"  any(distinct_id) AS distinct_id "
         f"FROM events "
-        f"WHERE event IN ({_quote_names(sourced_ordered[trial_index]['aliases'])}) "
+        f"WHERE event IN ({_quote_names(chain_steps[trial_index]['aliases'])}) "
         f"AND {attribution} "
         f"AND timestamp >= now() - INTERVAL {days_int} DAY "
         f"GROUP BY person_id "
@@ -530,7 +556,7 @@ def get_2on1_funnel_summary(
 
     # Build display steps in _FUNNEL_STEPS order.
     ordered_people_by_event = {
-        step["event"]: _people_at(i) for i, step in enumerate(sourced_ordered)
+        step["event"]: _people_at(i) for i, step in enumerate(chain_steps)
     }
     # Signup is ordered after trial but counted via the join query above.
     # Cap it so it can never exceed trial people in the display chain.
@@ -540,23 +566,26 @@ def get_2on1_funnel_summary(
     top_people = ordered_people_by_event.get("landing_page_opened", 0)
     steps: list[dict[str, Any]] = []
     prev_ordered_people: int | None = None
+
+    def _uniq_people_for_aliases(aliases: list[str]) -> int:
+        people = sum(people_by_name.get(name, 0) for name in aliases)
+        if len(aliases) <= 1:
+            return people
+        intent_rows = _run_hogql(
+            f"SELECT uniq(person_id) FROM events "
+            f"WHERE event IN ({_quote_names(aliases)}) "
+            f"AND {attribution} "
+            f"AND timestamp >= now() - INTERVAL {days_int} DAY"
+        )
+        try:
+            return int(intent_rows[0][0]) if intent_rows else people
+        except (IndexError, TypeError, ValueError):
+            return people
+
     for step in _FUNNEL_STEPS:
         aliases: list[str] = step["aliases"]
         if step["kind"] == "intent":
-            people = sum(people_by_name.get(name, 0) for name in aliases)
-            # Intent steps can overlap aliases on the same person; prefer uniq
-            # across aliases via a dedicated query when more than one alias.
-            if len(aliases) > 1:
-                intent_rows = _run_hogql(
-                    f"SELECT uniq(person_id) FROM events "
-                    f"WHERE event IN ({_quote_names(aliases)}) "
-                    f"AND {attribution} "
-                    f"AND timestamp >= now() - INTERVAL {days_int} DAY"
-                )
-                try:
-                    people = int(intent_rows[0][0]) if intent_rows else people
-                except (IndexError, TypeError, ValueError):
-                    pass
+            people = _uniq_people_for_aliases(aliases)
             events = sum(events_by_name.get(name, 0) for name in aliases)
             from_top = round(people / top_people * 100, 1) if top_people else 0.0
             steps.append(
@@ -568,6 +597,28 @@ def get_2on1_funnel_summary(
                     "conversion_from_top": from_top,
                     "conversion_from_prev": from_top,
                     "kind": "intent",
+                }
+            )
+            continue
+
+        # Creator mid-funnel: show raw uniq people (not chain-gated).
+        if (
+            not is_jn_source
+            and step["require_source"]
+            and step["event"] in creator_optional_gates
+        ):
+            people = _uniq_people_for_aliases(aliases)
+            events = sum(events_by_name.get(name, 0) for name in aliases)
+            from_top = round(people / top_people * 100, 1) if top_people else 0.0
+            steps.append(
+                {
+                    "event": step["event"],
+                    "label": step["label"],
+                    "events": events,
+                    "people": people,
+                    "conversion_from_top": from_top,
+                    "conversion_from_prev": from_top,
+                    "kind": "ordered",
                 }
             )
             continue

@@ -739,7 +739,10 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
         trial_period_days = _CARD_DOWN_TRIAL_DAYS
         metadata["card_down_trial_days"] = str(_CARD_DOWN_TRIAL_DAYS)
     if len(cleaned_phone) >= 7:
-        metadata["source"] = "storefront"
+        # Prefer the coach handle so admin funnels attribute checkout/trial
+        # events to the creator landing (not a generic "storefront" bucket).
+        metadata["source"] = (route_handle or "").strip() or "storefront"
+        metadata["creator_slug"] = metadata["source"]
         if coach.get("launch_at"):
             metadata["launch_at"] = str(coach.get("launch_at"))
 

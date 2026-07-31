@@ -5,7 +5,12 @@ import { useSearchParams } from "next/navigation";
 import { KeyRound, Loader2 } from "lucide-react";
 
 import { startCoachingCheckout } from "@/lib/coachingApi";
-import { trackCheckoutStarted } from "@/lib/analytics";
+import {
+  identifyCheckoutContact,
+  trackApplyApplicationCompleted,
+  trackApplyBasicsCompleted,
+  trackCheckoutStarted,
+} from "@/lib/analytics";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import { CaptureReferralParam } from "@/components/coaching/CaptureReferralParam";
 import {
@@ -47,10 +52,6 @@ export function EmbeddedCoachingCheckout({
   const searchParams = useSearchParams();
   const autoStarted = useRef(false);
 
-  useEffect(() => {
-    trackCheckoutStarted({ handle, coach_id: coachId, source: handle });
-  }, [handle, coachId]);
-
   const prefillEmail = (searchParams.get("email") || "").trim();
   const prefillName = (searchParams.get("name") || "").trim();
   const prefillPhone = (searchParams.get("phone") || "").trim();
@@ -63,6 +64,7 @@ export function EmbeddedCoachingCheckout({
   const [session, setSession] = useState<{
     clientSecret: string;
     publishableKey: string;
+    sessionId?: string | null;
   } | null>(null);
 
   useEffect(() => {
@@ -84,18 +86,63 @@ export function EmbeddedCoachingCheckout({
     setError(null);
     trackReferralFormStep(readReferralCode(), "checkout_start");
     try {
+      const quiz = readApplyQuiz();
       const res = await startCoachingCheckout(handle, {
         email: trimmed,
         name: prefillName || undefined,
         phone: prefillPhone || undefined,
-        audienceQuiz: readApplyQuiz(),
+        audienceQuiz: quiz,
         referralCode: readReferralCode() ?? undefined,
         communityInviteCode: readCommunityInviteCode() ?? undefined,
         discountCode: readDiscountCode() ?? undefined,
       });
+      // Fire mid-funnel before checkout_started so ordered people counts work
+      // when buyers arrive from the static apply flow (or land here cold).
+      identifyCheckoutContact({
+        email: trimmed,
+        name: prefillName || null,
+        phone: prefillPhone || null,
+      });
+      if (fromApply || quiz) {
+        trackApplyBasicsCompleted({
+          handle,
+          source: handle,
+          creator_slug: handle,
+          coach_id: coachId,
+          page: "creator_presale",
+          offer: "creator",
+          email: trimmed,
+          name: prefillName || undefined,
+        });
+        trackApplyApplicationCompleted({
+          handle,
+          source: handle,
+          creator_slug: handle,
+          coach_id: coachId,
+          page: "creator_presale",
+          offer: "creator",
+          ...(quiz || {}),
+        });
+      }
+      trackCheckoutStarted({
+        handle,
+        source: handle,
+        creator_slug: handle,
+        coach_id: coachId,
+        page: "creator_presale",
+        offer: "creator",
+        email: trimmed,
+        ...(res.session_id
+          ? {
+              checkout_session_id: res.session_id,
+              session_id: res.session_id,
+            }
+          : {}),
+      });
       setSession({
         clientSecret: res.client_secret,
         publishableKey: res.publishable_key,
+        sessionId: res.session_id ?? null,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start checkout.");
@@ -121,6 +168,8 @@ export function EmbeddedCoachingCheckout({
         publishableKey={session.publishableKey}
         handle={handle}
         coachId={coachId}
+        checkoutSessionId={session.sessionId}
+        trackCheckoutOpen={false}
       />
     );
   }

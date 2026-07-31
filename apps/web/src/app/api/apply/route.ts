@@ -71,7 +71,8 @@ export async function POST(request: NextRequest) {
       name,
       phone,
       email,
-      source: "jesse-apply",
+      // Must match admin funnel attribution (`source` / `handle` = jesse).
+      source: JESSE_HANDLE,
       audience_quiz,
     }),
     cache: "no-store",
