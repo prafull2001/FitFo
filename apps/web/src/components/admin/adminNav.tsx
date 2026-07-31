@@ -8,7 +8,6 @@ import {
   KeyRound,
   Mail,
   Megaphone,
-  MessageSquareText,
   Network,
   Radar,
   Trophy,
@@ -120,15 +119,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/campaigns",
     icon: Megaphone,
     description:
-      "SMS and email campaigns to any audience — all users, a coach's roster, one community, or hand-picked people. Also messages one person.",
-    category: "Operations",
-  },
-  {
-    label: "SMS",
-    href: "/admin/sms",
-    icon: MessageSquareText,
-    description:
-      "Telnyx 10DLC channel health: opt-outs, inbound STOP/START replies, and blast delivery.",
+      "Automated campaigns, one-off SMS/email broadcasts, SMS channel health, and opt-out suppression — all in one place.",
     category: "Operations",
   },
   {

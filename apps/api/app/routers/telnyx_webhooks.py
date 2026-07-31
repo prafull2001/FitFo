@@ -105,6 +105,24 @@ def _handle_inbound(payload: Dict[str, Any], background_tasks: BackgroundTasks) 
     except Exception:
         _LOG.exception("telnyx_webhook: failed to log inbound from %s", from_number)
 
+    # Mirror into the marketing inbox so replies reach a human. Keyword traffic
+    # is logged there but not forwarded — STOP/START/HELP are already handled
+    # automatically below, and forwarding them would bury the real replies.
+    try:
+        from app.services import marketing_inbound
+
+        marketing_inbound.record_inbound(
+            channel="sms",
+            from_address=from_number,
+            to_address=str(_first_to_entry(payload).get("phone_number") or "") or None,
+            body=text,
+            keyword=keyword,
+            provider="telnyx",
+            provider_message_id=str(payload.get("id") or "") or None,
+        )
+    except Exception:
+        _LOG.exception("telnyx_webhook: marketing inbound capture failed")
+
     if keyword == "stop":
         sms_marketing.record_opt_out(from_number, source="sms_stop", last_message=text)
     elif keyword == "start":
@@ -138,6 +156,19 @@ def _handle_finalized(payload: Dict[str, Any]) -> None:
     sms_marketing.update_delivery_status(
         telnyx_message_id=message_id, status=mapped, error=error_text
     )
+
+    # The same receipt also settles a marketing_sends row when the message came
+    # from a campaign. Both are attempted because the two send paths coexist:
+    # blasts write sms_send_log, campaigns write marketing_sends, and a receipt
+    # does not say which one it belongs to.
+    try:
+        from app.services import marketing_tracking
+
+        marketing_tracking.apply_sms_delivery(
+            provider_message_id=message_id, status=mapped, error=error_text
+        )
+    except Exception:
+        _LOG.exception("telnyx_webhook: marketing delivery update failed")
 
 
 @router.post("/webhooks/telnyx")

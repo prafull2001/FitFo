@@ -2583,6 +2583,31 @@ _JN_DRIP_FIRST_MONTH_TIERS: Dict[str, int] = {
     "TRY25": 25,
 }
 
+# The marketing engine (app/services/marketing_promo.py) lets an admin pick any
+# first-month percentage per campaign step, so the fixed ladder above is not
+# enough on its own. Those codes use the tier name "PCT<n>" and are resolved by
+# the generic sweep below. The JN funnel has no coaching_coaches row to hang a
+# coaching_promo_codes record off, so — exactly as with the drip's ladder codes
+# — nothing is stored and the code is recomputed and compared at checkout. The
+# ceiling matches coaching_promo's own 1-90 validation.
+_JN_GENERIC_TIER_MAX_PCT = 90
+
+
+def _resolve_jn_generic_tier(normalized: str) -> Optional[Dict[str, Any]]:
+    """Match a marketing-engine ``PCT<n>`` first-month code, or return None.
+
+    Sweeping 90 HMACs is microseconds and keeps the property that checkout
+    never trusts a client-supplied percentage: the percentage is whatever the
+    matching tier says, not whatever the link claims.
+    """
+    from app.services import coaching_drip_offers
+
+    for pct in range(1, _JN_GENERIC_TIER_MAX_PCT + 1):
+        candidate = coaching_drip_offers.code_for(scope="jn2on1", tier=f"PCT{pct}")
+        if hmac.compare_digest(candidate, normalized):
+            return {"pct": pct, "duration_months": 1, "code": normalized}
+    return None
+
 
 def _half_off_codes() -> set[str]:
     extra = (os.environ.get("TWOON1_HALF_OFF_CODES") or "").strip()
@@ -2653,6 +2678,10 @@ def resolve_2on1_discount(code: Optional[str]) -> Optional[Dict[str, Any]]:
         candidate = coaching_drip_offers.code_for(scope="jn2on1", tier=tier)
         if hmac.compare_digest(candidate, normalized):
             return {"pct": pct, "duration_months": 1, "code": normalized}
+
+    generic = _resolve_jn_generic_tier(normalized)
+    if generic is not None:
+        return generic
 
     env_codes = _env_first_month_codes()
     if normalized in env_codes:
