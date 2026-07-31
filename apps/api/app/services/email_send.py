@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
@@ -54,6 +55,11 @@ def _default_sender() -> str:
     return (os.environ.get("RESEND_FROM") or "").strip() or _DEFAULT_FROM
 
 
+def _clean_tag(value: Optional[str]) -> str:
+    """Coerce to Resend's tag charset (ASCII word chars and dashes, <=256)."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", str(value or "").strip())[:256]
+
+
 def email_configured() -> bool:
     """True when an API key is available (sender always has a default)."""
     try:
@@ -74,11 +80,18 @@ def send_email(
     bcc: Optional[Union[str, List[str]]] = None,
     headers: Optional[Dict[str, str]] = None,
     text: Optional[str] = None,
+    tags: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Send one transactional email. Raises on config/HTTP errors.
 
     ``from_email`` overrides the env default (use a coach's verified sender when
-    available). Returns Resend's JSON response (includes the message ``id``).
+    available). ``tags`` are Resend message tags, echoed back on every webhook
+    event for that message — the marketing engine uses them to attribute a
+    bounce or complaint to a campaign without a second lookup. Resend restricts
+    tag names and values to ASCII letters, numbers, underscores and dashes, so
+    anything else is coerced rather than rejected mid-send.
+
+    Returns Resend's JSON response (includes the message ``id``).
     """
     api_key = _api_key()
     sender = (from_email or "").strip() or _default_sender()
@@ -102,6 +115,14 @@ def send_email(
             payload["bcc"] = bcc_list
     if headers:
         payload["headers"] = {k: v for k, v in headers.items() if k.strip() and v.strip()}
+    if tags:
+        cleaned_tags = [
+            {"name": _clean_tag(name), "value": _clean_tag(value)}
+            for name, value in tags.items()
+            if _clean_tag(name) and _clean_tag(value)
+        ]
+        if cleaned_tags:
+            payload["tags"] = cleaned_tags
 
     resp = httpx.post(
         _RESEND_ENDPOINT,

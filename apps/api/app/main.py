@@ -19,6 +19,8 @@ from app.routers import (
     admin_codes,
     admin_campaigns,
     admin_lead_drip,
+    admin_marketing,
+    marketing_public,
     lead_drip_public,
     admin_costs,
     admin_corpus,
@@ -219,6 +221,9 @@ app.include_router(completed_workouts.router)
 app.include_router(workout_posts.router)
 app.include_router(coaching_public.router)
 app.include_router(lead_drip_public.router)
+# Public tracking endpoints (/m/o, /m/c, /m/u) — unauthenticated by design;
+# these URLs live inside sent emails and are opened by recipients' mail clients.
+app.include_router(marketing_public.router)
 app.include_router(coaching_billing.router)
 app.include_router(coaching_connect.router)
 app.include_router(coaching_referral.router)
@@ -275,6 +280,7 @@ app.include_router(admin_costs.router)
 app.include_router(admin_notifications.router)
 app.include_router(admin_sms.router)
 app.include_router(admin_campaigns.router)
+app.include_router(admin_marketing.router)
 app.include_router(admin_payouts.router)
 app.include_router(admin_lead_drip.router)
 app.include_router(admin_vc_outreach.router)

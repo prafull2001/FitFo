@@ -193,6 +193,15 @@ export default function TermsPage() {
 
               <H2>7. Coaching platform subscriptions and billing (Stripe)</H2>
               <p>
+                For purposes of these Terms, an <strong>Expert</strong> is any
+                individual who offers coaching through their product on the
+                Fitfo platform. Fitfo does not verify, endorse, or guarantee
+                that any Expert has the skillset, knowledge, qualifications, or
+                credentials needed to provide coaching. You are solely
+                responsible for determining whether an Expert is appropriate for
+                your goals before enrolling in any coaching program.
+              </p>
+              <p>
                 <strong>7.1 How coaching billing works.</strong> Coaching
                 programs on the Fitfo platform are offered by independent
                 creators and priced at their discretion. Coaching subscription

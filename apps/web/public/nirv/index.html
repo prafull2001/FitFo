@@ -456,7 +456,7 @@
       </div>
 
       <form class="apply" id="applyForm" novalidate>
-        <div class="qstep active">
+        <div class="qstep active" data-step="basics">
           <h3 class="m-q">First, the basics.</h3>
           <div class="row2">
             <div class="field">
@@ -474,7 +474,7 @@
           </div>
         </div>
 
-        <div class="qstep">
+        <div class="qstep" data-step="goal">
           <h3 class="m-q">What are you training for?</h3>
           <div class="choices">
             <label class="choice"><input type="radio" name="goal" value="First triathlon" /><span>First triathlon</span></label>
@@ -485,7 +485,7 @@
           </div>
         </div>
 
-        <div class="qstep">
+        <div class="qstep" data-step="deadline">
           <h3 class="m-q">Is there a race or deadline on the calendar?</h3>
           <div class="choices">
             <label class="choice"><input type="radio" name="deadline" value="Yes, inside 4 months" /><span>Yes, inside 4 months</span></label>
@@ -494,8 +494,17 @@
             <label class="choice"><input type="radio" name="deadline" value="No deadline yet" /><span>No deadline yet</span></label>
           </div>
         </div>
+        <div class="qstep" data-step="invest">
+          <h3 class="m-q">Coaching is $50 a month. If we're a fit, where are you at?</h3>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="invest" value="Ready to invest now" /><span>Ready to start now</span></label>
+            <label class="choice"><input type="radio" name="invest" value="Ready, if there is a payment plan" /><span>Ready, but I have questions first</span></label>
+            <label class="choice"><input type="radio" name="invest" value="I would need to move some things around" /><span>I would need to move some things around</span></label>
+            <label class="choice"><input type="radio" name="invest" value="Just exploring for now" /><span>Just exploring for now</span></label>
+          </div>
+        </div>
 
-        <div class="qstep">
+        <div class="qstep" data-step="hours">
           <h3 class="m-q">How many hours a week did you actually train last month?</h3>
           <div class="choices">
             <label class="choice"><input type="radio" name="hours" value="0 to 3" /><span>0 to 3</span></label>
@@ -505,7 +514,7 @@
           </div>
         </div>
 
-        <div class="qstep">
+        <div class="qstep" data-step="coached">
           <h3 class="m-q">Have you worked with a coach before?</h3>
           <div class="choices">
             <label class="choice"><input type="radio" name="coached" value="Yes, 1-on-1 coaching" /><span>Yes, 1-on-1 coaching</span></label>
@@ -514,7 +523,7 @@
           </div>
         </div>
 
-        <div class="qstep">
+        <div class="qstep" data-step="struggle">
           <h3 class="m-q">What is the #1 thing holding you back?</h3>
           <div class="choices">
             <label class="choice"><input type="radio" name="struggle" value="Staying consistent" /><span>Staying consistent</span></label>
@@ -525,7 +534,7 @@
           </div>
         </div>
 
-        <div class="qstep">
+        <div class="qstep" data-step="why">
           <h3 class="m-q">Last details.</h3>
           <div class="field">
             <label for="f-why">Why does this matter to you right now?</label>
@@ -533,17 +542,8 @@
           </div>
         </div>
 
-        <div class="qstep">
-          <h3 class="m-q">Coaching is $50 a month. If we're a fit, where are you at?</h3>
-          <div class="choices">
-            <label class="choice"><input type="radio" name="invest" value="Ready to invest now" /><span>Ready to start now</span></label>
-            <label class="choice"><input type="radio" name="invest" value="Ready, if there is a payment plan" /><span>Ready, but I have questions first</span></label>
-            <label class="choice"><input type="radio" name="invest" value="I would need to move some things around" /><span>I would need to move some things around</span></label>
-            <label class="choice"><input type="radio" name="invest" value="Just exploring for now" /><span>Just exploring for now</span></label>
-          </div>
-        </div>
 
-        <div class="qstep">
+        <div class="qstep" data-step="plan">
           <h3 class="m-q">Pick your plan.</h3>
           <div class="plans">
             <label class="plan">
@@ -649,7 +649,21 @@
 
     // ---- Popout quiz ----
     var overlay = document.getElementById("overlay");
-    var steps = Array.prototype.slice.call(document.querySelectorAll(".qstep"));
+    var stepByKey = {};
+    Array.prototype.forEach.call(document.querySelectorAll(".qstep"), function(el){
+      stepByKey[el.getAttribute("data-step")] = el;
+    });
+    // The flow branches at the money question. Someone answering "ready to
+    // start now" sprints straight to plan + payment while the impulse is hot;
+    // everyone else gets the full qualification questions and lands on
+    // "send my application" (they never see checkout). The skipped questions
+    // are covered by the in-app intake after payment.
+    var PATH_START = ["basics", "goal", "deadline", "invest"];
+    var PATH_READY = ["plan"];
+    var PATH_APPLY = ["hours", "coached", "struggle", "why"];
+    function currentPath(){
+      return PATH_START.concat(wantsPayment() ? PATH_READY : PATH_APPLY);
+    }
     var current = 0;
     var backBtn = document.getElementById("backBtn");
     var nextBtn = document.getElementById("nextBtn");
@@ -657,21 +671,27 @@
     var progressEl = document.getElementById("mProgress");
 
     function showStep(i){
+      var path = currentPath();
+      if (i > path.length - 1) i = path.length - 1;
       current = i;
-      steps.forEach(function(s, n){ s.classList.toggle("active", n === i); });
-      progressEl.textContent = (i + 1) + " of " + steps.length;
+      Object.keys(stepByKey).forEach(function(k){
+        stepByKey[k].classList.toggle("active", k === path[i]);
+      });
+      progressEl.textContent = (i + 1) + " of " + path.length;
       backBtn.disabled = i === 0;
-      var last = i === steps.length - 1;
+      var last = i === path.length - 1;
       nextBtn.style.display = last ? "none" : "inline-flex";
       sendBtnEl.style.display = last ? "inline-flex" : "none";
+      syncSendButtonLabel();
     }
     function stepValid(i){
-      var fields = steps[i].querySelectorAll("input[type=text],input[type=tel],input[type=email],textarea");
+      var el = stepByKey[currentPath()[i]];
+      var fields = el.querySelectorAll("input[type=text],input[type=tel],input[type=email],textarea");
       for (var n = 0; n < fields.length; n++){
         if (!fields[n].value.trim() || !fields[n].checkValidity()){ fields[n].focus(); return false; }
       }
-      var radios = steps[i].querySelectorAll("input[type=radio]");
-      if (radios.length && !steps[i].querySelector("input[type=radio]:checked")) return false;
+      var radios = el.querySelectorAll("input[type=radio]");
+      if (radios.length && !el.querySelector("input[type=radio]:checked")) return false;
       return true;
     }
     function openApply(e){
@@ -736,7 +756,7 @@
       document.getElementById("applyForm").style.display = "flex";
       sendBtnEl.disabled = false;
       syncSendButtonLabel();
-      showStep(steps.length - 1);
+      showStep(currentPath().length - 1);
     });
 
     function loadStripeJs(){
@@ -790,7 +810,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('.choice input'), function(r){
       r.addEventListener("change", function(){
         syncSendButtonLabel();
-        if (current < steps.length - 1) setTimeout(function(){ showStep(current + 1); }, 250);
+        if (current < currentPath().length - 1) setTimeout(function(){ showStep(current + 1); }, 250);
       });
     });
     // The plan step is last — picking a plan must not auto-advance past it.

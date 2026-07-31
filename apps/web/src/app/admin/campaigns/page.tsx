@@ -1,1403 +1,728 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+/**
+ * /admin/campaigns — the single surface for every FitFo marketing send.
+ *
+ * This page replaced two: the broadcast composer that used to live here, and
+ * the separate /admin/sms page (now a redirect). Both are tabs now, alongside
+ * the automated campaign engine. One page because the things an operator has
+ * to reason about together — who is suppressed, what today's carrier cap is,
+ * what a message costs — were split across two pages that each showed half.
+ *
+ * The page itself only routes and holds shared state; every tab's real work
+ * lives in components/admin/marketing/.
+ */
+
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  Activity,
+  BarChart3,
+  DollarSign,
+  Inbox,
+  LayoutList,
+  Megaphone,
+  MessageSquareText,
+  Settings2,
+  ShieldBan,
+} from "lucide-react";
 
 import {
   AdminPageHeader,
-  ADMIN_PAGE_MAIN_CLASS,
+  ADMIN_PAGE_MAIN_WIDE_CLASS,
 } from "@/components/admin/AdminPageHeader";
-import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
+import { AnalyticsPanel } from "@/components/admin/marketing/AnalyticsPanel";
+import { AudiencePanel } from "@/components/admin/marketing/AudiencePanel";
+import { BroadcastPanel } from "@/components/admin/marketing/BroadcastPanel";
+import { CampaignList } from "@/components/admin/marketing/CampaignList";
+import { CampaignSettingsPanel } from "@/components/admin/marketing/CampaignSettingsPanel";
+import { EngineSettingsPanel } from "@/components/admin/marketing/EngineSettingsPanel";
+import { InboxPanel } from "@/components/admin/marketing/InboxPanel";
+import { PricingPanel } from "@/components/admin/marketing/PricingPanel";
+import { SmsHealthPanel } from "@/components/admin/marketing/SmsHealthPanel";
+import { StepEditor } from "@/components/admin/marketing/StepEditor";
+import { SuppressionPanel } from "@/components/admin/marketing/SuppressionPanel";
+import { marketingApi } from "@/components/admin/marketing/api";
+import type {
+  BlocksMeta,
+  Campaign,
+  CampaignSummary,
+  Overview,
+  Step,
+  TestRecipient,
+} from "@/components/admin/marketing/types";
+import {
+  Card,
+  ConfirmModal,
+  EmptyState,
+  ErrorNote,
+  InfoNote,
+  Metric,
+  StatusPill,
+  ToastStack,
+  WarnNote,
+  cardTitleClass,
+  formatUsd,
+  ghostButtonClass,
+  primaryButtonClass,
+  useToasts,
+} from "@/components/admin/marketing/ui";
 
-const API = "/api/admin/campaigns";
+type TabKey =
+  | "overview"
+  | "campaigns"
+  | "broadcast"
+  | "inbox"
+  | "suppression"
+  | "sms"
+  | "pricing"
+  | "settings";
 
-type Channel = "sms" | "email";
+const TABS: { key: TabKey; label: string; icon: typeof Megaphone }[] = [
+  { key: "overview", label: "Overview", icon: Activity },
+  { key: "campaigns", label: "Campaigns", icon: LayoutList },
+  { key: "broadcast", label: "Broadcast", icon: Megaphone },
+  { key: "inbox", label: "Inbox", icon: Inbox },
+  { key: "suppression", label: "Suppression", icon: ShieldBan },
+  { key: "sms", label: "SMS health", icon: MessageSquareText },
+  { key: "pricing", label: "Pricing", icon: DollarSign },
+  { key: "settings", label: "Settings", icon: Settings2 },
+];
 
-// Mirrors _GSM_CHARS in apps/api/app/services/sms_marketing.py — the backend
-// estimate_segments() is the source of truth; this only powers live feedback.
-const GSM_CHARS = new Set(
-  (
-    "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?" +
-    "¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑܧ¿abcdefghijklmnopqrstuvwxyzäöñüà" +
-    "^{}\\[~]|€"
-  ).split(""),
-);
+type CampaignTabKey = "steps" | "settings" | "audience" | "analytics";
 
-const SMS_COST_PER_SEGMENT = 0.008;
-const EMAIL_COST_EACH = 0.0004;
+const CAMPAIGN_TABS: { key: CampaignTabKey; label: string; icon: typeof Megaphone }[] = [
+  { key: "steps", label: "Messages", icon: LayoutList },
+  { key: "settings", label: "Schedule & setup", icon: Settings2 },
+  { key: "audience", label: "Audience", icon: Inbox },
+  { key: "analytics", label: "Analytics", icon: BarChart3 },
+];
 
-interface SegmentMeta {
-  key: string;
-  label: string;
-  description: string;
-  needs: "coach" | "community" | "manual" | null;
+function isTabKey(value: string | null): value is TabKey {
+  return TABS.some((tab) => tab.key === value);
 }
 
-interface PickerItem {
-  id: string;
-  name: string;
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
-interface ChannelConfig {
-  configured: boolean;
-  from_number?: string | null;
-  from_address?: string | null;
-  messaging_profile_set?: boolean;
-  webhook_public_key_set?: boolean;
-  send_rate_per_sec: string;
-  allowed_prefixes?: string;
-}
+function CampaignsDashboard() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { toasts, pushOk, pushError } = useToasts();
 
-interface CampaignConfig {
-  sms: ChannelConfig;
-  email: ChannelConfig;
-  tables_ready: boolean;
-}
+  const requestedTab = searchParams.get("tab");
+  const [tab, setTab] = useState<TabKey>(isTabKey(requestedTab) ? requestedTab : "overview");
 
-interface Person {
-  profile_id: string;
-  name: string;
-  username: string | null;
-  email: string | null;
-  phone: string | null;
-  sms_opt_in: boolean;
-}
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [meta, setMeta] = useState<BlocksMeta | null>(null);
+  const [testRecipients, setTestRecipients] = useState<TestRecipient[]>([]);
 
-interface PreviewResult {
-  channel: string;
-  audience_label: string;
-  recipients: number;
-  sample: { recipient: string; name: string | null }[];
-}
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [campaignsLoading, setCampaignsLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<CampaignSummary | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [campaignTab, setCampaignTab] = useState<CampaignTabKey>("steps");
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
 
-interface SendSummary {
-  batch_key: string;
-  channel: string;
-  audience_label: string;
-  recipients: number;
-  segments_per_message: number | null;
-  estimated_cost_usd: number;
-  dry_run: boolean;
-}
+  const [seedPlan, setSeedPlan] = useState<Record<string, unknown> | null>(null);
+  const [seedBusy, setSeedBusy] = useState(false);
+  const [confirmSeed, setConfirmSeed] = useState(false);
 
-interface CampaignRow {
-  batch_key: string;
-  name: string | null;
-  channel: string;
-  audience_label: string | null;
-  subject: string | null;
-  body: string;
-  status: string;
-  recipient_count: number;
-  created_at: string;
-  by_status: Record<string, number>;
-}
-
-interface BatchStatus {
-  batch_key: string;
-  total: number;
-  by_status: Record<string, number>;
-}
-
-interface SendLogRow {
-  recipient: string;
-  status: string;
-  error: string | null;
-  updated_at: string;
-}
-
-function estimateSegments(body: string): number {
-  if (!body) return 0;
-  const chars = Array.from(body);
-  const isGsm = chars.every((ch) => GSM_CHARS.has(ch));
-  if (isGsm) return body.length <= 160 ? 1 : Math.ceil(body.length / 153);
-  return chars.length <= 70 ? 1 : Math.ceil(chars.length / 67);
-}
-
-function insideSendWindow(): boolean {
-  const hour = Number(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York",
-      hour: "numeric",
-      hour12: false,
-    }).format(new Date()),
-  );
-  return hour >= 14 && hour < 20;
-}
-
-function fmtWhen(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-function fmtUsd(value: number): string {
-  return value.toLocaleString(undefined, {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 2,
-  });
-}
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API}${path}`, { cache: "no-store", ...init });
-  const text = await res.text();
-  let json: unknown = null;
-  try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    // non-JSON error body — fall through to the status-based message
-  }
-  if (!res.ok) {
-    const detail =
-      json && typeof json === "object" && "detail" in json
-        ? String((json as { detail: unknown }).detail)
-        : null;
-    throw new Error(
-      detail ||
-        (res.status === 401
-          ? "Admin login required."
-          : `Request failed (${res.status}).`),
-    );
-  }
-  return json as T;
-}
-
-const STATUS_STYLES: Record<string, { chip: string; bar: string }> = {
-  queued: { chip: "bg-surface text-text-muted border border-border-soft", bar: "bg-zinc-500" },
-  sent: { chip: "bg-sky-500/15 text-sky-300", bar: "bg-sky-500" },
-  delivered: { chip: "bg-emerald-500/15 text-emerald-300", bar: "bg-emerald-500" },
-  failed: { chip: "bg-red-500/15 text-red-300", bar: "bg-red-500" },
-  skipped: { chip: "bg-amber-500/15 text-amber-300", bar: "bg-amber-500" },
-};
-
-function statusStyle(status: string) {
-  return (
-    STATUS_STYLES[status] ?? {
-      chip: "bg-surface text-text-muted border border-border-soft",
-      bar: "bg-zinc-500",
-    }
-  );
-}
-
-function StatusChips({ byStatus }: { byStatus: Record<string, number> }) {
-  const entries = Object.entries(byStatus ?? {}).filter(([, n]) => n > 0);
-  if (entries.length === 0) {
-    return <span className="text-xs text-text-muted">no rows</span>;
-  }
-  return (
-    <span className="flex flex-wrap gap-1.5">
-      {entries.map(([status, count]) => (
-        <span
-          key={status}
-          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${statusStyle(status).chip}`}
-        >
-          {count.toLocaleString()} {status}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-const inputClass =
-  "w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50 disabled:opacity-60";
-const cardClass = "rounded-2xl border border-border bg-surface p-4 sm:p-5";
-const cardTitleClass = "font-display text-lg font-bold text-text-primary";
-const ghostButtonClass =
-  "rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-40";
-
-export default function AdminCampaignsPage() {
-  const [config, setConfig] = useState<CampaignConfig | null>(null);
-  const [configError, setConfigError] = useState<string | null>(null);
-
-  const [segments, setSegments] = useState<SegmentMeta[]>([]);
-  const [coaches, setCoaches] = useState<PickerItem[]>([]);
-  const [communities, setCommunities] = useState<PickerItem[]>([]);
-  const [optionsError, setOptionsError] = useState<string | null>(null);
-
-  // --- composer ---
-  const [channel, setChannel] = useState<Channel>("sms");
-  const [segment, setSegment] = useState("all_users");
-  const [coachId, setCoachId] = useState("");
-  const [communityId, setCommunityId] = useState("");
-  const [picked, setPicked] = useState<Person[]>([]);
-  const [pastedRecipients, setPastedRecipients] = useState("");
-  const [campaignName, setCampaignName] = useState("");
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
-  const [batchKey, setBatchKey] = useState("");
-  const [canaryLimit, setCanaryLimit] = useState("10");
-
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<PreviewResult | null>(null);
-  const [dryRun, setDryRun] = useState<SendSummary | null>(null);
-  const [dryRunSnapshot, setDryRunSnapshot] = useState("");
-  const [confirmCanary, setConfirmCanary] = useState(false);
-  const [confirmSend, setConfirmSend] = useState(false);
-  const [typedConfirm, setTypedConfirm] = useState("");
-
-  // --- people search (two independent boxes: audience builder and single send) ---
-  const [personQuery, setPersonQuery] = useState("");
-  const [personResults, setPersonResults] = useState<Person[]>([]);
-  const [personSearching, setPersonSearching] = useState(false);
-  const [oneQuery, setOneQuery] = useState("");
-  const [oneResults, setOneResults] = useState<Person[]>([]);
-
-  // --- active batch ---
-  const [activeBatch, setActiveBatch] = useState<string | null>(null);
-  const [batchStatus, setBatchStatus] = useState<BatchStatus | null>(null);
-  const [failures, setFailures] = useState<SendLogRow[]>([]);
-  const pollTicks = useRef(0);
-
-  // --- history ---
-  const [history, setHistory] = useState<CampaignRow[]>([]);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-
-  // --- single send ---
-  const [oneChannel, setOneChannel] = useState<Channel>("sms");
-  const [oneRecipient, setOneRecipient] = useState("");
-  const [oneSubject, setOneSubject] = useState("");
-  const [oneBody, setOneBody] = useState("");
-  const [oneBusy, setOneBusy] = useState(false);
-  const [oneError, setOneError] = useState<string | null>(null);
-  const [oneResult, setOneResult] = useState<string | null>(null);
-  const [confirmOne, setConfirmOne] = useState(false);
-
-  const segmentMeta = useMemo(
-    () => segments.find((s) => s.key === segment) ?? null,
-    [segments, segment],
-  );
-  const needs = segmentMeta?.needs ?? null;
-  const isSms = channel === "sms";
-  const smsSegments = useMemo(() => estimateSegments(body), [body]);
-  const inWindow = insideSendWindow();
-
-  const manualRecipients = useMemo(
-    () =>
-      pastedRecipients
-        .split(/[\s,;]+/)
-        .map((v) => v.trim())
-        .filter(Boolean),
-    [pastedRecipients],
+  const selectTab = useCallback(
+    (next: TabKey) => {
+      setTab(next);
+      const params = new URLSearchParams(Array.from(searchParams.entries()));
+      params.set("tab", next);
+      router.replace(`/admin/campaigns?${params.toString()}`, { scroll: false });
+    },
+    [router, searchParams],
   );
 
-  const audienceSpec = useMemo(
-    () => ({
-      segment,
-      coach_id: coachId || null,
-      community_id: communityId || null,
-      profile_ids: picked.map((p) => p.profile_id),
-      recipients: manualRecipients,
-    }),
-    [segment, coachId, communityId, picked, manualRecipients],
-  );
-
-  const composeSnapshot = JSON.stringify({ channel, audienceSpec, body, subject });
-  const dryRunFresh = dryRun !== null && dryRunSnapshot === composeSnapshot;
-
-  const audienceReady =
-    (needs !== "coach" || Boolean(coachId)) &&
-    (needs !== "community" || Boolean(communityId));
-  const manualReady =
-    needs !== "manual" || picked.length > 0 || manualRecipients.length > 0;
-  const composeReady =
-    !busy &&
-    body.trim().length > 0 &&
-    (channel === "sms" || subject.trim().length > 0) &&
-    audienceReady &&
-    manualReady;
-
-  const batchKeyValid =
-    batchKey.trim() === "" || /^[A-Za-z0-9._-]{1,120}$/.test(batchKey.trim());
-
-  const estCost = preview
-    ? isSms
-      ? preview.recipients * Math.max(smsSegments, 1) * SMS_COST_PER_SEGMENT
-      : preview.recipients * EMAIL_COST_EACH
-    : null;
-
-  const loadConfig = useCallback(async () => {
+  const loadOverview = useCallback(async () => {
     try {
-      setConfig(await api<CampaignConfig>("/config"));
-      setConfigError(null);
-    } catch (err) {
-      setConfigError(err instanceof Error ? err.message : "Failed to load config.");
+      setOverview(await marketingApi.overview());
+      setOverviewError(null);
+    } catch (error) {
+      setOverviewError(errorText(error));
     }
   }, []);
 
-  const loadOptions = useCallback(async () => {
+  const loadCampaigns = useCallback(async () => {
+    setCampaignsLoading(true);
     try {
-      const json = await api<{
-        segments: SegmentMeta[];
-        coaches: PickerItem[];
-        communities: PickerItem[];
-      }>("/options");
-      setSegments(json.segments);
-      setCoaches(json.coaches);
-      setCommunities(json.communities);
-      setOptionsError(null);
-    } catch (err) {
-      setOptionsError(
-        err instanceof Error ? err.message : "Failed to load audience options.",
-      );
-    }
-  }, []);
-
-  const loadHistory = useCallback(async () => {
-    try {
-      const json = await api<{ campaigns: CampaignRow[] }>("?limit=20");
-      setHistory(json.campaigns);
-      setHistoryError(null);
-    } catch (err) {
-      setHistoryError(err instanceof Error ? err.message : "Failed to load history.");
-    }
-  }, []);
-
-  const refreshBatchStatus = useCallback(async (key: string) => {
-    try {
-      const status = await api<BatchStatus>(
-        `/status/${encodeURIComponent(key)}`,
-      );
-      setBatchStatus(status);
-      if ((status.by_status.failed ?? 0) > 0) {
-        const json = await api<{ rows: SendLogRow[] }>(
-          `/send-log?${new URLSearchParams({ batch_key: key, status: "failed", limit: "20" })}`,
-        );
-        setFailures(json.rows);
-      } else {
-        setFailures([]);
-      }
-    } catch {
-      // transient poll failure — keep the last status
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadConfig();
-    void loadOptions();
-    void loadHistory();
-  }, [loadConfig, loadOptions, loadHistory]);
-
-  // Debounced people search.
-  useEffect(() => {
-    const term = personQuery.trim();
-    if (term.length < 2) {
-      setPersonResults([]);
-      return;
-    }
-    let cancelled = false;
-    setPersonSearching(true);
-    const timer = setTimeout(async () => {
-      try {
-        const json = await api<{ people: Person[] }>(
-          `/people?q=${encodeURIComponent(term)}&limit=15`,
-        );
-        if (!cancelled) setPersonResults(json.people);
-      } catch {
-        if (!cancelled) setPersonResults([]);
-      } finally {
-        if (!cancelled) setPersonSearching(false);
-      }
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [personQuery]);
-
-  // Same debounce for the single-send box, kept separate so typing in one
-  // search field doesn't populate the other's result list.
-  useEffect(() => {
-    const term = oneQuery.trim();
-    if (term.length < 2) {
-      setOneResults([]);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        const json = await api<{ people: Person[] }>(
-          `/people?q=${encodeURIComponent(term)}&limit=15`,
-        );
-        if (!cancelled) setOneResults(json.people);
-      } catch {
-        if (!cancelled) setOneResults([]);
-      }
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [oneQuery]);
-
-  useEffect(() => {
-    if (!activeBatch) return;
-    pollTicks.current = 0;
-    setBatchStatus(null);
-    setFailures([]);
-    void refreshBatchStatus(activeBatch);
-    const timer = setInterval(() => {
-      pollTicks.current += 1;
-      if (pollTicks.current > 600) {
-        clearInterval(timer);
-        return;
-      }
-      void refreshBatchStatus(activeBatch);
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [activeBatch, refreshBatchStatus]);
-
-  const activeQueued = batchStatus?.by_status.queued ?? 0;
-  useEffect(() => {
-    if (activeBatch && batchStatus && activeQueued === 0 && pollTicks.current > 3) {
-      pollTicks.current = 601; // park the poller; manual refresh still works
-    }
-  }, [activeBatch, batchStatus, activeQueued]);
-
-  const runPreview = useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const json = await api<PreviewResult>("/preview", {
-        method: "POST",
-        body: JSON.stringify({ channel, audience: audienceSpec }),
-      });
-      setPreview(json);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Preview failed.");
+      const { campaigns: rows } = await marketingApi.campaigns();
+      setCampaigns(rows);
+      setSelectedId((current) => current ?? rows[0]?.id ?? null);
+    } catch (error) {
+      pushError(errorText(error));
     } finally {
-      setBusy(false);
+      setCampaignsLoading(false);
     }
-  }, [channel, audienceSpec]);
+  }, [pushError]);
 
-  const runSend = useCallback(
-    async (opts: { dryRun: boolean; limit?: number }) => {
-      setBusy(true);
-      setError(null);
+  const loadDetail = useCallback(
+    async (campaignId: string) => {
+      setDetailLoading(true);
       try {
-        const payload: Record<string, unknown> = {
-          channel,
-          audience: audienceSpec,
-          body: body.trim(),
-          subject: channel === "email" ? subject.trim() : null,
-          name: campaignName.trim() || null,
-          dry_run: opts.dryRun,
-        };
-        if (opts.limit !== undefined) payload.limit = opts.limit;
-        if (batchKey.trim()) payload.batch_key = batchKey.trim();
-        const json = await api<SendSummary & { batch_key: string }>("/send", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-        if (opts.dryRun) {
-          setDryRun(json);
-          setDryRunSnapshot(composeSnapshot);
-        } else {
-          setDryRun(null);
-          setActiveBatch(json.batch_key);
-          void loadHistory();
-        }
-        return true;
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Request failed.");
-        return false;
+        const summary = await marketingApi.campaign(campaignId);
+        setDetail(summary);
+        setSelectedStepId((current) =>
+          summary.steps.some((step) => step.id === current)
+            ? current
+            : (summary.steps[0]?.id ?? null),
+        );
+      } catch (error) {
+        pushError(errorText(error));
+        setDetail(null);
       } finally {
-        setBusy(false);
+        setDetailLoading(false);
       }
     },
-    [
-      channel,
-      audienceSpec,
-      body,
-      subject,
-      campaignName,
-      batchKey,
-      composeSnapshot,
-      loadHistory,
-    ],
+    [pushError],
   );
 
-  const submitSendOne = useCallback(async () => {
-    setOneBusy(true);
-    setOneError(null);
-    setOneResult(null);
+  const loadTestRecipients = useCallback(async () => {
     try {
-      const json = await api<{ provider_message_id: string | null; recipient: string }>(
-        "/send-one",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            channel: oneChannel,
-            recipient: oneRecipient.trim(),
-            body: oneBody.trim(),
-            subject: oneChannel === "email" ? oneSubject.trim() : null,
-          }),
-        },
-      );
-      setOneResult(`Sent to ${json.recipient}${json.provider_message_id ? ` (${json.provider_message_id})` : ""}`);
-      setConfirmOne(false);
-    } catch (err) {
-      setOneError(err instanceof Error ? err.message : "Send failed.");
-      setConfirmOne(false);
-    } finally {
-      setOneBusy(false);
+      const { recipients } = await marketingApi.testRecipients();
+      setTestRecipients(recipients);
+    } catch {
+      // Only needed for test sends; a failure here must not stop the rest of
+      // the dashboard from loading.
+      setTestRecipients([]);
     }
-  }, [oneChannel, oneRecipient, oneSubject, oneBody]);
+  }, []);
 
-  const canaryCount = Math.max(1, Number.parseInt(canaryLimit, 10) || 1);
-  const confirmWord = segmentMeta?.label ?? segment;
+  useEffect(() => {
+    void loadOverview();
+  }, [loadOverview]);
 
-  const addPerson = (person: Person) => {
-    setSegment("manual");
-    setPicked((prev) =>
-      prev.some((p) => p.profile_id === person.profile_id) ? prev : [...prev, person],
-    );
-    setPersonQuery("");
-    setPersonResults([]);
+  // Everything below needs the marketing tables. Skipping the calls until the
+  // migration is applied means a fresh environment shows one clear banner
+  // rather than half a dozen identical 503 toasts.
+  useEffect(() => {
+    if (!overview?.tables_ready) return;
+    void loadCampaigns();
+    void loadTestRecipients();
+    marketingApi
+      .blocksMeta()
+      .then(setMeta)
+      .catch(() => setMeta(null));
+  }, [overview?.tables_ready, loadCampaigns, loadTestRecipients]);
+
+  useEffect(() => {
+    if (selectedId) void loadDetail(selectedId);
+    else setDetail(null);
+  }, [selectedId, loadDetail]);
+
+  const selectedStep: Step | null = useMemo(
+    () => detail?.steps.find((step) => step.id === selectedStepId) ?? null,
+    [detail, selectedStepId],
+  );
+
+  const tablesReady = Boolean(overview?.tables_ready);
+
+  const openSeedPlan = async () => {
+    try {
+      setSeedPlan(await marketingApi.seedPlan());
+      setConfirmSeed(true);
+    } catch (error) {
+      pushError(errorText(error));
+    }
+  };
+
+  const runSeed = async () => {
+    setSeedBusy(true);
+    try {
+      const result = await marketingApi.seed({ dry_run: false, include_sms_template: true });
+      const created = Array.isArray(result.created) ? result.created.length : 0;
+      const skipped = Array.isArray(result.skipped) ? result.skipped.length : 0;
+      pushOk(
+        `Seeded ${created} campaign${created === 1 ? "" : "s"} as drafts` +
+          (skipped ? `; skipped ${skipped} that already existed.` : "."),
+      );
+      setConfirmSeed(false);
+      await loadCampaigns();
+    } catch (error) {
+      pushError(errorText(error));
+    } finally {
+      setSeedBusy(false);
+    }
+  };
+
+  const addStep = async () => {
+    if (!detail) return;
+    try {
+      const channel = detail.campaign.channel === "sms" ? "sms" : "email";
+      const { step } = await marketingApi.createStep(detail.campaign.id, {
+        channel,
+        ...(channel === "email" ? { subject: "New message" } : {}),
+      });
+      pushOk(`Added step ${step.step_index}.`);
+      await loadDetail(detail.campaign.id);
+      setSelectedStepId(step.id);
+    } catch (error) {
+      pushError(errorText(error));
+    }
   };
 
   return (
-    <main className={`${ADMIN_PAGE_MAIN_CLASS} flex min-h-dvh flex-col`}>
+    <main className={ADMIN_PAGE_MAIN_WIDE_CLASS}>
       <AdminPageHeader
         title="Campaigns"
-        description="Send SMS or email to any audience — everyone, paid, a coach's roster, one community, or a hand-picked list. Dry runs are free and send nothing."
-        actions={
-          isSms ? (
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-medium ${
-                inWindow
-                  ? "bg-emerald-500/15 text-emerald-300"
-                  : "bg-amber-500/15 text-amber-300"
-              }`}
-            >
-              {inWindow ? "Inside" : "Outside"} the 2–8pm ET send window
-            </span>
-          ) : null
-        }
+        description="Automated campaigns, one-off broadcasts, SMS health, suppression and replies — all in one place."
       />
 
-      {/* Channel readiness */}
-      <section className={`${cardClass} mt-6`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className={cardTitleClass}>Channels</h2>
-          <button type="button" onClick={() => void loadConfig()} className={ghostButtonClass}>
-            Refresh
-          </button>
-        </div>
-        {configError ? (
-          <p className="mt-3 text-sm text-red-400">{configError}</p>
-        ) : !config ? (
-          <p className="mt-3 text-sm text-text-muted">Loading…</p>
-        ) : (
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {(["sms", "email"] as const).map((key) => {
-              const cfg = config[key];
-              return (
-                <div
-                  key={key}
-                  className="rounded-xl border border-border-soft px-3 py-2.5"
-                >
-                  <p className="flex items-center gap-2 text-sm font-medium text-text-primary">
-                    <span
-                      className={`inline-block h-2 w-2 rounded-full ${cfg.configured ? "bg-emerald-400" : "bg-red-400"}`}
-                    />
-                    {key === "sms" ? "SMS (Telnyx)" : "Email (Resend)"}
-                  </p>
-                  <p className="mt-1 text-xs text-text-muted">
-                    {cfg.configured ? "Ready" : "Not configured — sends will fail"} ·{" "}
-                    {key === "sms"
-                      ? cfg.from_number ?? "no sender set"
-                      : cfg.from_address}{" "}
-                    · {cfg.send_rate_per_sec}/sec
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        )}
-        {config && !config.tables_ready ? (
-          <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-            Campaign tables are missing — run apps/api/sql/231_campaigns.sql in
-            the Supabase SQL editor.
-          </p>
-        ) : null}
-      </section>
+      <ErrorNote message={overviewError} />
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-5">
-        <div className="flex min-w-0 flex-col gap-6 xl:col-span-3">
-          {/* Composer */}
-          <section className={cardClass}>
-            <h2 className={cardTitleClass}>New campaign</h2>
-            <p className="mt-1 text-xs text-text-muted">
-              Ship sequence: preview → dry run → canary → send. The full send
-              unlocks after a dry run of the exact message.
-            </p>
-
-            {/* Channel toggle */}
-            <div className="mt-4 inline-flex rounded-xl border border-border p-1">
-              {(["sms", "email"] as const).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => {
-                    setChannel(key);
-                    setPreview(null);
-                    setDryRun(null);
-                  }}
-                  className={`rounded-lg px-4 py-1.5 text-xs font-semibold ${
-                    channel === key
-                      ? "bg-primary text-black"
-                      : "text-text-secondary hover:text-text-primary"
-                  }`}
-                >
-                  {key === "sms" ? "SMS" : "Email"}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-4 flex flex-col gap-3">
-              {optionsError ? (
-                <p className="text-xs text-red-400">{optionsError}</p>
-              ) : null}
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-text-secondary">Audience</span>
-                  <select
-                    value={segment}
-                    onChange={(e) => {
-                      setSegment(e.target.value);
-                      setPreview(null);
-                      setDryRun(null);
-                    }}
-                    className={inputClass}
-                  >
-                    {segments.map((s) => (
-                      <option key={s.key} value={s.key}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="text-[11px] text-text-muted">
-                    {segmentMeta?.description}
-                  </span>
-                </label>
-
-                {needs === "coach" ? (
-                  <label className="flex flex-col gap-1">
-                    <span className="text-xs font-medium text-text-secondary">Coach</span>
-                    <select
-                      value={coachId}
-                      onChange={(e) => {
-                        setCoachId(e.target.value);
-                        setPreview(null);
-                        setDryRun(null);
-                      }}
-                      className={inputClass}
-                    >
-                      <option value="">Pick a coach…</option>
-                      {coaches.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : null}
-
-                {needs === "community" ? (
-                  <label className="flex flex-col gap-1">
-                    <span className="text-xs font-medium text-text-secondary">
-                      Community
-                    </span>
-                    <select
-                      value={communityId}
-                      onChange={(e) => {
-                        setCommunityId(e.target.value);
-                        setPreview(null);
-                        setDryRun(null);
-                      }}
-                      className={inputClass}
-                    >
-                      <option value="">Pick a community…</option>
-                      {communities.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : null}
-
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-text-secondary">
-                    Campaign name (optional)
-                  </span>
-                  <input
-                    type="text"
-                    value={campaignName}
-                    onChange={(e) => setCampaignName(e.target.value)}
-                    placeholder="August winback"
-                    className={inputClass}
-                  />
-                </label>
-              </div>
-
-              {/* Manual recipient builder */}
-              {needs === "manual" ? (
-                <div className="rounded-xl border border-border-soft p-3">
-                  <p className="text-xs font-medium text-text-secondary">
-                    Pick people
-                  </p>
-                  <input
-                    type="text"
-                    value={personQuery}
-                    onChange={(e) => setPersonQuery(e.target.value)}
-                    placeholder="Search by name, username, email, or phone…"
-                    className={`${inputClass} mt-2`}
-                  />
-                  {personSearching ? (
-                    <p className="mt-1 text-[11px] text-text-muted">Searching…</p>
-                  ) : null}
-                  {personResults.length > 0 ? (
-                    <ul className="mt-2 max-h-48 overflow-y-auto rounded-lg border border-border-soft">
-                      {personResults.map((p) => (
-                        <li key={p.profile_id}>
-                          <button
-                            type="button"
-                            onClick={() => addPerson(p)}
-                            className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-border-soft/40"
-                          >
-                            <span className="min-w-0">
-                              <span className="block truncate text-xs text-text-primary">
-                                {p.name}
-                              </span>
-                              <span className="block truncate text-[11px] text-text-muted">
-                                {isSms ? p.phone ?? "no phone" : p.email ?? "no email"}
-                                {isSms && !p.sms_opt_in ? " · no SMS consent" : ""}
-                              </span>
-                            </span>
-                            <span className="shrink-0 text-[11px] text-primary">Add</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-
-                  {picked.length > 0 ? (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {picked.map((p) => (
-                        <span
-                          key={p.profile_id}
-                          className="flex items-center gap-1.5 rounded-full bg-border-soft/60 px-2.5 py-1 text-[11px] text-text-primary"
-                        >
-                          {p.name}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPicked((prev) =>
-                                prev.filter((x) => x.profile_id !== p.profile_id),
-                              )
-                            }
-                            className="text-text-muted hover:text-red-300"
-                            aria-label={`Remove ${p.name}`}
-                          >
-                            ×
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  <textarea
-                    value={pastedRecipients}
-                    onChange={(e) => setPastedRecipients(e.target.value)}
-                    rows={2}
-                    placeholder={
-                      isSms
-                        ? "…or paste phone numbers, one per line"
-                        : "…or paste email addresses, one per line"
-                    }
-                    className={`${inputClass} mt-2 resize-y`}
-                  />
-                </div>
-              ) : null}
-
-              {channel === "email" ? (
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-text-secondary">Subject</span>
-                  <input
-                    type="text"
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    maxLength={200}
-                    placeholder="Your streak is waiting"
-                    className={inputClass}
-                  />
-                </label>
-              ) : null}
-
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-medium text-text-secondary">Message</span>
-                <textarea
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  rows={isSms ? 4 : 8}
-                  maxLength={isSms ? 1000 : 20000}
-                  placeholder={
-                    isSms
-                      ? "FitFo: … Reply STOP to opt out."
-                      : "Write the email. Blank lines become paragraphs."
-                  }
-                  className={`${inputClass} resize-y`}
-                />
-              </label>
-
-              {isSms ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  {!body.startsWith("FitFo") ? (
-                    <button
-                      type="button"
-                      onClick={() => setBody((b) => `FitFo: ${b}`)}
-                      className={ghostButtonClass}
-                    >
-                      + “FitFo:” prefix
-                    </button>
-                  ) : null}
-                  {!/stop/i.test(body) ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setBody((b) => `${b.trimEnd()} Reply STOP to opt out.`)
-                      }
-                      className={ghostButtonClass}
-                    >
-                      + STOP opt-out line
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-muted">
-                {isSms ? (
-                  <span>
-                    {Array.from(body).length} chars · {smsSegments} segment
-                    {smsSegments === 1 ? "" : "s"}/message
-                  </span>
-                ) : (
-                  <span>{body.length} chars</span>
-                )}
-                {preview ? (
-                  <span>
-                    {preview.recipients.toLocaleString()} recipients
-                    {estCost !== null ? ` · est ${fmtUsd(estCost)}` : ""}
-                  </span>
-                ) : null}
-              </div>
-
-              {isSms && body.trim() && (!/stop/i.test(body) || !body.startsWith("FitFo")) ? (
-                <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-                  Marketing texts should open with the FitFo name and include a
-                  STOP reminder (carrier + TCPA hygiene).
-                </p>
-              ) : null}
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-text-secondary">
-                    Batch key (optional)
-                  </span>
-                  <input
-                    type="text"
-                    value={batchKey}
-                    onChange={(e) => setBatchKey(e.target.value)}
-                    placeholder="auto — e.g. winback-2026-08-01"
-                    className={inputClass}
-                  />
-                  <span className="text-[11px] text-text-muted">
-                    Re-using a key resumes it idempotently — nobody gets messaged
-                    twice.
-                  </span>
-                </label>
-              </div>
-              {!batchKeyValid ? (
-                <p className="text-xs text-red-400">
-                  Batch key must be letters, digits, dot, dash, or underscore.
-                </p>
-              ) : null}
-
-              <div className="flex flex-wrap items-center gap-3 border-t border-border-soft pt-3">
-                <button
-                  type="button"
-                  disabled={busy || !audienceReady || !manualReady}
-                  onClick={() => void runPreview()}
-                  className={ghostButtonClass}
-                >
-                  {busy ? "…" : "Preview audience"}
-                </button>
-                <button
-                  type="button"
-                  disabled={!composeReady || !batchKeyValid}
-                  onClick={() => void runSend({ dryRun: true })}
-                  className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-black disabled:opacity-40"
-                >
-                  {busy ? "…" : "Dry run (sends nothing)"}
-                </button>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={!composeReady || !batchKeyValid}
-                    onClick={() => setConfirmCanary(true)}
-                    className="rounded-lg border border-amber-500/40 px-3 py-2 text-xs font-semibold text-amber-300 disabled:opacity-40"
-                  >
-                    Send canary
-                  </button>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={canaryLimit}
-                    onChange={(e) => setCanaryLimit(e.target.value)}
-                    aria-label="Canary size"
-                    className="w-16 rounded-lg border border-border bg-surface px-2 py-2 text-xs text-text-primary outline-none focus:border-primary/50"
-                  />
-                </div>
-                <button
-                  type="button"
-                  disabled={!composeReady || !batchKeyValid || !dryRunFresh}
-                  onClick={() => {
-                    setTypedConfirm("");
-                    setConfirmSend(true);
-                  }}
-                  title={
-                    dryRunFresh ? undefined : "Run a dry run of this exact message first"
-                  }
-                  className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40"
-                >
-                  Send to everyone…
-                </button>
-              </div>
-
-              {error ? <p className="text-sm text-red-400">{error}</p> : null}
-
-              {preview ? (
-                <div className="rounded-xl border border-border-soft px-4 py-3">
-                  <p className="text-sm font-medium text-text-primary">
-                    {preview.audience_label} —{" "}
-                    {preview.recipients.toLocaleString()} recipients
-                  </p>
-                  {preview.sample.length > 0 ? (
-                    <p className="mt-1 break-words text-xs text-text-muted">
-                      e.g. {preview.sample.map((s) => s.recipient).join(", ")}
-                    </p>
-                  ) : (
-                    <p className="mt-1 text-xs text-amber-300">
-                      Nobody matches — check consent, the picked people, or the
-                      channel.
-                    </p>
-                  )}
-                </div>
-              ) : null}
-
-              {dryRun ? (
-                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
-                  <p className="font-semibold">Dry run — nothing was sent.</p>
-                  <p className="mt-1 text-emerald-200/90">
-                    {dryRun.recipients.toLocaleString()} recipients ·{" "}
-                    {dryRun.audience_label} · est{" "}
-                    {fmtUsd(dryRun.estimated_cost_usd)}
-                  </p>
-                  {!dryRunFresh ? (
-                    <p className="mt-1 text-xs text-amber-300">
-                      Message or audience changed since this dry run — run it
-                      again to unlock the full send.
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          </section>
-
-          {/* Active batch */}
-          {activeBatch ? (
-            <section className={cardClass}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className={cardTitleClass}>
-                  Sending{" "}
-                  <span className="font-mono text-sm text-text-secondary">
-                    {activeBatch}
-                  </span>
-                </h2>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void refreshBatchStatus(activeBatch)}
-                    className={ghostButtonClass}
-                  >
-                    Refresh
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveBatch(null);
-                      setBatchStatus(null);
-                    }}
-                    className={ghostButtonClass}
-                  >
-                    Close
-                  </button>
-                </div>
-              </div>
-              {!batchStatus || batchStatus.total === 0 ? (
-                <p className="mt-3 text-sm text-text-muted">Queueing recipients…</p>
-              ) : (
-                <>
-                  <div className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-border-soft">
-                    {(["delivered", "sent", "failed", "skipped", "queued"] as const).map(
-                      (status) => {
-                        const count = batchStatus.by_status[status] ?? 0;
-                        if (count === 0) return null;
-                        return (
-                          <div
-                            key={status}
-                            className={statusStyle(status).bar}
-                            style={{ width: `${(count / batchStatus.total) * 100}%` }}
-                            title={`${count} ${status}`}
-                          />
-                        );
-                      },
-                    )}
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <StatusChips byStatus={batchStatus.by_status} />
-                    <span className="text-xs text-text-muted">
-                      {batchStatus.total.toLocaleString()} total
-                      {activeQueued > 0 ? " · sending…" : " · settled"}
-                    </span>
-                  </div>
-                  {failures.length > 0 ? (
-                    <div className="mt-4 overflow-x-auto">
-                      <p className="text-xs font-medium text-red-300">
-                        Failures (latest {failures.length})
-                      </p>
-                      <table className="mt-2 w-full min-w-[420px] text-left text-xs">
-                        <tbody>
-                          {failures.map((row) => (
-                            <tr
-                              key={`${row.recipient}-${row.updated_at}`}
-                              className="border-t border-border-soft"
-                            >
-                              <td className="py-1.5 pr-3 font-mono text-text-secondary">
-                                {row.recipient}
-                              </td>
-                              <td className="py-1.5 pr-3 text-text-muted">
-                                {row.error ?? "unknown error"}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : null}
-                </>
-              )}
-            </section>
-          ) : null}
-
-          {/* History */}
-          <section className={cardClass}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className={cardTitleClass}>Campaign history</h2>
-              <button type="button" onClick={() => void loadHistory()} className={ghostButtonClass}>
-                Refresh
-              </button>
-            </div>
-            {historyError ? (
-              <p className="mt-3 text-sm text-red-400">{historyError}</p>
-            ) : history.length === 0 ? (
-              <p className="mt-3 text-sm text-text-muted">
-                No campaigns yet. Sent campaigns show up here with their audience
-                and delivery counts.
-              </p>
-            ) : (
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full min-w-[640px] text-left text-xs">
-                  <thead>
-                    <tr className="text-text-muted">
-                      <th className="pb-2 pr-3 font-medium">Campaign</th>
-                      <th className="pb-2 pr-3 font-medium">Channel</th>
-                      <th className="pb-2 pr-3 font-medium">Audience</th>
-                      <th className="pb-2 pr-3 font-medium">Sent</th>
-                      <th className="pb-2 font-medium">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {history.map((row) => (
-                      <tr
-                        key={row.batch_key}
-                        onClick={() => setActiveBatch(row.batch_key)}
-                        className="cursor-pointer border-t border-border-soft hover:bg-border-soft/30"
-                      >
-                        <td className="max-w-[180px] truncate py-2 pr-3 text-text-primary">
-                          {row.name || row.subject || row.batch_key}
-                        </td>
-                        <td className="py-2 pr-3 uppercase text-text-muted">
-                          {row.channel}
-                        </td>
-                        <td className="max-w-[160px] truncate py-2 pr-3 text-text-muted">
-                          {row.audience_label ?? "—"}
-                        </td>
-                        <td className="whitespace-nowrap py-2 pr-3 text-text-muted">
-                          {fmtWhen(row.created_at)}
-                        </td>
-                        <td className="py-2">
-                          <StatusChips byStatus={row.by_status} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </div>
-
-        {/* Right column — message one person */}
-        <div className="flex min-w-0 flex-col gap-6 xl:col-span-2">
-          <section className={cardClass}>
-            <h2 className={cardTitleClass}>Message one person</h2>
-            <p className="mt-1 text-xs text-text-muted">
-              A single real SMS or email. Search a user to fill in their contact,
-              or type it directly.
-            </p>
-
-            <div className="mt-3 inline-flex rounded-xl border border-border p-1">
-              {(["sms", "email"] as const).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setOneChannel(key)}
-                  className={`rounded-lg px-3 py-1 text-xs font-semibold ${
-                    oneChannel === key
-                      ? "bg-primary text-black"
-                      : "text-text-secondary hover:text-text-primary"
-                  }`}
-                >
-                  {key === "sms" ? "SMS" : "Email"}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-3 flex flex-col gap-3">
-              <input
-                type="text"
-                value={oneQuery}
-                onChange={(e) => setOneQuery(e.target.value)}
-                placeholder="Search a user to fill in…"
-                className={inputClass}
-              />
-              {oneResults.length > 0 ? (
-                <ul className="max-h-40 overflow-y-auto rounded-lg border border-border-soft">
-                  {oneResults.map((p) => {
-                    const contact = oneChannel === "sms" ? p.phone : p.email;
-                    return (
-                      <li key={`one-${p.profile_id}`}>
-                        <button
-                          type="button"
-                          disabled={!contact}
-                          onClick={() => {
-                            setOneRecipient(contact ?? "");
-                            setOneQuery("");
-                            setOneResults([]);
-                          }}
-                          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-border-soft/40 disabled:opacity-40"
-                        >
-                          <span className="min-w-0">
-                            <span className="block truncate text-xs text-text-primary">
-                              {p.name}
-                            </span>
-                            <span className="block truncate text-[11px] text-text-muted">
-                              {contact ?? `no ${oneChannel === "sms" ? "phone" : "email"}`}
-                            </span>
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
-
-              <input
-                type="text"
-                value={oneRecipient}
-                onChange={(e) => setOneRecipient(e.target.value)}
-                placeholder={oneChannel === "sms" ? "+1 917 555 1234" : "person@email.com"}
-                className={inputClass}
-              />
-              {oneChannel === "email" ? (
-                <input
-                  type="text"
-                  value={oneSubject}
-                  onChange={(e) => setOneSubject(e.target.value)}
-                  placeholder="Subject"
-                  className={inputClass}
-                />
-              ) : null}
-              <textarea
-                value={oneBody}
-                onChange={(e) => setOneBody(e.target.value)}
-                rows={4}
-                placeholder="Message"
-                className={`${inputClass} resize-y`}
-              />
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  disabled={
-                    oneBusy ||
-                    !oneRecipient.trim() ||
-                    !oneBody.trim() ||
-                    (oneChannel === "email" && !oneSubject.trim())
-                  }
-                  onClick={() => setConfirmOne(true)}
-                  className="rounded-lg border border-amber-500/40 px-3 py-1.5 text-xs font-semibold text-amber-300 disabled:opacity-40"
-                >
-                  {oneBusy ? "…" : `Send ${oneChannel === "sms" ? "text" : "email"}`}
-                </button>
-                <span className="text-xs text-text-muted">
-                  Opt-outs are still enforced.
-                </span>
-              </div>
-              {oneError ? <p className="text-sm text-red-400">{oneError}</p> : null}
-              {oneResult ? (
-                <p className="break-words text-sm text-emerald-300">{oneResult}</p>
-              ) : null}
-            </div>
-          </section>
-        </div>
-      </div>
-
-      {/* Canary confirm */}
-      <AdminConfirmModal
-        open={confirmCanary}
-        title={`Send canary to ${canaryCount}?`}
-        confirmLabel={`Send ${canaryCount}`}
-        variant="danger"
-        busy={busy}
-        onCancel={() => setConfirmCanary(false)}
-        onConfirm={() => {
-          void runSend({ dryRun: false, limit: canaryCount }).then((ok) => {
-            if (ok) setConfirmCanary(false);
-          });
-        }}
-      >
-        <p>
-          Sends {canaryCount} real {isSms ? "texts" : "emails"} to the first{" "}
-          {canaryCount} of this audience.
-        </p>
-        {isSms && !inWindow ? (
-          <p className="mt-1 text-amber-300">
-            Heads up: it&apos;s outside the 2–8pm ET window.
-          </p>
-        ) : null}
-      </AdminConfirmModal>
-
-      {/* Single send confirm */}
-      <AdminConfirmModal
-        open={confirmOne}
-        title={`Send one real ${oneChannel === "sms" ? "text" : "email"}?`}
-        confirmLabel="Send it"
-        variant="danger"
-        busy={oneBusy}
-        onCancel={() => setConfirmOne(false)}
-        onConfirm={() => void submitSendOne()}
-      >
-        <p>
-          Goes to <span className="font-mono">{oneRecipient.trim()}</span> right
-          now.
-        </p>
-      </AdminConfirmModal>
-
-      {/* Full send confirm — typed audience name required */}
-      {confirmSend ? (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center"
-          role="dialog"
-          aria-modal="true"
-          onClick={busy ? undefined : () => setConfirmSend(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-xl border border-border-soft bg-surface p-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 className="font-display text-base font-bold text-text-primary">
-              Send this campaign?
-            </h2>
-            <div className="mt-1.5 text-xs leading-relaxed text-text-secondary">
-              <p>
-                {dryRun ? (
-                  <>
-                    <span className="font-semibold">
-                      {dryRun.recipients.toLocaleString()}
-                    </span>{" "}
-                    real {isSms ? "texts" : "emails"} to{" "}
-                    <span className="font-semibold">{dryRun.audience_label}</span>{" "}
-                    — est {fmtUsd(dryRun.estimated_cost_usd)}. This cannot be
-                    unsent.
-                  </>
-                ) : (
-                  <>Sends to the whole audience. This cannot be unsent.</>
-                )}
-              </p>
-              {isSms && !inWindow ? (
-                <p className="mt-1 text-amber-300">
-                  It&apos;s outside the 2–8pm ET send window.
-                </p>
-              ) : null}
-              <p className="mt-2">
-                Type{" "}
-                <span className="font-mono font-semibold">{confirmWord}</span> to
-                confirm:
-              </p>
-              <input
-                type="text"
-                value={typedConfirm}
-                onChange={(e) => setTypedConfirm(e.target.value)}
-                autoFocus
-                className="mt-1.5 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm text-text-primary outline-none focus:border-red-500/60"
-              />
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setConfirmSend(false)}
-                className="rounded-lg px-3 py-1.5 text-xs font-medium text-text-muted hover:text-text-primary disabled:opacity-40"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={busy || typedConfirm.trim() !== confirmWord}
-                onClick={() => {
-                  void runSend({ dryRun: false }).then((ok) => {
-                    if (ok) setConfirmSend(false);
-                  });
-                }}
-                className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
-              >
-                {busy ? "…" : "Send campaign"}
-              </button>
-            </div>
-          </div>
+      {overview && !tablesReady ? (
+        <div className="mt-4">
+          <WarnNote>
+            The marketing tables are not deployed yet. Run{" "}
+            <code className="rounded bg-surface-muted px-1.5 py-0.5 text-[11px]">
+              apps/api/sql/{overview.migration_file}
+            </code>{" "}
+            in the Supabase SQL editor, then reload. Broadcast, SMS health and suppression all
+            keep working in the meantime.
+          </WarnNote>
         </div>
       ) : null}
+
+      <nav className="mt-6 flex flex-wrap gap-1 border-b border-border-soft pb-2">
+        {TABS.map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => selectTab(key)}
+            aria-current={tab === key ? "page" : undefined}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              tab === key
+                ? "bg-primary-soft text-primary-soft-text"
+                : "text-text-secondary hover:text-text-primary"
+            }`}
+          >
+            <Icon size={14} aria-hidden />
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="mt-6">
+        {tab === "overview" ? (
+          <OverviewTab
+            overview={overview}
+            campaigns={campaigns}
+            onSeed={() => void openSeedPlan()}
+            onGoToCampaigns={() => selectTab("campaigns")}
+            onRefresh={() => {
+              void loadOverview();
+              if (tablesReady) void loadCampaigns();
+            }}
+          />
+        ) : null}
+
+        {tab === "campaigns" ? (
+          !tablesReady ? (
+            <EmptyState
+              title="Campaigns need the marketing tables"
+              hint="Run the migration named in the banner above, then reload this page."
+            />
+          ) : (
+            <div className="grid gap-5 xl:grid-cols-[330px_minmax(0,1fr)]">
+              <CampaignList
+                campaigns={campaigns}
+                selectedId={selectedId}
+                loading={campaignsLoading}
+                onSelect={setSelectedId}
+                onRefresh={() => void loadCampaigns()}
+                onError={pushError}
+                onNotice={pushOk}
+              />
+
+              <div className="min-w-0">
+                {!detail ? (
+                  <EmptyState
+                    title={detailLoading ? "Loading campaign…" : "Pick a campaign"}
+                    hint={
+                      campaigns.length
+                        ? undefined
+                        : "Nothing here yet — seed the community campaigns from the Overview tab."
+                    }
+                  />
+                ) : (
+                  <>
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h2 className={cardTitleClass}>{detail.campaign.name}</h2>
+                        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-muted">
+                          <StatusPill status={detail.campaign.status} />
+                          <span>{detail.campaign.key}</span>
+                          <span aria-hidden>·</span>
+                          <span>{detail.steps.length} messages</span>
+                          <span aria-hidden>·</span>
+                          <span>{detail.enrollment_counts.active ?? 0} people active</span>
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {CAMPAIGN_TABS.map(({ key, label, icon: Icon }) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setCampaignTab(key)}
+                            aria-current={campaignTab === key ? "page" : undefined}
+                            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                              campaignTab === key
+                                ? "bg-primary-soft text-primary-soft-text"
+                                : "text-text-secondary hover:text-text-primary"
+                            }`}
+                          >
+                            <Icon size={14} aria-hidden />
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {campaignTab === "steps" ? (
+                      <div className="grid gap-4 lg:grid-cols-[230px_minmax(0,1fr)]">
+                        <Card
+                          title="Messages"
+                          actions={
+                            <button
+                              type="button"
+                              onClick={() => void addStep()}
+                              className={ghostButtonClass}
+                            >
+                              + Add
+                            </button>
+                          }
+                        >
+                          <ol className="max-h-[70vh] space-y-1 overflow-y-auto">
+                            {detail.steps.map((step) => (
+                              <li key={step.id}>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedStepId(step.id)}
+                                  className={`w-full rounded-lg px-2.5 py-2 text-left ${
+                                    selectedStepId === step.id
+                                      ? "bg-primary-soft text-primary-soft-text"
+                                      : "text-text-secondary hover:bg-border-soft/40"
+                                  }`}
+                                >
+                                  <span className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-semibold">
+                                      Day {step.step_index}
+                                    </span>
+                                    <StatusPill status={step.status} />
+                                  </span>
+                                  <span className="mt-0.5 block truncate text-[11px] text-text-muted">
+                                    {step.channel === "sms"
+                                      ? step.sms_body || "No text yet"
+                                      : step.subject || "No subject yet"}
+                                  </span>
+                                </button>
+                              </li>
+                            ))}
+                            {!detail.steps.length ? (
+                              <li className="px-2 py-6 text-center text-xs text-text-muted">
+                                No messages yet.
+                              </li>
+                            ) : null}
+                          </ol>
+                        </Card>
+
+                        {selectedStep ? (
+                          <StepEditor
+                            key={selectedStep.id}
+                            campaign={detail.campaign}
+                            step={selectedStep}
+                            mergeTags={meta?.merge_tags ?? []}
+                            testRecipients={testRecipients}
+                            onSaved={() => void loadDetail(detail.campaign.id)}
+                            onDeleted={() => {
+                              setSelectedStepId(null);
+                              void loadDetail(detail.campaign.id);
+                            }}
+                            onError={pushError}
+                            onNotice={pushOk}
+                          />
+                        ) : (
+                          <EmptyState title="Pick a message to edit" />
+                        )}
+                      </div>
+                    ) : null}
+
+                    {campaignTab === "settings" ? (
+                      <CampaignSettingsPanel
+                        campaign={detail.campaign}
+                        readiness={detail.readiness}
+                        onSaved={() => void loadDetail(detail.campaign.id)}
+                        onRefresh={() => {
+                          void loadDetail(detail.campaign.id);
+                          void loadCampaigns();
+                        }}
+                        onError={pushError}
+                        onNotice={pushOk}
+                      />
+                    ) : null}
+
+                    {campaignTab === "audience" ? (
+                      <AudiencePanel
+                        campaign={detail.campaign}
+                        lists={detail.lists}
+                        onRefresh={() => void loadDetail(detail.campaign.id)}
+                        onError={pushError}
+                        onNotice={pushOk}
+                      />
+                    ) : null}
+
+                    {campaignTab === "analytics" ? (
+                      <AnalyticsPanel campaign={detail.campaign} onError={pushError} />
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </div>
+          )
+        ) : null}
+
+        {tab === "broadcast" ? <BroadcastPanel onError={pushError} onNotice={pushOk} /> : null}
+        {tab === "inbox" ? <InboxPanel onError={pushError} onNotice={pushOk} /> : null}
+        {tab === "suppression" ? (
+          <SuppressionPanel onError={pushError} onNotice={pushOk} />
+        ) : null}
+        {tab === "sms" ? <SmsHealthPanel onError={pushError} onNotice={pushOk} /> : null}
+        {tab === "pricing" ? <PricingPanel onError={pushError} onNotice={pushOk} /> : null}
+        {tab === "settings" ? (
+          overview ? (
+            <EngineSettingsPanel
+              overview={overview}
+              onRefresh={() => void loadOverview()}
+              onError={pushError}
+              onNotice={pushOk}
+            />
+          ) : (
+            <EmptyState title="Loading settings…" />
+          )
+        ) : null}
+      </div>
+
+      <ConfirmModal
+        open={confirmSeed}
+        title="Seed the community campaigns"
+        confirmLabel="Create drafts"
+        busy={seedBusy}
+        onConfirm={() => void runSeed()}
+        onCancel={() => setConfirmSeed(false)}
+      >
+        <p>
+          Creates one 31-day nurture campaign per community (Jacob &amp; Nuno, Jesse, Gabe,
+          Nirv) plus the SMS template, each with its own lead list.
+        </p>
+        <p className="font-medium text-text-primary">
+          Everything is created as a draft. Nothing sends, and anything that already exists is
+          skipped rather than overwritten.
+        </p>
+        {seedPlan ? <SeedPlanSummary plan={seedPlan} /> : null}
+      </ConfirmModal>
+
+      <ToastStack toasts={toasts} />
     </main>
+  );
+}
+
+function SeedPlanSummary({ plan }: { plan: Record<string, unknown> }) {
+  const communities = Array.isArray(plan.communities)
+    ? (plan.communities as Record<string, unknown>[])
+    : [];
+  if (!communities.length) return null;
+  return (
+    <ul className="space-y-1 text-xs">
+      {communities.map((entry, index) => {
+        const name = String(entry.name ?? entry.slug ?? `Community ${index + 1}`);
+        const exists = Boolean(entry.exists);
+        const note = entry.note ? String(entry.note) : null;
+        return (
+          <li key={name} className="rounded-lg border border-border-soft px-2.5 py-1.5">
+            <span className="flex items-center justify-between gap-2">
+              <span className="font-medium text-text-primary">{name}</span>
+              <StatusPill
+                status={exists ? "skipped" : "draft"}
+                label={exists ? "exists" : "will create"}
+              />
+            </span>
+            {note ? <span className="mt-1 block text-[11px] text-amber-300">{note}</span> : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function OverviewTab({
+  overview,
+  campaigns,
+  onSeed,
+  onGoToCampaigns,
+  onRefresh,
+}: {
+  overview: Overview | null;
+  campaigns: Campaign[];
+  onSeed: () => void;
+  onGoToCampaigns: () => void;
+  onRefresh: () => void;
+}) {
+  if (!overview) return <EmptyState title="Loading…" />;
+
+  const { caps, summary, channels, settings } = overview;
+  const activeCount = campaigns.filter((campaign) => campaign.status === "active").length;
+
+  return (
+    <div className="space-y-5">
+      {!settings.engine_enabled ? (
+        <WarnNote>
+          The marketing engine master switch is <strong>off</strong>. Campaigns can be edited and
+          activated, but nothing actually sends until you turn it on under Settings. This is the
+          emergency brake — leave it off until you have sent yourself a test.
+        </WarnNote>
+      ) : null}
+
+      <Card
+        title="Today"
+        actions={
+          <button type="button" onClick={onRefresh} className={ghostButtonClass}>
+            Refresh
+          </button>
+        }
+      >
+        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <Metric label="Sends" value={summary?.today.sends ?? 0} />
+          <Metric label="Email" value={summary?.today.email ?? 0} />
+          <Metric label="SMS" value={summary?.today.sms ?? 0} />
+          <Metric label="Segments" value={summary?.today.segments ?? 0} />
+          <Metric label="Spend" value={formatUsd(summary?.today.cost_usd ?? 0)} />
+          <Metric
+            label="Failed"
+            value={summary?.today.failed ?? 0}
+            tone={(summary?.today.failed ?? 0) > 0 ? "bad" : "default"}
+          />
+        </div>
+      </Card>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Card title="Daily carrier cap">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Metric
+              label="SMS segments"
+              value={caps.sms.cap ? `${caps.sms.used} / ${caps.sms.cap}` : String(caps.sms.used)}
+              tone={caps.sms.exhausted ? "bad" : "default"}
+              sub={caps.sms.cap ? `${caps.sms.remaining ?? 0} left today` : "No cap set"}
+            />
+            <Metric
+              label="Emails"
+              value={
+                caps.email.cap ? `${caps.email.used} / ${caps.email.cap}` : String(caps.email.used)
+              }
+              sub={caps.email.cap ? `${caps.email.remaining ?? 0} left today` : "No cap set"}
+            />
+          </div>
+          {!caps.sms.carrier_verified ? (
+            <div className="mt-3">
+              <InfoNote>
+                Carrier verification is pending, so T-Mobile caps the brand at{" "}
+                {caps.sms.cap ?? 2000} segments a day and silently drops anything past it. The
+                engine stops at the cap rather than trusting the carrier to tell us.
+              </InfoNote>
+            </div>
+          ) : null}
+        </Card>
+
+        <Card title="Channels">
+          <div className="space-y-2">
+            <HealthRow label="Email (Resend)" ok={channels.email.configured} />
+            <HealthRow label="SMS (Telnyx)" ok={channels.sms.configured} />
+            <HealthRow label="Marketing tables" ok={overview.tables_ready} />
+            <HealthRow label="Engine enabled" ok={settings.engine_enabled} />
+          </div>
+          <p className="mt-3 text-[11px] text-text-muted">
+            Live SMS is limited to {overview.allowed_prefixes.join(", ")} numbers.
+          </p>
+        </Card>
+      </div>
+
+      <Card
+        title="Community campaigns"
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={onSeed} className={ghostButtonClass}>
+              Seed community campaigns
+            </button>
+            <button type="button" onClick={onGoToCampaigns} className={primaryButtonClass}>
+              Open campaigns
+            </button>
+          </div>
+        }
+      >
+        {campaigns.length ? (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {campaigns.slice(0, 8).map((campaign) => (
+                <button
+                  key={campaign.id}
+                  type="button"
+                  onClick={onGoToCampaigns}
+                  className="rounded-xl border border-border-soft px-3 py-2.5 text-left hover:border-border"
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-medium text-text-primary">
+                      {campaign.name}
+                    </span>
+                    <StatusPill status={campaign.status} />
+                  </span>
+                  <span className="mt-1 block text-[11px] text-text-muted">
+                    {campaign.step_count ?? 0} messages ·{" "}
+                    {campaign.enrollment_counts?.active ?? 0} active
+                  </span>
+                </button>
+              ))}
+            </div>
+            {activeCount ? (
+              <p className="mt-3 text-xs text-text-secondary">
+                {activeCount} campaign{activeCount === 1 ? " is" : "s are"} active.
+              </p>
+            ) : null}
+          </>
+        ) : (
+          <EmptyState
+            title="No campaigns yet"
+            hint="Seed the four community campaigns to get the 31-day sequences as editable drafts."
+          />
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function HealthRow({ label, ok }: { label: string; ok: boolean }) {
+  return (
+    <p className="flex items-center gap-2 text-sm text-text-secondary">
+      <span
+        aria-hidden
+        className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-emerald-400" : "bg-red-500"}`}
+      />
+      {label}
+      <span className="ml-auto text-xs text-text-muted">{ok ? "Ready" : "Not set up"}</span>
+    </p>
+  );
+}
+
+export default function CampaignsPage() {
+  // useSearchParams needs a Suspense boundary in the App Router.
+  return (
+    <Suspense fallback={<main className={ADMIN_PAGE_MAIN_WIDE_CLASS} />}>
+      <CampaignsDashboard />
+    </Suspense>
   );
 }

@@ -285,6 +285,25 @@ def _ever_customer_emails(supa) -> Set[str]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# Public seams for the marketing engine
+# ---------------------------------------------------------------------------
+# The generalised engine (services/marketing_*) runs the same "who must never
+# be cold-pitched" rules. It calls these rather than reimplementing them: two
+# copies of this logic means two chances to email a paying customer a
+# first-month discount, and the wide/narrow distinction below is subtle enough
+# that a copy would drift within a release.
+
+def ever_customer_emails() -> Set[str]:
+    """Addresses that have ever been a customer — the *enrollment* gate."""
+    return _ever_customer_emails(get_coaching_supabase())
+
+
+def active_customer_emails() -> Set[str]:
+    """Addresses with live access — the narrower *mid-sequence* stop."""
+    return _active_entitlement_emails(get_coaching_supabase())
+
+
 def _existing_funnel_keys(supa) -> Set[Tuple[str, str]]:
     rows = fetch_all_rows(lambda: supa.table(_STATE_TABLE).select("email, funnel_key"))
     out: Set[Tuple[str, str]] = set()

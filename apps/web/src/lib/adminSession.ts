@@ -152,6 +152,75 @@ export async function proxyAdminApi(
   });
 }
 
+const ADMIN_MAGIC_LINK_PURPOSE = "admin-magic-gen-v1";
+const ADMIN_MAGIC_LINK_TTL_MS = 60 * 60 * 1000;
+
+type AdminMagicLinkPayload = {
+  iat: number;
+  exp: number;
+};
+
+function signAdminMagicPayload(payloadB64: string): string {
+  const secret = env("ADMIN_SESSION_SECRET");
+  if (!secret) {
+    throw new Error("ADMIN_SESSION_SECRET is not configured.");
+  }
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`${ADMIN_MAGIC_LINK_PURPOSE}:${payloadB64}`)
+    .digest("base64url");
+}
+
+/** HMAC token valid for one hour from generation. */
+export function createAdminMagicLinkToken(now = Date.now()): string | null {
+  if (!env("ADMIN_SESSION_SECRET")) {
+    return null;
+  }
+  const payload = base64UrlEncode(
+    JSON.stringify({
+      iat: now,
+      exp: now + ADMIN_MAGIC_LINK_TTL_MS,
+    } satisfies AdminMagicLinkPayload),
+  );
+  return `${payload}.${signAdminMagicPayload(payload)}`;
+}
+
+export function verifyAdminMagicLinkToken(
+  token: string,
+  now = Date.now(),
+): boolean {
+  if (!token || !env("ADMIN_SESSION_SECRET")) {
+    return false;
+  }
+
+  const [payloadB64, signature, extra] = token.split(".");
+  if (!payloadB64 || !signature || extra) {
+    return false;
+  }
+
+  let parsed: AdminMagicLinkPayload;
+  try {
+    if (!timingSafeEqual(signature, signAdminMagicPayload(payloadB64))) {
+      return false;
+    }
+    parsed = JSON.parse(base64UrlDecode(payloadB64)) as AdminMagicLinkPayload;
+  } catch {
+    return false;
+  }
+
+  return (
+    typeof parsed.iat === "number" &&
+    typeof parsed.exp === "number" &&
+    parsed.iat <= now + 60_000 &&
+    parsed.exp > now
+  );
+}
+
+/** Instant the generated magic link stops working. */
+export function adminMagicLinkExpiresAt(now = Date.now()): Date {
+  return new Date(now + ADMIN_MAGIC_LINK_TTL_MS);
+}
+
 export async function proxyAdminMultipart(
   targetUrl: string,
   formData: FormData,

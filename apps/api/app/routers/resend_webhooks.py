@@ -80,6 +80,30 @@ def _verify_payload(payload: bytes, headers: dict[str, str]) -> dict[str, Any]:
     return json.loads(json.dumps(verified))
 
 
+def _record_marketing_delivery(event_type: str, data: dict[str, Any]) -> None:
+    """Apply a Resend delivery event to a marketing send, if it is one.
+
+    Silent when the message id belongs to something else (a transactional
+    receipt, a VC outreach email) — this webhook serves several features and a
+    non-match is the normal case, not an error.
+    """
+    message_id = str(data.get("email_id") or data.get("id") or "").strip()
+    if not message_id:
+        return
+    try:
+        from app.services import marketing_tracking
+
+        matched = marketing_tracking.apply_provider_event(
+            provider_message_id=message_id,
+            event_type=event_type,
+            meta={"reason": data.get("reason") or data.get("bounce_type")},
+        )
+        if matched:
+            _LOG.info("marketing delivery event %s for %s", event_type, message_id)
+    except Exception:
+        _LOG.exception("marketing: could not apply Resend event %s", event_type)
+
+
 @router.post("/webhooks/resend")
 async def resend_inbound_webhook(request: Request) -> Response:
     """Receive Resend ``email.received`` events and mark investor replies."""
@@ -92,11 +116,20 @@ async def resend_inbound_webhook(request: Request) -> Response:
         _LOG.warning("Resend webhook parse failed: %s", exc)
         raise HTTPException(status_code=400, detail="invalid payload") from exc
 
-    if event.get("type") != "email.received":
-        return Response(status_code=204)
-
+    event_type = str(event.get("type") or "")
     data = event.get("data")
     if not isinstance(data, dict):
+        return Response(status_code=204)
+
+    # Delivery signal for the marketing engine. Only delivered/bounced/
+    # complained are consumed — opens and clicks are counted by our own pixel
+    # and redirect, and taking Resend's copy as well would double every number
+    # on the dashboard.
+    if event_type in ("email.delivered", "email.bounced", "email.complained"):
+        _record_marketing_delivery(event_type, data)
+        return Response(status_code=204)
+
+    if event_type != "email.received":
         return Response(status_code=204)
 
     if not _matches_inbound_recipient(data):

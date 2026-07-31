@@ -368,6 +368,64 @@ def _lead_drip_tick() -> None:
         _LOG.exception("lead drip tick failed")
 
 
+def _marketing_tick() -> None:
+    """Advance every active campaign in the marketing engine.
+
+    Three phases per tick: refresh each campaign's lead lists from their source
+    tables, enroll anybody new, then send whatever is due. All three are
+    idempotent — the unique (enrollment_id, step_id) claim on marketing_sends is
+    the real guard against a double send, not the tick interval.
+
+    The engine has its own master switch in marketing_settings; this job is a
+    no-op while that is off, so a running scheduler never starts sending
+    because somebody deployed. DISABLE_MARKETING_ENGINE=1 turns the job off
+    entirely.
+    """
+    if (os.environ.get("DISABLE_MARKETING_ENGINE") or "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    ):
+        return
+    try:
+        from app.services import marketing_engine
+
+        marketing_engine.run_tick()
+    except Exception:
+        _LOG.exception("marketing engine tick failed")
+
+
+def _marketing_inbound_tick() -> None:
+    """Forward inbound marketing replies to the support inbox.
+
+    Separate from the send tick and much more frequent: a reply is the highest
+    intent signal the system produces, and it is worthless if it sits unread.
+    """
+    try:
+        from app.services import marketing_inbound
+
+        marketing_inbound.forward_pending()
+    except Exception:
+        _LOG.exception("marketing inbound forward failed")
+
+
+def _marketing_suppression_tick() -> None:
+    """Re-mirror the shared opt-out lists onto marketing contacts.
+
+    Somebody can be suppressed by a path that never touches the marketing
+    tables — a STOP reply landing on the Telnyx webhook, an unsubscribe from a
+    legacy blast. Sends already respect those lists; this only keeps the
+    dashboard from showing a suppressed person as subscribed.
+    """
+    try:
+        from app.services import marketing_contacts, marketing_db
+
+        if marketing_db.tables_ready():
+            marketing_contacts.refresh_suppression_status()
+    except Exception:
+        _LOG.exception("marketing suppression sync failed")
+
+
 def start_scheduler() -> None:
     """Start the APScheduler background scheduler. Idempotent."""
     global _scheduler
@@ -549,6 +607,33 @@ def start_scheduler() -> None:
         coalesce=True,
         misfire_grace_time=1800,
     )
+    sched.add_job(
+        _marketing_tick,
+        trigger="interval",
+        minutes=10,
+        id="marketing_engine",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=1800,
+    )
+    sched.add_job(
+        _marketing_inbound_tick,
+        trigger="interval",
+        minutes=5,
+        id="marketing_inbound",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=600,
+    )
+    sched.add_job(
+        _marketing_suppression_tick,
+        trigger="interval",
+        hours=6,
+        id="marketing_suppression",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
+    )
     sched.start()
     _scheduler = sched
     _LOG.info(
@@ -557,7 +642,8 @@ def start_scheduler() -> None:
         "coaching_stream_followup=30m, sms_nudge=30m, launch_calendar=15m, "
         "coaching_next_task=30m, vc_outreach_autopilot=30m, "
         "creator_brain_sync=6h, creator_brain_data=30m, escrow_release=1h, "
-        "streak_risk_pushes=15m, discord_announcements=10m, lead_drip=20m)"
+        "streak_risk_pushes=15m, discord_announcements=10m, lead_drip=20m, "
+        "marketing_engine=10m, marketing_inbound=5m, marketing_suppression=6h)"
     )
 
 
