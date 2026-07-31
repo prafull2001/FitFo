@@ -884,6 +884,23 @@ export function SavedLibraryScreen({
             { paddingBottom: scrollBottomPad },
           ]}
         >
+        {/*
+          Coaching calls sit above the training library: they are the only
+          items here with a fixed time, and a pending one is waiting on the
+          athlete. This stays outside the loading/empty/list branches because a
+          new client has no workouts yet, and they are exactly who gets booked
+          an intake call. The card renders nothing when there are no open
+          calls, so it never leaves an empty heading behind.
+        */}
+        {accessToken ? (
+          <ScheduledCallCard
+            accessToken={accessToken}
+            coachId={coachId}
+            coachName={coachName}
+            themeMode={themeMode}
+          />
+        ) : null}
+
         {isLibraryLoading ? (
           <FeedbackCard
             body="Loading your library."
@@ -924,21 +941,6 @@ export function SavedLibraryScreen({
                 title="Couldn't load library"
               />
             )}
-
-            {/*
-              Coaching calls sit above the training library: they are the only
-              items here with a fixed time, and a pending one is waiting on the
-              athlete. The card renders nothing when there are no open calls,
-              so it never leaves an empty heading behind.
-            */}
-            {accessToken ? (
-              <ScheduledCallCard
-                accessToken={accessToken}
-                coachId={coachId}
-                coachName={coachName}
-                themeMode={themeMode}
-              />
-            ) : null}
 
             {!savedIsLoading && !savedError ? (
               <>
