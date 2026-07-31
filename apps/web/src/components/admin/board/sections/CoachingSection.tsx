@@ -38,10 +38,6 @@ interface CoachRow {
   churned_clients_window: number | null;
   retention_rate_pct: number | null;
   mrr_cents: number | null;
-  /** Clients whose entitlement resolves to an offer, so MRR covers them. */
-  priced_clients: number | null;
-  /** Active entitlements with no offer_id — price unknown, not zero. */
-  unpriced_clients: number | null;
   gmv_cents: number;
   arpu_cents: number | null;
   median_response_seconds: number | null;
@@ -278,19 +274,7 @@ const COACH_COLUMNS: Array<Column<CoachRow>> = [
     key: "mrr",
     header: "MRR",
     align: "right",
-    // Most active entitlements carry no offer_id, so their price is unknown
-    // rather than zero. Showing the MRR alone would read as this coach's
-    // whole book; the second line says how much of the roster it covers.
-    render: (r) => (
-      <div>
-        <p>{fmtMoney(r.mrr_cents, { cents: true })}</p>
-        {r.unpriced_clients ? (
-          <p className="text-[11px] text-amber-400">
-            {fmtNum(r.unpriced_clients)} unpriced
-          </p>
-        ) : null}
-      </div>
-    ),
+    render: (r) => fmtMoney(r.mrr_cents, { cents: true }),
     sortValue: (r) => r.mrr_cents ?? -1,
   },
   {

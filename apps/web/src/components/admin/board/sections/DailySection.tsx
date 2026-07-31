@@ -215,100 +215,24 @@ function sumInt(rows: DailyRow[], key: keyof DailyRow): number {
   return rows.reduce((acc, r) => acc + (Number(r[key]) || 0), 0);
 }
 
-/**
- * Yesterday's value + trailing avg (up to `n` completed days), excluding
- * today (the last, still-partial row) from both.
- *
- * `sinceFirstNonZero` exists for metrics whose instrumentation shipped
- * partway through the window. DAU is the live case: user_daily_activity only
- * started recording on 30 Jul, so five of the last seven days are zero
- * because nothing was writing rows, not because nobody opened the app.
- * Averaging those in gave a baseline of 59 against a real day of 413, which
- * the tile then reported as "up 600%" — a number that says more about our
- * migration date than our product. With the flag the average covers only the
- * days the metric could actually be measured, and `days` says how many that
- * was so the label can be honest about it.
- */
-function yesterdayVsAvg(
-  rows: DailyRow[],
-  key: keyof DailyRow,
-  n = 7,
-  { sinceFirstNonZero = false }: { sinceFirstNonZero?: boolean } = {},
-): { yesterday: number | null; avg: number | null; days: number } {
-  if (rows.length < 2) return { yesterday: null, avg: null, days: 0 };
+/** Yesterday's value + trailing avg (up to `n` completed days), excluding
+ * today (the last, still-partial row) from both. */
+function yesterdayVsAvg(rows: DailyRow[], key: keyof DailyRow, n = 7): { yesterday: number | null; avg: number | null } {
+  if (rows.length < 2) return { yesterday: null, avg: null };
   const completed = rows.slice(0, -1);
   const yesterday = Number(completed[completed.length - 1]?.[key]) ?? null;
-
-  let window = completed.slice(-n);
-  if (sinceFirstNonZero) {
-    const firstReal = window.findIndex((r) => Number(r[key]) > 0);
-    window = firstReal === -1 ? [] : window.slice(firstReal);
-  }
-
+  const window = completed.slice(-n);
   const vals = window.map((r) => Number(r[key])).filter((v) => Number.isFinite(v));
   const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-  return { yesterday, avg, days: vals.length };
-}
-
-/**
- * The last `n` completed days of one metric, oldest first, for a tile
- * sparkline.
- *
- * A single number plus a percentage tells you where we landed but not where
- * we are heading, and on this board the percentage is often against a base
- * too small to mean anything. The shape does the work the number can't: two
- * weeks of signups falling steadily reads instantly, where "204, down 16.4%"
- * does not. Excludes today, which is still accumulating.
- */
-function trailingSeries(rows: DailyRow[], key: keyof DailyRow, n = 14): number[] {
-  if (rows.length < 2) return [];
-  return rows
-    .slice(0, -1)
-    .slice(-n)
-    .map((r) => Number(r[key]) || 0);
+  return { yesterday, avg };
 }
 
 const REASON_TONE = ["bad", "warn", "neutral", "neutral", "neutral"] as const;
 
 /* ───────────────────────────────── component ─────────────────────────────── */
 
-/**
- * The slice of the Executive payload the Daily tab borrows.
- *
- * The ticket asks the Daily tab to be "a summary of basically everything that
- * is necessary and vital", but Daily's own RPC only knows about the ledger —
- * yesterday's rows. The company's standing figures live on the Executive tab,
- * three clicks away. Rather than recompute anything, this reads the same
- * endpoint Executive does and promotes six of its numbers; nothing is removed
- * from Executive, and no metric is invented here.
- *
- * Deliberately NOT promoted: MAU, WAU and DAU/MAU stickiness. user_daily_activity
- * has only been recording since 30 Jul, so MAU and WAU are currently the same
- * two days and their ratio flatters us badly. They stay on the Executive tab
- * where their caveat is written next to them.
- */
-interface ExecutiveSlice {
-  available?: boolean;
-  total_users: number | null;
-  prior_total_users: number | null;
-  new_users_window: number | null;
-  prior_new_users_window: number | null;
-  activation_rate: number | null;
-  prior_activation_rate: number | null;
-  paying_users_total: number | null;
-  prior_paying_users_total: number | null;
-  coaching_mrr_cents: number | null;
-  workouts_window: number | null;
-  prior_workouts_window: number | null;
-  headlines?: string[];
-}
-
 export function DailySection({ days }: { days: number }) {
   const { data, loading, error, reload } = useBoardSection<DailyBoardPayload>("daily", { days });
-  const { data: exec } = useBoardSection<ExecutiveSlice>("executive", { days });
-
-  // Two lines maximum: enough to say what happened, short enough to read.
-  const execHeadlines = useMemo(() => (exec?.headlines ?? []).slice(0, 2), [exec?.headlines]);
 
   const rows: DailyRow[] = useMemo(() => data?.daily_rows ?? [], [data]);
   const hasRows = rows.length > 0;
@@ -587,10 +511,7 @@ export function DailySection({ days }: { days: number }) {
   const stripe = data?.stripe;
 
   const signupsCmp = yesterdayVsAvg(rows, "new_users");
-  // DAU alone averages only over days it could be measured — migration 212
-  // started writing user_daily_activity on 30 Jul, and the zeros before that
-  // are an absent table, not an empty app.
-  const dauCmp = yesterdayVsAvg(rows, "dau", 7, { sinceFirstNonZero: true });
+  const dauCmp = yesterdayVsAvg(rows, "dau");
   const activatedCmp = yesterdayVsAvg(rows, "activated");
   const workoutsCmp = yesterdayVsAvg(rows, "workouts");
   const cancellationsCmp = yesterdayVsAvg(rows, "cancellations");
@@ -672,7 +593,7 @@ export function DailySection({ days }: { days: number }) {
     <BoardSection
       id="board-daily"
       title="Daily ledger"
-      description="Where the company stands, and what happened yesterday."
+      description="An executive briefing: yesterday's numbers, one revenue chart, and the last two weeks of the ledger — every other block is one click away."
     >
       <SectionBody
         loading={loading}
@@ -724,68 +645,6 @@ export function DailySection({ days }: { days: number }) {
               </Callout>
             ))}
 
-            {/* ── Where we stand — the company, not just yesterday ────────── */}
-            {exec?.available ? (
-              <div>
-                <SubHead
-                  title="Where we stand"
-                  hint={`Company totals over the same ${days}-day window. Full detail on the Executive tab.`}
-                />
-                {execHeadlines.length ? (
-                  <p className="mb-3 text-sm leading-relaxed text-text-secondary">
-                    {execHeadlines.join(" ")}
-                  </p>
-                ) : null}
-                <TileGrid cols={6}>
-                  <Kpi
-                    size="lg"
-                    label="Total users"
-                    value={fmtNum(exec.total_users)}
-                    deltaPct={delta(exec.total_users, exec.prior_total_users)}
-                    definition="Every profiles row, all time. The delta compares against the same count one window ago."
-                  />
-                  <Kpi
-                    size="lg"
-                    label="New users"
-                    value={fmtNum(exec.new_users_window)}
-                    deltaPct={delta(exec.new_users_window, exec.prior_new_users_window)}
-                    spark={trailingSeries(rows, "new_users")}
-                    sub="this window"
-                    definition="Profiles created inside the window, against the immediately preceding window of equal length."
-                  />
-                  <Kpi
-                    size="lg"
-                    label="Activation"
-                    value={fmtPct(exec.activation_rate)}
-                    deltaPct={delta(exec.activation_rate, exec.prior_activation_rate)}
-                    definition="Share of this window's signup cohort that logged a real workout. Excludes rest days, streak freezes and admin restores."
-                  />
-                  <Kpi
-                    size="lg"
-                    label="Paying users"
-                    value={fmtNum(exec.paying_users_total)}
-                    deltaPct={delta(exec.paying_users_total, exec.prior_paying_users_total)}
-                    definition="Deduplicated headcount across app subscriptions and coaching entitlements — a person paying for both is counted once, so this is not the sum of the two."
-                  />
-                  <Kpi
-                    size="lg"
-                    label="Coaching MRR"
-                    value={fmtMoney(exec.coaching_mrr_cents, { cents: true, compact: true })}
-                    definition="Active coaching entitlements priced at their offer's list price, monthly-normalised. Point-in-time, so no prior-period delta exists to compare against. Per-coach breakdown, including clients whose price we cannot resolve, is on the Coaching tab."
-                  />
-                  <Kpi
-                    size="lg"
-                    label="Workouts"
-                    value={fmtNum(exec.workouts_window)}
-                    deltaPct={delta(exec.workouts_window, exec.prior_workouts_window)}
-                    spark={trailingSeries(rows, "workouts")}
-                    sub="this window"
-                    definition="Real completed workouts inside the window. Synthetic rows (rest day, streak freeze, admin restore) are excluded."
-                  />
-                </TileGrid>
-              </div>
-            ) : null}
-
             {/* ── Briefing: Yesterday, one revenue chart, condensed ledger ─── */}
             {hasRows ? (
               <>
@@ -797,7 +656,6 @@ export function DailySection({ days }: { days: number }) {
                   <TileGrid cols={6}>
                     <Kpi
                       label="Revenue"
-                      spark={trailingSeries(rows, "total_cents")}
                       value={fmtMoney(revenueYesterdayValue, { cents: true })}
                       deltaPct={delta(revenueYesterdayValue, revenueCmp.avg)}
                       sub={
@@ -809,7 +667,6 @@ export function DailySection({ days }: { days: number }) {
                     />
                     <Kpi
                       label="New users"
-                      spark={trailingSeries(rows, "new_users")}
                       value={fmtNum(signupsCmp.yesterday)}
                       deltaPct={delta(signupsCmp.yesterday, signupsCmp.avg)}
                       sub={`7d avg: ${fmtNum(signupsCmp.avg)}`}
@@ -817,21 +674,13 @@ export function DailySection({ days }: { days: number }) {
                     />
                     <Kpi
                       label="DAU"
-                      spark={trailingSeries(rows, "dau")}
                       value={fmtNum(dauCmp.yesterday)}
-                      // With one measured day the average IS yesterday, so a
-                      // delta would compare the number to itself and print 0%.
-                      deltaPct={dauCmp.days >= 2 ? delta(dauCmp.yesterday, dauCmp.avg) : null}
-                      sub={
-                        dauCmp.days >= 7
-                          ? `7d avg: ${fmtNum(dauCmp.avg)}`
-                          : `${dauCmp.days} day${dauCmp.days === 1 ? "" : "s"} of history so far`
-                      }
-                      definition="Distinct user_daily_activity rows for the UTC day before today. The comparison averages only days this could be measured — migration 212 began writing that table on 30 Jul, and the zeros before it are an absent table, not an idle app. Until seven days accumulate the label says how many it actually has."
+                      deltaPct={delta(dauCmp.yesterday, dauCmp.avg)}
+                      sub={`7d avg: ${fmtNum(dauCmp.avg)}`}
+                      definition="Distinct user_daily_activity rows for the UTC day before today, vs. the trailing 7-day average."
                     />
                     <Kpi
                       label="Workouts"
-                      spark={trailingSeries(rows, "workouts")}
                       value={fmtNum(workoutsCmp.yesterday)}
                       deltaPct={delta(workoutsCmp.yesterday, workoutsCmp.avg)}
                       sub={`7d avg: ${fmtNum(workoutsCmp.avg)}`}
@@ -839,7 +688,6 @@ export function DailySection({ days }: { days: number }) {
                     />
                     <Kpi
                       label="Cancellations"
-                      spark={trailingSeries(rows, "cancellations")}
                       value={fmtNum(cancellationsCmp.yesterday)}
                       deltaPct={delta(cancellationsCmp.yesterday, cancellationsCmp.avg)}
                       higherIsBetter={false}
@@ -848,7 +696,6 @@ export function DailySection({ days }: { days: number }) {
                     />
                     <Kpi
                       label="Community joins"
-                      spark={trailingSeries(rows, "community_joins")}
                       value={fmtNum(communityJoinsCmp.yesterday)}
                       deltaPct={delta(communityJoinsCmp.yesterday, communityJoinsCmp.avg)}
                       sub={`7d avg: ${fmtNum(communityJoinsCmp.avg)}`}

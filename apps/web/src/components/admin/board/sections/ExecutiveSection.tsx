@@ -1,7 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
-
 import {
   Badge,
   BoardSection,
@@ -140,27 +138,6 @@ export function ExecutiveSection({ days }: { days: number }) {
 
   const degraded = Boolean(data?.degraded);
 
-  /**
-   * How many days of app-activity history actually sit behind MAU and WAU.
-   *
-   * Derived from the DAU series rather than the backend: the leading run of
-   * zeros is the stretch before migration 212 started writing
-   * user_daily_activity, so the first non-zero day is where measurement
-   * begins. Right now that is two days, which means "MAU" and "WAU" are the
-   * same two days and DAU/MAU reads ~50% — a world-class stickiness number
-   * that is entirely an artifact. The figures are left exactly as they are;
-   * only the hint changes, so it states the span instead of alluding to a
-   * migration nobody reading this board has heard of. Null when the source
-   * is RevenueCat, whose window is not ours to judge.
-   */
-  const activityDaysCovered = useMemo(() => {
-    if (!data || data.active_users_source === "revenuecat_charts_v2") return null;
-    const series = data.dau_series ?? [];
-    if (!series.length) return null;
-    const first = series.findIndex((p) => (p.value ?? 0) > 0);
-    return first === -1 ? 0 : series.length - first;
-  }, [data]);
-
   return (
     <BoardSection
       id="board-executive"
@@ -206,11 +183,7 @@ export function ExecutiveSection({ days }: { days: number }) {
                 hint={
                   data.active_users_source === "revenuecat_charts_v2"
                     ? "MAU/WAU/DAU from RevenueCat customers_active (SDK communication signal)"
-                    : activityDaysCovered !== null && activityDaysCovered < 28
-                      ? `MAU and WAU currently cover ${activityDaysCovered} day${
-                          activityDaysCovered === 1 ? "" : "s"
-                        }, not 30 and 7 — user_daily_activity started recording recently, so they are the same span and DAU/MAU is not yet stickiness`
-                      : "MAU/WAU/DAU from user_daily_activity"
+                    : "MAU/WAU/DAU from user_daily_activity once migration 212 has accumulated history"
                 }
               />
               <TileGrid cols={3}>

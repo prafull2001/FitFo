@@ -209,52 +209,12 @@ def _apply_revenuecat_active_users(
     return merged
 
 
-#: Days of app-activity history a rolling month needs before DAU/MAU is
-#: stickiness rather than a ratio of one short window against itself.
-_MAU_WINDOW_DAYS = 28
-
-
-def _activity_days_covered(m: Dict[str, Any]) -> Optional[int]:
-    """How many days of app-activity history actually sit behind MAU/WAU.
-
-    Derived from the DAU series: the leading run of zeros is the stretch
-    before migration 212 started writing `user_daily_activity`, so the first
-    non-zero day is where measurement begins. Returns None when the numbers
-    come from RevenueCat, whose window is not ours to judge.
-    """
-    if m.get("active_users_source") == "revenuecat":
-        return None
-    series = m.get("dau_series") or []
-    if not series:
-        return None
-    for index, point in enumerate(series):
-        if (point.get("value") or 0) > 0:
-            return len(series) - index
-    return 0
-
-
 def _build_headlines(m: Dict[str, Any]) -> List[str]:
     """2-5 plain-threshold observations. Never attributes a cause we can't see."""
     lines: List[str] = []
 
     dau_mau = m.get("dau_mau_ratio")
-    covered = _activity_days_covered(m)
-
-    # Stickiness leads this list, and the Daily tab prints the first two lines
-    # verbatim at the top of the page. With only a few days recorded, MAU and
-    # WAU are the same short span and their ratio against DAU reads around
-    # 50-60% — a figure that would put FitFo among the stickiest consumer apps
-    # ever built. Saying that sentence first, on the page everyone opens, is
-    # the most misleading thing this board could do, so while the window is
-    # short the headline states the gap instead of the ratio.
-    if covered is not None and 0 < covered < _MAU_WINDOW_DAYS:
-        day_word = "day" if covered == 1 else "days"
-        lines.append(
-            f"Stickiness is not measurable yet — user_daily_activity has {covered} "
-            f"{day_word} of history, so MAU and WAU are the same span. Needs "
-            f"{_MAU_WINDOW_DAYS} days."
-        )
-    elif m.get("active_users_source") != "revenuecat" and m.get("latest_activity_date") is None:
+    if m.get("active_users_source") != "revenuecat" and m.get("latest_activity_date") is None:
         lines.append(
             "DAU/MAU/WAU have no history yet — user_daily_activity (migration 212) "
             "needs to accumulate data, or configure RevenueCat Charts API access."

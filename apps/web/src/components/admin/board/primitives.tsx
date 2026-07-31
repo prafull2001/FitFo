@@ -81,39 +81,13 @@ export function share(part: number | null | undefined, whole: number | null | un
 }
 
 /** Percent change from `prior` to `current`, or null when it isn't meaningful. */
-/**
- * Smallest prior-period value that can carry a percentage.
- *
- * Below this the percentage describes the base, not the change. FitFo's first
- * users landed inside the prior quarter, so "17,451 users vs 2" rendered as
- * "up 872,450%"; DAU instrumentation started two days ago, so yesterday's 413
- * against a 7-day average of 59 rendered as "up 600%". Both divisions are
- * correct and neither tells the reader anything. A missing delta reads as
- * "no comparable prior period", which is the truth.
- */
-export const MIN_DELTA_BASE = 10;
-
-/** Above this, a percentage off a tiny base is describing the base. */
-const ABSURD_DELTA_PCT = 1000;
-
 export function delta(
   current: number | null | undefined,
   prior: number | null | undefined,
-  { minBase = MIN_DELTA_BASE }: { minBase?: number } = {},
 ): number | null {
   if (current === null || current === undefined || !Number.isFinite(current)) return null;
   if (prior === null || prior === undefined || !Number.isFinite(prior) || prior === 0) return null;
-
-  const pct = ((current - prior) / Math.abs(prior)) * 100;
-
-  // Both conditions, not either. A small base alone is not disqualifying:
-  // crashes going 3 -> 12 is a real 300% and the Reliability tab should say
-  // so. What is useless is a small base AND a runaway result — 17,451 users
-  // against a prior quarter of 2 rendered as "up 872,450%", which is a true
-  // division that tells you only that we had almost no users last quarter.
-  if (Math.abs(prior) < minBase && Math.abs(pct) > ABSURD_DELTA_PCT) return null;
-
-  return pct;
+  return ((current - prior) / Math.abs(prior)) * 100;
 }
 
 /* ─────────────────────────────── layout ──────────────────────────────── */
@@ -182,14 +156,8 @@ export function TileGrid({ children, cols = 4 }: { children: ReactNode; cols?: 2
     5: "lg:grid-cols-5",
     6: "lg:grid-cols-6",
   };
-  // `[&>*]:min-w-0` matters: a grid item defaults to min-width:auto, so it
-  // refuses to shrink below its own content and the row overflows the card
-  // rather than fitting it. At six columns on a laptop that clipped the last
-  // tile clean off the right edge.
   return (
-    <div
-      className={`grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-3 ${wide[cols]} [&>*]:min-w-0`}
-    >
+    <div className={`grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-3 ${wide[cols]}`}>
       {children}
     </div>
   );
@@ -225,7 +193,6 @@ export function Kpi({
   definition,
   spark,
   onClick,
-  size = "md",
 }: {
   label: string;
   value: ReactNode;
@@ -237,13 +204,6 @@ export function Kpi({
   definition?: string;
   spark?: number[];
   onClick?: () => void;
-  /**
-   * `lg` for a page's headline row. Two six-tile grids stacked at the same
-   * weight read as twelve equal boxes and the eye has nowhere to land; making
-   * the standing figures larger than yesterday's says which is which without
-   * another heading.
-   */
-  size?: "md" | "lg";
 }) {
   const body = (
     <>
@@ -257,9 +217,7 @@ export function Kpi({
         ) : null}
       </div>
       <p
-        className={`mt-2 font-display font-bold leading-none tabular-nums tracking-tight ${
-          size === "lg" ? "text-[34px]" : "text-[26px]"
-        } ${TONE_TEXT[tone]}`}
+        className={`mt-2 font-display text-[26px] font-bold leading-none tabular-nums tracking-tight ${TONE_TEXT[tone]}`}
       >
         {value}
       </p>
@@ -362,7 +320,7 @@ export function Sparkline({
     return `${x.toFixed(2)},${y.toFixed(2)}`;
   });
   const stroke = TONE_STROKE[tone];
-  const chart = (
+  return (
     <svg
       viewBox={`0 0 ${w} ${height}`}
       preserveAspectRatio="none"
@@ -387,23 +345,6 @@ export function Sparkline({
         vectorEffect="non-scaling-stroke"
       />
     </svg>
-  );
-
-  // The endpoint marker is a DOM element, not an SVG circle, because the
-  // chart uses preserveAspectRatio="none" — the viewBox is stretched
-  // horizontally to fill the tile, which would squash a circle into an
-  // ellipse. Positioning it in percentages sidesteps the scale entirely.
-  const lastY = ((height - ((clean[clean.length - 1] - min) / span) * (height - 2) - 1) / height) * 100;
-
-  return (
-    <div className="relative">
-      {chart}
-      <span
-        aria-hidden
-        className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface"
-        style={{ left: "100%", top: `${lastY}%`, background: stroke }}
-      />
-    </div>
   );
 }
 
