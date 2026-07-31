@@ -141,101 +141,173 @@ def get_precall_context(coach: Dict[str, Any], client_id: str) -> Optional[Dict[
     }
 
 
-def build_precall_prompt(context: Dict[str, Any]) -> List[Dict[str, str]]:
+def build_precall_prompt(
+    context: Dict[str, Any],
+) -> List[Dict[str, str]]:
     system = (
         "You are preparing a fitness coach for an upcoming 1-on-1 call with a "
-        "client. Write a concise, coach-facing recap (not client-facing) using "
-        "ONLY the JSON data provided. Never invent numbers, workouts, or events "
-        "that aren't in the data — omit a point rather than guessing.\n\n"
-        "Cover, briefly:\n"
-        "1. Adherence summary (workout completion %, nutrition on-plan %, over "
-        f"the last {context.get('window_days')} days)\n"
-        "2. Notable events (missed workouts, new PRs, mood/sleep flags)\n"
-        "3. Macro/nutrition adherence vs targets\n"
-        "4. What's changed since the last call (see last_session, if present)\n"
-        "5. 2-3 suggested talking points for this call\n\n"
-        "Plain text, no markdown headers, under 250 words."
+        "client. Write a concise, coach-facing recap, not a client-facing "
+        "message. Use only the JSON data provided. Never invent numbers, "
+        "workouts, targets, or events. Omit a point rather than guessing.\n\n"
+        "Cover briefly:\n"
+        "1. Adherence summary, including workout completion and nutrition "
+        f"on-plan percentages over the last {context.get('window_days')} days\n"
+        "2. Notable events, including missed workouts, PRs, mood, and sleep\n"
+        "3. Macro and nutrition adherence compared with available targets\n"
+        "4. Changes since the last call when last_session is available\n"
+        "5. Two or three suggested talking points\n\n"
+        "Use plain text, no markdown headers, and stay under 250 words."
     )
+
+    # Compact serialization reduces request size without changing its data.
+    context_json = json.dumps(
+        context,
+        default=str,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
     return [
-        {"role": "system", "content": system},
-        {"role": "user", "content": f"Client activity data (JSON):\n{json.dumps(context, default=str)}"},
+        {
+            "role": "system",
+            "content": system,
+        },
+        {
+            "role": "user",
+            "content": f"Client activity data (JSON):\n{context_json}",
+        },
     ]
 
 
-async def stream_precall_summary(context: Dict[str, Any]) -> AsyncIterator[str]:
-    """Yields text tokens as they stream from OpenAI.
+async def stream_precall_summary(
+    context: Dict[str, Any],
+) -> AsyncIterator[str]:
+    """Stream OpenAI output without duplicating partial generations.
 
-    Retries the initial connection on 429/5xx/network errors. Once tokens
-    have started arriving, a failure simply ends the generator — the caller
-    is responsible for framing that as a terminal error to its own client.
+    Connection/status failures are retried only before the first output token.
+    Once output starts, any interruption is surfaced to the caller instead of
+    restarting the generation and repeating its prefix.
     """
-    key = _openai_api_key()
-    model = _model()
+
     headers = {
-        "Authorization": f"Bearer {key}",
+        "Authorization": f"Bearer {_openai_api_key()}",
         "Content-Type": "application/json",
-        # Same brotlicffi-bug avoidance used elsewhere for OpenAI calls.
         "Accept-Encoding": "gzip",
     }
+
     payload = {
-        "model": model,
+        "model": _model(),
         "messages": build_precall_prompt(context),
         "temperature": 0.4,
-        "max_tokens": 700,
+        # A 250-word response generally needs far less than the previous 700.
+        "max_tokens": 500,
         "stream": True,
     }
-    timeout = httpx.Timeout(90.0, connect=15.0)
+
+    timeout = httpx.Timeout(
+        connect=15.0,
+        read=120.0,
+        write=30.0,
+        pool=15.0,
+    )
+
+    output_started = False
 
     async with httpx.AsyncClient(timeout=timeout) as client:
         for attempt in range(1, _MAX_CONNECT_ATTEMPTS + 1):
             try:
                 async with client.stream(
-                    "POST", OPENAI_CHAT_URL, headers=headers, json=payload
-                ) as resp:
-                    if resp.status_code != 200:
-                        if resp.status_code in RETRYABLE_STATUSES and attempt < _MAX_CONNECT_ATTEMPTS:
-                            await resp.aread()
-                            delay = compute_backoff_delay(attempt, resp)
+                    "POST",
+                    OPENAI_CHAT_URL,
+                    headers=headers,
+                    json=payload,
+                ) as response:
+                    if response.status_code != 200:
+                        response_body = await response.aread()
+
+                        can_retry = (
+                            not output_started
+                            and response.status_code in RETRYABLE_STATUSES
+                            and attempt < _MAX_CONNECT_ATTEMPTS
+                        )
+
+                        if can_retry:
+                            delay = compute_backoff_delay(
+                                attempt,
+                                response,
+                            )
+
                             _log.warning(
-                                "precall_summary_stream status=%s retry_in=%.2fs attempt=%s/%s",
-                                resp.status_code,
+                                "precall_summary_stream "
+                                "status=%s retry_in=%.2fs attempt=%s/%s",
+                                response.status_code,
                                 delay,
                                 attempt,
                                 _MAX_CONNECT_ATTEMPTS,
                             )
+
                             await asyncio.sleep(delay)
                             continue
-                        body = await resp.aread()
+
                         raise RuntimeError(
-                            f"OpenAI chat HTTP {resp.status_code}: {body[:500]!r}"
+                            "OpenAI summary request failed with "
+                            f"HTTP {response.status_code}: "
+                            f"{response_body[:500]!r}"
                         )
 
-                    async for line in resp.aiter_lines():
+                    async for line in response.aiter_lines():
                         if not line or not line.startswith("data:"):
                             continue
-                        data = line[len("data:") :].strip()
+
+                        data = line[len("data:"):].strip()
+
                         if data == "[DONE]":
                             return
+
                         try:
                             chunk = json.loads(data)
                         except ValueError:
                             continue
+
                         choices = chunk.get("choices") or []
+
                         if not choices:
                             continue
-                        token = (choices[0].get("delta") or {}).get("content")
-                        if token:
-                            yield token
+
+                        token = (
+                            choices[0].get("delta") or {}
+                        ).get("content")
+
+                        if not isinstance(token, str) or not token:
+                            continue
+
+                        output_started = True
+                        yield token
+
                     return
+
             except httpx.RequestError as exc:
+                # Retrying after tokens were already yielded would duplicate
+                # the beginning of the summary.
+                if output_started:
+                    raise RuntimeError(
+                        "OpenAI stream was interrupted after output began."
+                    ) from exc
+
                 if attempt >= _MAX_CONNECT_ATTEMPTS:
-                    raise
+                    raise RuntimeError(
+                        "Could not connect to the OpenAI summary service."
+                    ) from exc
+
                 delay = compute_backoff_delay(attempt, None)
+
                 _log.warning(
-                    "precall_summary_stream network_error=%s retry_in=%.2fs attempt=%s/%s",
+                    "precall_summary_stream "
+                    "network_error=%s retry_in=%.2fs attempt=%s/%s",
                     exc,
                     delay,
                     attempt,
                     _MAX_CONNECT_ATTEMPTS,
                 )
+
                 await asyncio.sleep(delay)
