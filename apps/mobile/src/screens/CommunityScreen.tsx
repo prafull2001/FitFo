@@ -1097,6 +1097,15 @@ function winCongratsLine(post: CommunityPost): string {
   return `${firstName} just finished a session`;
 }
 
+/** Auto win bodies like "2 new PRs 💪\n• Bench: 225 lb x 3" — redundant with the PR chip. */
+function isAutoPrBody(body: string): boolean {
+  const first = body.trim().split("\n")[0]?.trim() ?? "";
+  return (
+    /^(?:\d+\s+)?new PRs?\s*💪/i.test(first) ||
+    /^New PR\b/i.test(first)
+  );
+}
+
 function PostCard({
   post,
   theme,
@@ -1176,7 +1185,10 @@ function PostCard({
   const mediaUrls = (post.media_urls ?? []).filter(Boolean);
   // A member's own words always win over the generated celebration line; the
   // blended feed carries both kinds of post, so this is per-post, not per-tab.
-  const bodyText = post.body?.trim() || null;
+  // Skip auto PR bullet lists when the workout card already shows the PR chip.
+  const rawBody = post.body?.trim() || null;
+  const bodyText =
+    rawBody && w && isAutoPrBody(rawBody) ? null : rawBody;
   const authorUserId = post.author.profile_id?.trim() || null;
   const canOpenProfile = Boolean(
     authorUserId &&

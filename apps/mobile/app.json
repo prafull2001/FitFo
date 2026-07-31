@@ -2,7 +2,7 @@
   "expo": {
     "name": "FitFo",
     "slug": "fitfo-mobile",
-    "version": "3.0.14",
+    "version": "3.0.16",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "fitfo",
@@ -16,13 +16,13 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.fitfo.mobile",
-      "buildNumber": "103",
+      "buildNumber": "105",
       "icon": "./assets/icon.png",
       "usesAppleSignIn": true,
       "infoPlist": {
         "CFBundleDisplayName": "FitFo",
         "CFBundleName": "FitFo",
-        "CFBundleShortVersionString": "3.0.14"
+        "CFBundleShortVersionString": "3.0.16"
       }
     },
     "android": {
@@ -33,7 +33,7 @@
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.fitfo.mobile",
-      "versionCode": 121
+      "versionCode": 123
     },
     "web": {
       "favicon": "./assets/favicon.png"

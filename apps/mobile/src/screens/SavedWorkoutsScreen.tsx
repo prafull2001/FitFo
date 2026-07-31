@@ -2790,9 +2790,8 @@ export function SavedWorkoutsScreen({
                   <Text style={styles.hubUpcomingEmptyTitle}>
                     Nothing upcoming
                   </Text>
-                  <Text style={styles.hubUpcomingEmptyBody}>
-                    Plan a session for any day — we&apos;ll hold it here until
-                    you&apos;re ready.
+                  <Text style={styles.hubUpcomingEmptyBody} numberOfLines={1}>
+                    Schedule any day — we&apos;ll keep it here.
                   </Text>
                 </View>
                 <Pressable
