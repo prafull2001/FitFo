@@ -249,6 +249,14 @@ export function ScheduleCallModal({
     );
   }, [eligible, query]);
 
+  // Must sit above the `!open` bail-out: hooks after an early return change
+  // order between renders, which React rejects outright.
+  const zoneLabel = useMemo(() => localZoneAbbrev(), []);
+  const theirTime = useMemo(
+    () => clientLocalTime(date, time, selected?.timezone),
+    [date, time, selected?.timezone],
+  );
+
   if (!open) return null;
 
   const lockedToClient = Boolean(presetClientId) || Boolean(editing);
@@ -256,11 +264,6 @@ export function ScheduleCallModal({
     ? clientDisplayName(selected)
     : (presetClientName || "").trim();
   const firstName = lockedName ? lockedName.split(/\s+/)[0] : "your client";
-  const zoneLabel = useMemo(() => localZoneAbbrev(), []);
-  const theirTime = useMemo(
-    () => clientLocalTime(date, time, selected?.timezone),
-    [date, time, selected?.timezone],
-  );
 
   const save = async () => {
     if (!clientId) {

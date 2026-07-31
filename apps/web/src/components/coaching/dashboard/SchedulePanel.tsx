@@ -216,6 +216,11 @@ export function SchedulePanel({
   const dragPreviewRef = useRef<{ dayKey: string; startMinutes: number } | null>(
     null,
   );
+  /**
+   * A drag ends with a click on the block. By then the drag state is already
+   * cleared, so without this flag every move would also open the edit modal.
+   */
+  const didDragRef = useRef(false);
   const [editing, setEditing] = useState<ScheduledCall | null>(null);
   const [ringing, setRinging] = useState<ScheduledCall | null>(null);
 
@@ -449,8 +454,11 @@ export function SchedulePanel({
       });
       setCalls((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
     } catch (err) {
+      // Reload first to undo the optimistic move, then report: load() clears
+      // the error on success, so setting it beforehand would be wiped and the
+      // drag would appear to have silently done nothing.
+      await load();
       setError(friendlyScheduleError(err));
-      void load();
     } finally {
       setBusyId(null);
     }
@@ -861,6 +869,18 @@ export function SchedulePanel({
                                   at - dragging.grabOffsetMinutes,
                                 ),
                               };
+                              const origin = minutesIntoDay(
+                                dragging.call.scheduled_start_at,
+                              );
+                              const originKey = dateKeyOf(
+                                new Date(dragging.call.scheduled_start_at),
+                              );
+                              if (
+                                next.dayKey !== originKey ||
+                                next.startMinutes !== origin
+                              ) {
+                                didDragRef.current = true;
+                              }
                               dragPreviewRef.current = next;
                               setDragPreview(next);
                             }}
@@ -945,7 +965,10 @@ export function SchedulePanel({
                                     // Stop the column beneath booking a slot.
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    if (dragPreview && dragging) return;
+                                    if (didDragRef.current) {
+                                      didDragRef.current = false;
+                                      return;
+                                    }
                                     setSelectedKey(key);
                                     openEdit(call);
                                   }}
