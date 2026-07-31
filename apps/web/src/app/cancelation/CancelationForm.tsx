@@ -1,10 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { trackCancelRefundRequest } from "@/lib/analytics";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+const COACHING_CANCEL_PATH = "/coaching/cancel";
 
 const WHAT_OPTIONS = [
   "Fitfo Pro (app subscription)",
@@ -12,6 +15,11 @@ const WHAT_OPTIONS = [
   "2-on-1 coaching",
   "Not sure — cancel everything",
 ] as const;
+
+const COACHING_WHAT = new Set<string>([
+  "1-on-1 coaching",
+  "2-on-1 coaching",
+]);
 
 const REASON_OPTIONS = [
   "Too expensive",
@@ -23,6 +31,7 @@ const REASON_OPTIONS = [
 ] as const;
 
 export function CancelationForm() {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -33,6 +42,14 @@ export function CancelationForm() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+
+  const selectWhat = (opt: (typeof WHAT_OPTIONS)[number]) => {
+    if (COACHING_WHAT.has(opt)) {
+      router.push(COACHING_CANCEL_PATH);
+      return;
+    }
+    setWhat(opt);
+  };
 
   const valid = useMemo(
     () =>
@@ -172,6 +189,16 @@ export function CancelationForm() {
           What do you want to cancel?{" "}
           <span className="text-[var(--primary)]">*</span>
         </h2>
+        <p className="mt-2 text-sm text-[var(--text-secondary)]">
+          Cancelling coaching? Use the{" "}
+          <a
+            href={COACHING_CANCEL_PATH}
+            className="font-semibold text-[var(--primary-bright)] underline-offset-2 hover:underline"
+          >
+            coaching cancel form
+          </a>{" "}
+          (or pick 1-on-1 / 2-on-1 below).
+        </p>
         <div className="mt-4 flex flex-col gap-2">
           {WHAT_OPTIONS.map((opt) => (
             <OptionRow
@@ -179,7 +206,7 @@ export function CancelationForm() {
               name="what"
               label={opt}
               checked={what === opt}
-              onSelect={() => setWhat(opt)}
+              onSelect={() => selectWhat(opt)}
             />
           ))}
         </div>

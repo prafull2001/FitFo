@@ -34,7 +34,14 @@ export default function CancelationPage() {
           <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-[var(--text-secondary)] text-pretty sm:text-base">
             Fill this out and we&apos;ll cancel it for you. You won&apos;t be
             charged again, and we&apos;ll confirm by email or text once
-            it&apos;s done. No bank details needed — ever.
+            it&apos;s done. No bank details needed. Cancelling coaching? Use{" "}
+            <a
+              href="/coaching/cancel"
+              className="font-semibold text-[var(--primary-bright)] underline underline-offset-2"
+            >
+              fitfo.app/coaching/cancel
+            </a>
+            .
           </p>
 
           <div className="mt-10">

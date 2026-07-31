@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -15,19 +15,15 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
-  ApiError,
   acceptCoachingRetentionOffer,
-  cancelCoachingSubscription,
   fetchCommunityInvite,
   reactivateCoachingSubscription,
   type CoachingHubEntitlement,
-  type CoachingSubscriptionState,
   type CommunityInviteSummary,
 } from "../../lib/api";
 import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
-import { CancelCoachingSubscriptionModal } from "../CancelCoachingSubscriptionModal";
 import { HubScreenHeader } from "./HubScreenHeader";
-import { openCoachingCancelEmail } from "../../lib/helpEmail";
+import { openCoachingCancelForm } from "../../lib/helpEmail";
 
 interface ManageSubscriptionScreenProps {
   accessToken: string;
@@ -63,9 +59,6 @@ export function ManageSubscriptionScreen({
   themeMode,
   onBack,
   onChanged,
-  userId = null,
-  userEmail = null,
-  username = null,
 }: ManageSubscriptionScreenProps) {
   const theme = getTheme(themeMode);
   const shared = createCoachingPageStyles(theme);
@@ -95,14 +88,9 @@ export function ManageSubscriptionScreen({
   };
 
   const [step, setStep] = useState<"idle" | "retention">("idle");
-  const [surveyOpen, setSurveyOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [surveyError, setSurveyError] = useState<string | null>(null);
-  const [surveyFieldErrors, setSurveyFieldErrors] = useState<
-    Record<string, string> | null
-  >(null);
-  const [done, setDone] = useState<"cancelled" | "resumed" | "retained" | null>(null);
+  const [done, setDone] = useState<"resumed" | "retained" | null>(null);
   const [invite, setInvite] = useState<CommunityInviteSummary | null>(null);
   const [inviteLoading, setInviteLoading] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -151,35 +139,8 @@ export function ManageSubscriptionScreen({
     inviteCopiedTimeout.current = setTimeout(() => setInviteCopied(false), 1600);
   }, [invite]);
 
-  const surveySubscriptions = useMemo<CoachingSubscriptionState[]>(
-    () => [
-      {
-        entitlementId: entitlement.id,
-        coachId: entitlement.coach?.id ?? null,
-        status: sub?.status ?? null,
-        accessActive: true,
-        cancelAtPeriodEnd: !!sub?.cancelAtPeriodEnd,
-        currentPeriodEnd: sub?.currentPeriodEnd ?? null,
-        cancelRequestedAt: null,
-        coachName,
-        offerName: entitlement.offer?.title ?? null,
-      },
-    ],
-    [
-      coachName,
-      entitlement.coach?.id,
-      entitlement.id,
-      entitlement.offer?.title,
-      sub?.cancelAtPeriodEnd,
-      sub?.currentPeriodEnd,
-      sub?.status,
-    ],
-  );
-
-  const openCancelSurvey = () => {
-    setSurveyError(null);
-    setSurveyFieldErrors(null);
-    setSurveyOpen(true);
+  const openCancelForm = () => {
+    openCoachingCancelForm();
   };
 
   const doAcceptRetention = async () => {
@@ -215,31 +176,9 @@ export function ManageSubscriptionScreen({
     }
   };
 
-  const endingSoon = cancelPending || done === "cancelled";
+  const endingSoon = cancelPending;
   const needsBillingSetup = billingRequired || (isSubscription && !billingActive && !!checkoutUrl);
-  const showEmailCancel = isSubscription && !needsBillingSetup && !canManageBilling;
-
-  const openCancelEmail = () => {
-    openCoachingCancelEmail({
-      coaching: {
-        coachName,
-        coachHandle: entitlement.coach?.handle ?? null,
-        coachId: entitlement.coach?.id ?? null,
-        planLabel,
-        entitlementId: entitlement.id,
-        status: sub?.status ?? null,
-        periodEndLabel: periodEnd,
-        cancelAtPeriodEnd: cancelPending,
-        priceLabel,
-        interval: sub?.interval ?? null,
-      },
-      profile: {
-        id: userId,
-        email: userEmail,
-        username,
-      },
-    });
-  };
+  const showWebCancel = isSubscription && !needsBillingSetup;
 
   const statusLabel = needsBillingSetup
     ? "Billing not set up"
@@ -337,17 +276,17 @@ export function ManageSubscriptionScreen({
             <View style={s.note}>
               <Ionicons name="information-circle-outline" size={18} color={c.textMuted} />
               <Text style={s.noteText}>
-                Your coaching subscription is active. Billing changes are not available in the app
-                for this membership yet; contact FitFo support if you need help managing it.
+                Your coaching subscription is active. To cancel, complete the short interview at
+                fitfo.app/coaching/cancel.
               </Text>
             </View>
-            {showEmailCancel ? (
+            {showWebCancel ? (
               <Pressable
                 style={({ pressed }) => [s.cancelLink, pressed ? s.cancelLinkPressed : null]}
-                onPress={openCancelEmail}
+                onPress={openCancelForm}
                 accessibilityRole="button"
               >
-                <Ionicons name="mail-outline" size={18} color={c.error} />
+                <Ionicons name="open-outline" size={18} color={c.error} />
                 <Text style={s.cancelLinkText}>Cancel coaching subscription</Text>
               </Pressable>
             ) : null}
@@ -405,70 +344,14 @@ export function ManageSubscriptionScreen({
             </Pressable>
             <Pressable
               style={s.ghostBtn}
-              onPress={openCancelSurvey}
+              onPress={openCancelForm}
               disabled={busy}
               accessibilityRole="button"
             >
-              <Text style={s.ghostText}>Continue to exit interview</Text>
+              <Text style={s.ghostText}>Continue to cancel form</Text>
             </Pressable>
             <Pressable style={s.ghostBtn} onPress={() => setStep("idle")} disabled={busy}>
               <Text style={s.ghostText}>Never mind</Text>
-            </Pressable>
-          </View>
-        ) : step === "confirm" ? (
-          <View style={[shared.card, shared.cardMuted, s.confirmCard]}>
-            <Text style={s.confirmTitle}>Cancel your membership?</Text>
-            <Text style={shared.cardBody}>
-              You&apos;ll keep access{periodEnd ? ` until ${periodEnd}` : " until your period ends"},
-              then it won&apos;t renew. You can resume anytime before then.
-            </Text>
-            <Text style={s.reasonLabel}>Why are you cancelling?</Text>
-            <View style={s.reasonChips}>
-              {CANCEL_REASONS.map((entry) => {
-                const selected = entry.id === reasonId;
-                return (
-                  <Pressable
-                    key={entry.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={() => setReasonId(entry.id)}
-                    style={[s.chip, selected ? s.chipSelected : null]}
-                  >
-                    <Text style={[s.chipText, selected ? s.chipTextSelected : null]}>
-                      {entry.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Text style={s.reasonLabel}>Tell us more (required)</Text>
-            <TextInput
-              value={reason}
-              onChangeText={setReason}
-              placeholder="Help your coach improve, tell them why"
-              placeholderTextColor={c.textMuted}
-              multiline
-              style={s.reasonInput}
-              maxLength={1000}
-            />
-            <Pressable
-              style={[s.dangerBtn, !canConfirmCancel ? s.btnDisabled : null]}
-              onPress={() => void doCancel()}
-              disabled={!canConfirmCancel}
-              accessibilityRole="button"
-            >
-              {busy ? (
-                <ActivityIndicator color={c.error} />
-              ) : (
-                <Text style={s.dangerBtnText}>Confirm cancellation</Text>
-              )}
-            </Pressable>
-            <Pressable
-              style={s.ghostBtn}
-              onPress={() => setStep("retention")}
-              disabled={busy}
-            >
-              <Text style={s.ghostText}>Back to offer</Text>
             </Pressable>
           </View>
         ) : (
@@ -484,53 +367,6 @@ export function ManageSubscriptionScreen({
 
         {error ? <Text style={s.error}>{error}</Text> : null}
       </View>
-
-      <CancelCoachingSubscriptionModal
-        fieldErrors={surveyFieldErrors}
-        isSubmitting={busy}
-        onClose={() => {
-          if (!busy) {
-            setSurveyOpen(false);
-            setSurveyError(null);
-            setSurveyFieldErrors(null);
-          }
-        }}
-        onSubmit={({ entitlementId, survey }) => {
-          setBusy(true);
-          setError(null);
-          setSurveyError(null);
-          setSurveyFieldErrors(null);
-          void cancelCoachingSubscription(accessToken, {
-            entitlementId,
-            survey,
-          })
-            .then(() => {
-              setSurveyOpen(false);
-              setDone("cancelled");
-              setStep("idle");
-              onChanged();
-            })
-            .catch((e: unknown) => {
-              if (e instanceof ApiError) {
-                setSurveyError(e.message);
-                setSurveyFieldErrors(e.fieldErrors ?? null);
-              } else {
-                setSurveyError(
-                  e instanceof Error
-                    ? e.message
-                    : "Couldn't cancel right now. Please try again.",
-                );
-              }
-            })
-            .finally(() => {
-              setBusy(false);
-            });
-        }}
-        submitError={surveyError}
-        subscriptions={surveySubscriptions}
-        themeMode={themeMode}
-        visible={surveyOpen}
-      />
     </View>
   );
 }

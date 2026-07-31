@@ -18,7 +18,6 @@ import { CalendarSettingsScreen } from "./CalendarSettingsScreen";
 import { IntegrationsScreen } from "./IntegrationsScreen";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { ensureCalendarSyncReady } from "../lib/calendarSyncService";
-import { CancelCoachingSubscriptionModal } from "../components/CancelCoachingSubscriptionModal";
 import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
 import { ManageProCreatorCodeModal } from "../components/ManageProCreatorCodeModal";
 import { SignInMethodsModal } from "../components/SignInMethodsModal";
@@ -26,13 +25,11 @@ import { UsernameEditModal } from "../components/profile/UsernameEditModal";
 import { WorkoutImportModal } from "../components/WorkoutImportModal";
 
 import {
-  ApiError,
-  cancelCoachingSubscription,
   listCoachingSubscriptions,
   type CoachingSubscriptionState,
 } from "../lib/api";
 import { openFeatureSuggestion } from "../lib/featureSuggestion";
-import { openHelpEmail } from "../lib/helpEmail";
+import { openCoachingCancelForm, openHelpEmail } from "../lib/helpEmail";
 import {
   getRecoveryTipsNotificationsEnabled,
   setRecoveryTipsNotificationsEnabled,
@@ -278,20 +275,12 @@ export function SettingsScreen({
   const [isCalendarSettingsOpen, setIsCalendarSettingsOpen] = useState(false);
   const [isIntegrationsOpen, setIsIntegrationsOpen] = useState(false);
   const [isRedeemProOpen, setIsRedeemProOpen] = useState(false);
-  const [isCancelCoachingOpen, setIsCancelCoachingOpen] = useState(false);
   const [coachingSubs, setCoachingSubs] = useState<CoachingSubscriptionState[]>(
     [],
   );
-  const [isCancellingCoaching, setIsCancellingCoaching] = useState(false);
   const [coachingCancelNotice, setCoachingCancelNotice] = useState<string | null>(
     null,
   );
-  const [coachingCancelError, setCoachingCancelError] = useState<string | null>(
-    null,
-  );
-  const [coachingCancelFieldErrors, setCoachingCancelFieldErrors] = useState<
-    Record<string, string> | null
-  >(null);
   const [recoveryTipsNotificationsEnabled, setRecoveryTipsNotificationsEnabledState] =
     useState(true);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
@@ -629,9 +618,10 @@ export function SettingsScreen({
               icon="people-outline"
               onPress={() => {
                 setCoachingCancelNotice(null);
-                setCoachingCancelError(null);
-                setCoachingCancelFieldErrors(null);
-                setIsCancelCoachingOpen(true);
+                openCoachingCancelForm({
+                  capture: (event) => posthog.capture(event),
+                });
+                setCoachingCancelNotice("Opens cancel form");
               }}
               themeMode={themeMode}
               title="Cancel coaching subscription"
@@ -641,7 +631,7 @@ export function SettingsScreen({
                   .map((s) => s.coachName || s.offerName)
                   .filter(Boolean)
                   .join(", ") ||
-                "Ends after this billing period"
+                "fitfo.app/coaching/cancel"
               }
             />
           ) : null}
@@ -785,53 +775,6 @@ export function SettingsScreen({
             }
           });
         }}
-      />
-
-      <CancelCoachingSubscriptionModal
-        fieldErrors={coachingCancelFieldErrors}
-        isSubmitting={isCancellingCoaching}
-        onClose={() => {
-          if (!isCancellingCoaching) {
-            setIsCancelCoachingOpen(false);
-            setCoachingCancelError(null);
-            setCoachingCancelFieldErrors(null);
-          }
-        }}
-        onSubmit={({ entitlementId, survey }) => {
-          if (!accessToken) return;
-          setIsCancellingCoaching(true);
-          setCoachingCancelError(null);
-          setCoachingCancelFieldErrors(null);
-          void cancelCoachingSubscription(accessToken, {
-            entitlementId,
-            survey,
-          })
-            .then(() => {
-              setIsCancelCoachingOpen(false);
-              setCoachingCancelNotice("Cancels at period end");
-              posthog.capture("coaching_subscription_cancel_requested", {
-                entitlement_id: entitlementId,
-              });
-              return refreshCoachingSubs();
-            })
-            .catch((err: unknown) => {
-              if (err instanceof ApiError) {
-                setCoachingCancelError(err.message);
-                setCoachingCancelFieldErrors(err.fieldErrors ?? null);
-              } else {
-                setCoachingCancelError(
-                  "Couldn't cancel. Try again or email support@fitfo.app",
-                );
-              }
-            })
-            .finally(() => {
-              setIsCancellingCoaching(false);
-            });
-        }}
-        submitError={coachingCancelError}
-        subscriptions={coachingSubs}
-        themeMode={themeMode}
-        visible={isCancelCoachingOpen}
       />
 
       {onUpdateUsername ? (

@@ -38,11 +38,11 @@ from typing import Any, Dict, List, Optional
 from app.services import supabase_db
 from app.services.admin_business import list_failed_payments
 from app.services.admin_revenuecat_metrics import (
-from app.services.board_window import normalize_board_days
     get_revenuecat_active_user_metrics,
     get_revenuecat_business_metrics,
 )
 from app.services.admin_stripe_metrics import get_stripe_business_metrics
+from app.services.board_window import normalize_board_days
 from app.services.community_growth_metrics import get_community_growth_metrics
 
 logger = logging.getLogger(__name__)

@@ -1,5 +1,7 @@
 import { Alert, Linking } from "react-native";
 
+import { COACHING_CANCEL_URL } from "./legal";
+
 export const FITFO_HELP_EMAILS = ["support@fitfo.app"] as const;
 
 type HelpEmailProfile = {
@@ -74,60 +76,24 @@ function buildAccountLines(profile?: HelpEmailProfile | null): string[] {
   return accountLines;
 }
 
+/** Opens the canonical web coaching cancel interview at /coaching/cancel. */
+export function openCoachingCancelForm(options?: {
+  capture?: (event: string) => void;
+}): void {
+  options?.capture?.("coaching_cancel_form_opened");
+  Linking.openURL(COACHING_CANCEL_URL).catch(() => {
+    Alert.alert(
+      "Couldn't open cancel form",
+      "Open fitfo.app/coaching/cancel in a browser to cancel coaching, or email support@fitfo.app.",
+    );
+  });
+}
+
+/** @deprecated Prefer openCoachingCancelForm. Kept for any remaining callers. */
 export function openCoachingCancelEmail(options: {
   coaching: CoachingCancelEmailDetails;
   profile?: HelpEmailProfile | null;
   capture?: (event: string) => void;
 }): void {
-  const { coaching, profile } = options;
-  const coachLabel = coaching.coachHandle?.trim()
-    ? `${coaching.coachName} (@${coaching.coachHandle.trim()})`
-    : coaching.coachName;
-
-  const subject = encodeURIComponent(
-    `Cancel coaching subscription, ${coaching.planLabel}`,
-  );
-
-  const subscriptionLines = [
-    `Coach: ${coachLabel}`,
-    `Plan: ${coaching.planLabel}`,
-    coaching.status ? `Status: ${coaching.status}` : null,
-    coaching.periodEndLabel ? `Billing period ends: ${coaching.periodEndLabel}` : null,
-    coaching.cancelAtPeriodEnd != null
-      ? `Cancel at period end: ${coaching.cancelAtPeriodEnd ? "Yes" : "No"}`
-      : null,
-    coaching.priceLabel ? `Price: ${coaching.priceLabel}` : null,
-    coaching.interval ? `Billing interval: ${coaching.interval}` : null,
-    `Entitlement ID: ${coaching.entitlementId}`,
-    coaching.coachId ? `Coach ID: ${coaching.coachId}` : null,
-  ].filter((line): line is string => Boolean(line));
-
-  const accountLines = buildAccountLines(profile);
-
-  const body = encodeURIComponent(
-    [
-      "Hi Fitfo team,",
-      "",
-      `I'd like to cancel my ${coaching.planLabel} coaching plan with ${coaching.coachName}.`,
-      "",
-      "Please process this cancellation request. Let me know if you need anything else from me.",
-      "",
-      "---",
-      "Subscription details:",
-      ...subscriptionLines,
-      "",
-      ...(accountLines.length > 0 ? ["---", "Account details:", ...accountLines] : []),
-    ].join("\n"),
-  );
-
-  const recipients = FITFO_HELP_EMAILS.join(",");
-  const mailto = `mailto:${recipients}?subject=${subject}&body=${body}`;
-
-  options.capture?.("coaching_cancel_email_opened");
-  Linking.openURL(mailto).catch(() => {
-    Alert.alert(
-      "Email unavailable",
-      `Email support@fitfo.app to cancel your coaching subscription and we'll help from there.`,
-    );
-  });
+  openCoachingCancelForm({ capture: options.capture });
 }

@@ -237,10 +237,8 @@ export default function TermsPage() {
                   7.4 Managing and canceling your coaching subscription.
                 </strong>{" "}
                 You can manage or cancel your coaching subscription at any time
-                through your coaching dashboard at{" "}
-                <Link href="/coaching/dashboard">
-                  fitfo.app/coaching/dashboard
-                </Link>{" "}
+                through the coaching cancel form at{" "}
+                <Link href="/coaching/cancel">fitfo.app/coaching/cancel</Link>{" "}
                 or by emailing{" "}
                 <a href="mailto:support@fitfo.app">support@fitfo.app</a>. Cancellation
                 takes effect at the end of the current billing period. You

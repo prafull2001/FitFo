@@ -144,6 +144,18 @@ const CATEGORIES: SupportCategory[] = [
         "cancel refund pro subscription app store google play",
         "cancel-refund",
       ),
+      rich(
+        "How do I cancel coaching?",
+        <p>
+          Cancel coaching on the{" "}
+          <a href="/coaching/cancel">coaching cancel form</a>. Fill it out and
+          we&apos;ll process the cancellation and follow up once it&apos;s
+          confirmed. You keep access until the end of your current billing
+          period.
+        </p>,
+        "cancel coaching subscription membership 1-on-1 2-on-1",
+        "cancel-coaching",
+      ),
     ],
   },
   {

@@ -14,3 +14,5 @@
  */
 export const TERMS_URL = "https://www.fitfo.app/terms";
 export const PRIVACY_URL = "https://www.fitfo.app/privacy";
+/** Canonical coaching cancel interview (same form as fitfo.app/coaching/cancel). */
+export const COACHING_CANCEL_URL = "https://www.fitfo.app/coaching/cancel";

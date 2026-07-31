@@ -165,10 +165,8 @@ export default function RefundPolicyPage() {
 
               <H3>B4. How to cancel your coaching subscription</H3>
               <p>
-                Cancel at any time through your coaching dashboard at{" "}
-                <Link href="/coaching/dashboard">
-                  fitfo.app/coaching/dashboard
-                </Link>
+                Cancel at any time through the coaching cancel form at{" "}
+                <Link href="/coaching/cancel">fitfo.app/coaching/cancel</Link>
                 , or by emailing{" "}
                 <a href="mailto:support@fitfo.app">support@fitfo.app</a>. Cancellation
                 takes effect at the end of the current billing period. You
