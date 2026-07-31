@@ -247,6 +247,7 @@ function buildPayloadFromOnboarding(onboarding: UserOnboarding | null): SaveOnbo
       experience_level: "intermediate",
       goals: ["build_muscle"],
       height_inches: DEFAULT_HEIGHT_INCHES,
+      measurement_unit: "imperial",
       sex: "prefer_not_to_say",
       training_split: "ppl",
       training_splits: ["ppl"],
@@ -264,6 +265,11 @@ function buildPayloadFromOnboarding(onboarding: UserOnboarding | null): SaveOnbo
     experience_level: onboarding.experience_level ?? "intermediate",
     goals: onboarding.goals?.length ? [...onboarding.goals] : ["build_muscle"],
     height_inches: onboarding.height_inches,
+    measurement_unit:
+      onboarding.measurement_unit === "metric" ||
+      onboarding.measurement_unit === "imperial"
+        ? onboarding.measurement_unit
+        : "imperial",
     sex: onboarding.sex ?? "prefer_not_to_say",
     training_split: onboarding.training_split ?? "ppl",
     training_splits: normalizeTrainingSplits(
@@ -507,6 +513,7 @@ export function FitnessProfileScreen({
       experience_level: experienceLevel,
       goals: selectedGoals,
       height_inches: hasValidHeight ? totalHeightInches : basePayload.height_inches,
+      measurement_unit: localUnitSystem,
       sex,
       training_split: trainingSplits[0] ?? trainingSplit,
       training_splits: trainingSplits,
@@ -523,6 +530,7 @@ export function FitnessProfileScreen({
     experienceLevel,
     hasValidHeight,
     hasValidWeight,
+    localUnitSystem,
     numericWeight,
     selectedGoals,
     sex,
@@ -544,6 +552,7 @@ export function FitnessProfileScreen({
         return {
           ...base,
           height_inches: totalHeightInches,
+          measurement_unit: localUnitSystem,
           weight_lbs: numericWeight,
         };
       case "trainingDays":
@@ -576,6 +585,7 @@ export function FitnessProfileScreen({
     daysPerWeek,
     editingField,
     experienceLevel,
+    localUnitSystem,
     numericWeight,
     selectedGoals,
     sex,

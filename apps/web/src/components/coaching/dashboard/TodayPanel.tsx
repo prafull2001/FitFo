@@ -133,6 +133,10 @@ function AtRiskCard({
   onAction: (c: CohortClient) => void;
 }) {
   const action = nextAction(client);
+  const name = clientDisplayName(client);
+  const goal = goalLabel(client);
+  // Compact card: only short intake-style goals (long freeform used to crowd out the name).
+  const shortGoal = goal !== "—" && goal.length <= 42 ? goal : null;
   return (
     <div
       className="flex w-full items-center gap-3.5 rounded-xl border px-4 py-3.5 text-left transition hover:bg-white/[0.03]"
@@ -142,7 +146,7 @@ function AtRiskCard({
         type="button"
         onClick={() => onOpenDrawer(client)}
         className="-m-1 flex min-w-0 flex-1 items-center gap-3.5 rounded-lg p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/60"
-        aria-label={`Quick view ${clientDisplayName(client)}`}
+        aria-label={`Quick view ${name}`}
       >
         <span
           className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-white"
@@ -151,16 +155,17 @@ function AtRiskCard({
           {clientInitials(client)}
         </span>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-bold" style={{ color: DASHBOARD.text }}>
-              {clientDisplayName(client)}
+          <span className="block truncate text-sm font-bold" style={{ color: DASHBOARD.text }}>
+            {name}
+          </span>
+          {shortGoal ? (
+            <span
+              className="mt-0.5 block truncate text-xs"
+              style={{ color: DASHBOARD.textMuted }}
+            >
+              {shortGoal}
             </span>
-            {goalLabel(client) !== "—" ? (
-              <span className="shrink-0 text-xs" style={{ color: DASHBOARD.textMuted }}>
-                {goalLabel(client)}
-              </span>
-            ) : null}
-          </div>
+          ) : null}
           <div className="mt-1 flex items-center gap-2 text-xs" style={{ color: DASHBOARD.red }}>
             <span className="h-1.5 w-1.5 rounded-full" style={{ background: DASHBOARD.red }} />
             {client.workouts_this_week > 0

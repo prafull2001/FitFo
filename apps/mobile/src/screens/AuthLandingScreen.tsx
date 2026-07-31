@@ -763,6 +763,7 @@ export function AuthLandingScreen({
       goals: selectedGoals,
       available_equipment: selectedEquipment,
       height_inches: totalHeightInches,
+      measurement_unit: unitSystem,
       sex,
       training_split: "ppl",
       custom_split_notes: null,
@@ -782,6 +783,7 @@ export function AuthLandingScreen({
     selectedEquipment,
     sex,
     totalHeightInches,
+    unitSystem,
   ]);
 
   useEffect(() => {

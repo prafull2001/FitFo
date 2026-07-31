@@ -113,57 +113,57 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		00AF4C7F78A4470096F048D0 /* WatchModels.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = WatchModels.swift; path = WatchModels.swift; sourceTree = "<group>"; };
-		03CD0B51DE75490FA6231825 /* FitFoLiveActivity.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = FitFoLiveActivity.swift; path = FitFoLiveActivity.swift; sourceTree = "<group>"; };
+		00AF4C7F78A4470096F048D0 /* WatchModels.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = WatchModels.swift; sourceTree = "<group>"; };
+		03CD0B51DE75490FA6231825 /* FitFoLiveActivity.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = FitFoLiveActivity.swift; sourceTree = "<group>"; };
 		0665BC25309B491D8BF1E9E9 /* fitfoShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; fileEncoding = 9; includeInIndex = 0; path = fitfoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		06EF435848DA45EB89F15146 /* Info.plist */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; name = Info.plist; path = Info.plist; sourceTree = "<group>"; };
-		0B24B300175E475EAE6A1034 /* Assets.xcassets */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = Assets.xcassets; sourceTree = "<group>"; };
+		06EF435848DA45EB89F15146 /* Info.plist */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		0B24B300175E475EAE6A1034 /* Assets.xcassets */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		13B07F961A680F5B00A75B9A /* FitFo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FitFo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = FitFo/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = FitFo/Info.plist; sourceTree = "<group>"; };
 		221C68CD3523A6331B5FF426 /* libPods-FitFo.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-FitFo.a"; sourceTree = BUILT_PRODUCTS_DIR; };
-		2557B976192B48A4BBCC1F39 /* Satoshi-Regular.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = file; name = "Satoshi-Regular.ttf"; path = "Satoshi-Regular.ttf"; sourceTree = "<group>"; };
-		25947687338541A58F337869 /* WorkoutView.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = WorkoutView.swift; path = WorkoutView.swift; sourceTree = "<group>"; };
-		28F84A2699D643E7BAD6C5E4 /* WatchConnectivityManager.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = WatchConnectivityManager.swift; path = WatchConnectivityManager.swift; sourceTree = "<group>"; };
+		2557B976192B48A4BBCC1F39 /* Satoshi-Regular.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = file; path = "Satoshi-Regular.ttf"; sourceTree = "<group>"; };
+		25947687338541A58F337869 /* WorkoutView.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = WorkoutView.swift; sourceTree = "<group>"; };
+		28F84A2699D643E7BAD6C5E4 /* WatchConnectivityManager.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = WatchConnectivityManager.swift; sourceTree = "<group>"; };
 		33A52250EBAD4C5387FE0C7D /* ShareExtension-Info.plist */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; path = "ShareExtension-Info.plist"; sourceTree = "<group>"; };
 		3A4F11C8133F4E7B9F2484E7 /* MainInterface.storyboard */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = MainInterface.storyboard; sourceTree = "<group>"; };
-		3E8676055279444A9F7C83BE /* FitFoSatoshiFont.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = FitFoSatoshiFont.swift; path = FitFoSatoshiFont.swift; sourceTree = "<group>"; };
-		40182E9A3FEF48298F17ABE7 /* ClashDisplay-Bold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "ClashDisplay-Bold.ttf"; path = "../assets/fonts/ClashDisplay-Bold.ttf"; sourceTree = "<group>"; };
-		4DFFAEB4212C417E8AF86097 /* LiveWorkoutActivityModule.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = LiveWorkoutActivityModule.swift; path = LiveWorkoutActivityModule.swift; sourceTree = "<group>"; };
+		3E8676055279444A9F7C83BE /* FitFoSatoshiFont.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = FitFoSatoshiFont.swift; sourceTree = "<group>"; };
+		40182E9A3FEF48298F17ABE7 /* ClashDisplay-Bold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "ClashDisplay-Bold.ttf"; path = "../assets/fonts/ClashDisplay-Bold.ttf"; sourceTree = "<group>"; };
+		4DFFAEB4212C417E8AF86097 /* LiveWorkoutActivityModule.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = LiveWorkoutActivityModule.swift; sourceTree = "<group>"; };
 		528C4C2BDF5F69B4C9242B3D /* Pods-FitFo.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FitFo.release.xcconfig"; path = "Target Support Files/Pods-FitFo/Pods-FitFo.release.xcconfig"; sourceTree = "<group>"; };
-		5456766DD9204136A3E359E9 /* LiveWorkoutActivityModule.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; name = LiveWorkoutActivityModule.m; path = LiveWorkoutActivityModule.m; sourceTree = "<group>"; };
-		58150A84CFAC4C34B922EE45 /* FitFoWatchApp.entitlements */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; name = FitFoWatchApp.entitlements; path = FitFoWatchApp.entitlements; sourceTree = "<group>"; };
-		610CFBAAC65D4CD8AB518A00 /* Satoshi-Black.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = file; name = "Satoshi-Black.ttf"; path = "Satoshi-Black.ttf"; sourceTree = "<group>"; };
-		61DCEFB720094F62B5E022AB /* Satoshi-Bold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = file; name = "Satoshi-Bold.ttf"; path = "Satoshi-Bold.ttf"; sourceTree = "<group>"; };
-		6303E1F3ACCC410186C9C157 /* AppleWatchModule.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; name = AppleWatchModule.m; path = AppleWatchModule.m; sourceTree = "<group>"; };
-		653E17C186F9415899E61C2F /* WatchSnapshotOptimistic.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = WatchSnapshotOptimistic.swift; path = WatchSnapshotOptimistic.swift; sourceTree = "<group>"; };
-		663DAC68FDE24FB28ACD7515 /* Satoshi-Bold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "Satoshi-Bold.ttf"; path = "../assets/fonts/Satoshi-Bold.ttf"; sourceTree = "<group>"; };
-		70BF80D9213545E2BD109A1E /* ClashDisplay-Medium.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "ClashDisplay-Medium.ttf"; path = "../assets/fonts/ClashDisplay-Medium.ttf"; sourceTree = "<group>"; };
-		7DB5234E0E584A8A86AB1D22 /* Assets.xcassets */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = Assets.xcassets; sourceTree = "<group>"; };
+		5456766DD9204136A3E359E9 /* LiveWorkoutActivityModule.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; path = LiveWorkoutActivityModule.m; sourceTree = "<group>"; };
+		58150A84CFAC4C34B922EE45 /* FitFoWatchApp.entitlements */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; path = FitFoWatchApp.entitlements; sourceTree = "<group>"; };
+		610CFBAAC65D4CD8AB518A00 /* Satoshi-Black.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = file; path = "Satoshi-Black.ttf"; sourceTree = "<group>"; };
+		61DCEFB720094F62B5E022AB /* Satoshi-Bold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = file; path = "Satoshi-Bold.ttf"; sourceTree = "<group>"; };
+		6303E1F3ACCC410186C9C157 /* AppleWatchModule.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; path = AppleWatchModule.m; sourceTree = "<group>"; };
+		653E17C186F9415899E61C2F /* WatchSnapshotOptimistic.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = WatchSnapshotOptimistic.swift; sourceTree = "<group>"; };
+		663DAC68FDE24FB28ACD7515 /* Satoshi-Bold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Satoshi-Bold.ttf"; path = "../assets/fonts/Satoshi-Bold.ttf"; sourceTree = "<group>"; };
+		70BF80D9213545E2BD109A1E /* ClashDisplay-Medium.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "ClashDisplay-Medium.ttf"; path = "../assets/fonts/ClashDisplay-Medium.ttf"; sourceTree = "<group>"; };
+		7DB5234E0E584A8A86AB1D22 /* Assets.xcassets */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		82EEC93783484556B1C501AA /* ShareViewController.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
-		83FE77C18C244288996645AF /* AppleWatchCoordinator.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = AppleWatchCoordinator.swift; path = AppleWatchCoordinator.swift; sourceTree = "<group>"; };
-		881B2550467D47E7956CD89D /* FitFoWorkoutAttributes.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = FitFoWorkoutAttributes.swift; path = FitFoWorkoutAttributes.swift; sourceTree = "<group>"; };
+		83FE77C18C244288996645AF /* AppleWatchCoordinator.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = AppleWatchCoordinator.swift; sourceTree = "<group>"; };
+		881B2550467D47E7956CD89D /* FitFoWorkoutAttributes.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = FitFoWorkoutAttributes.swift; sourceTree = "<group>"; };
 		8E0F95B230F735DDB01BCFF3 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-FitFo/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
-		924505809C374DC1A201C2A6 /* WorkoutManager.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = WorkoutManager.swift; path = WorkoutManager.swift; sourceTree = "<group>"; };
-		A43FB34021B94AB39279DA18 /* FitFoWatchApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = undefined; name = FitFoWatchApp.app; path = FitFoWatchApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		924505809C374DC1A201C2A6 /* WorkoutManager.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = WorkoutManager.swift; sourceTree = "<group>"; };
+		A43FB34021B94AB39279DA18 /* FitFoWatchApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; fileEncoding = 9; includeInIndex = 0; path = FitFoWatchApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A6216F3A5FCA4B8E944F67AF /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		A76691C3280746D09714CA00 /* Satoshi-Medium.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "Satoshi-Medium.ttf"; path = "../assets/fonts/Satoshi-Medium.ttf"; sourceTree = "<group>"; };
+		A76691C3280746D09714CA00 /* Satoshi-Medium.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Satoshi-Medium.ttf"; path = "../assets/fonts/Satoshi-Medium.ttf"; sourceTree = "<group>"; };
 		AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = SplashScreen.storyboard; path = FitFo/SplashScreen.storyboard; sourceTree = "<group>"; };
-		AEFC7A2366DC40788CD6B14D /* FitFoWorkoutAttributesShared.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = FitFoWorkoutAttributesShared.swift; path = FitFoWorkoutAttributesShared.swift; sourceTree = "<group>"; };
+		AEFC7A2366DC40788CD6B14D /* FitFoWorkoutAttributesShared.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = FitFoWorkoutAttributesShared.swift; sourceTree = "<group>"; };
 		BB2F792C24A3F905000567C9 /* Expo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Expo.plist; sourceTree = "<group>"; };
-		BBD3A6F6C62045F683E2C37E /* FitFoWatchApp.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = FitFoWatchApp.swift; path = FitFoWatchApp.swift; sourceTree = "<group>"; };
+		BBD3A6F6C62045F683E2C37E /* FitFoWatchApp.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = FitFoWatchApp.swift; sourceTree = "<group>"; };
 		BC6CCD1C1CCD3BD367987453 /* Pods-FitFo.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FitFo.debug.xcconfig"; path = "Target Support Files/Pods-FitFo/Pods-FitFo.debug.xcconfig"; sourceTree = "<group>"; };
-		BD6DEF5B91244250BB26D715 /* Satoshi-Medium.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = file; name = "Satoshi-Medium.ttf"; path = "Satoshi-Medium.ttf"; sourceTree = "<group>"; };
+		BD6DEF5B91244250BB26D715 /* Satoshi-Medium.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = file; path = "Satoshi-Medium.ttf"; sourceTree = "<group>"; };
 		BEC13FB42C204682972D9D85 /* ShareExtension.entitlements */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = ShareExtension.entitlements; sourceTree = "<group>"; };
-		C92C44DDEFB740C999A06FC9 /* ClashDisplay-Semibold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "ClashDisplay-Semibold.ttf"; path = "../assets/fonts/ClashDisplay-Semibold.ttf"; sourceTree = "<group>"; };
-		CCFFF103A0784AE9AE96D16A /* FitFoLiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = undefined; name = FitFoLiveActivity.appex; path = FitFoLiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		D289A4FD2FF24BB8B8EDC672 /* AppleWatchModule.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = AppleWatchModule.swift; path = AppleWatchModule.swift; sourceTree = "<group>"; };
-		D2C7CA7F7AE04428963A43B9 /* Satoshi-Black.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "Satoshi-Black.ttf"; path = "../assets/fonts/Satoshi-Black.ttf"; sourceTree = "<group>"; };
+		C92C44DDEFB740C999A06FC9 /* ClashDisplay-Semibold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "ClashDisplay-Semibold.ttf"; path = "../assets/fonts/ClashDisplay-Semibold.ttf"; sourceTree = "<group>"; };
+		CCFFF103A0784AE9AE96D16A /* FitFoLiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; fileEncoding = 9; includeInIndex = 0; path = FitFoLiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D289A4FD2FF24BB8B8EDC672 /* AppleWatchModule.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = AppleWatchModule.swift; sourceTree = "<group>"; };
+		D2C7CA7F7AE04428963A43B9 /* Satoshi-Black.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Satoshi-Black.ttf"; path = "../assets/fonts/Satoshi-Black.ttf"; sourceTree = "<group>"; };
 		DEAA54270EA14A43A80B3CDC /* ShareExtensionPreprocessor.js */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = ShareExtensionPreprocessor.js; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = FitFo/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* FitFo-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "FitFo-Bridging-Header.h"; path = "FitFo/FitFo-Bridging-Header.h"; sourceTree = "<group>"; };
-		FC0C7A45AB824D42A7231420 /* Satoshi-Regular.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "Satoshi-Regular.ttf"; path = "../assets/fonts/Satoshi-Regular.ttf"; sourceTree = "<group>"; };
+		FC0C7A45AB824D42A7231420 /* Satoshi-Regular.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Satoshi-Regular.ttf"; path = "../assets/fonts/Satoshi-Regular.ttf"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -207,7 +207,6 @@
 				61DCEFB720094F62B5E022AB /* Satoshi-Bold.ttf */,
 				610CFBAAC65D4CD8AB518A00 /* Satoshi-Black.ttf */,
 			);
-			name = Fonts;
 			path = Fonts;
 			sourceTree = "<group>";
 		};
@@ -266,7 +265,6 @@
 				7DB5234E0E584A8A86AB1D22 /* Assets.xcassets */,
 				08350E98C984408DB2327C39 /* Fonts */,
 			);
-			name = FitFoLiveActivity;
 			path = FitFoLiveActivity;
 			sourceTree = "<group>";
 		};
@@ -337,7 +335,6 @@
 				0B24B300175E475EAE6A1034 /* Assets.xcassets */,
 				653E17C186F9415899E61C2F /* WatchSnapshotOptimistic.swift */,
 			);
-			name = FitFoWatchApp;
 			path = FitFoWatchApp;
 			sourceTree = "<group>";
 		};
@@ -375,7 +372,6 @@
 				40182E9A3FEF48298F17ABE7 /* ClashDisplay-Bold.ttf */,
 			);
 			name = Resources;
-			path = "";
 			sourceTree = "<group>";
 		};
 		FB4E3CF2EF2203E686628064 /* FitFo */ = {
@@ -496,7 +492,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "FitFo" */;
+			buildConfigurationList = 83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "Fitfo" */;
 			compatibilityVersion = "Xcode 3.2";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -910,24 +906,24 @@
 		204ADF9BACEA464B9C4C2A3A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_ENTITLEMENTS = "FitFoWatchApp/FitFoWatchApp.entitlements";
+				CODE_SIGN_ENTITLEMENTS = FitFoWatchApp/FitFoWatchApp.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 105;
 				DEVELOPMENT_TEAM = T4SX5ADN58;
 				ENABLE_PREVIEWS = YES;
-				FITFO_COMPANION_BUNDLE_IDENTIFIER = "com.fitfo.mobile";
+				FITFO_COMPANION_BUNDLE_IDENTIFIER = com.fitfo.mobile;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"DEBUG=1",
 					"$(inherited)",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "FitFo";
+				INFOPLIST_KEY_CFBundleDisplayName = FitFo;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "FitFo reads heart rate and active energy during workouts on Apple Watch.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitFo saves workouts and active energy recorded by Apple Watch to Apple Health.";
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.fitfo.mobile";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.fitfo.mobile;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -935,13 +931,13 @@
 				);
 				MARKETING_VERSION = 3.0.16;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fitfo.mobile.watchkitapp";
-				PRODUCT_NAME = "FitFoWatchApp";
+				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.watchkitapp;
+				PRODUCT_NAME = FitFoWatchApp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "4";
+				TARGETED_DEVICE_FAMILY = 4;
 				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Debug;
@@ -949,20 +945,20 @@
 		26E96FEE6487400790999661 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_ENTITLEMENTS = "FitFoWatchApp/FitFoWatchApp.entitlements";
+				CODE_SIGN_ENTITLEMENTS = FitFoWatchApp/FitFoWatchApp.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 105;
 				DEVELOPMENT_TEAM = T4SX5ADN58;
 				ENABLE_PREVIEWS = YES;
-				FITFO_COMPANION_BUNDLE_IDENTIFIER = "com.fitfo.mobile";
+				FITFO_COMPANION_BUNDLE_IDENTIFIER = com.fitfo.mobile;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "FitFo";
+				INFOPLIST_KEY_CFBundleDisplayName = FitFo;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "FitFo reads heart rate and active energy during workouts on Apple Watch.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitFo saves workouts and active energy recorded by Apple Watch to Apple Health.";
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.fitfo.mobile";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.fitfo.mobile;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -970,13 +966,13 @@
 				);
 				MARKETING_VERSION = 3.0.16;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fitfo.mobile.watchkitapp";
-				PRODUCT_NAME = "FitFoWatchApp";
+				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.watchkitapp;
+				PRODUCT_NAME = FitFoWatchApp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "4";
+				TARGETED_DEVICE_FAMILY = 4;
 				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Release;
@@ -1178,7 +1174,7 @@
 				);
 				MARKETING_VERSION = 3.0.16;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
-				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.fitfoliveactivity;
+				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.liveactivity;
 				PRODUCT_NAME = FitFoLiveActivity;
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1208,7 +1204,7 @@
 				);
 				MARKETING_VERSION = 3.0.16;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
-				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.fitfoliveactivity;
+				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.liveactivity;
 				PRODUCT_NAME = FitFoLiveActivity;
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1256,7 +1252,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "FitFo" */ = {
+		83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "Fitfo" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				83CBBA201A601CBA00E9B192 /* Debug */,

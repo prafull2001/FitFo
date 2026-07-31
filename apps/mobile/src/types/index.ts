@@ -142,6 +142,8 @@ export interface UserOnboarding {
   age: number;
   available_equipment?: string[];
   birth_date?: string | null;
+  /** Preferred UI units from onboarding / settings. */
+  measurement_unit?: "imperial" | "metric" | null;
   completed_at: string | null;
   created_at: string | null;
   updated_at: string | null;
@@ -842,6 +844,8 @@ export interface SaveOnboardingRequest {
   available_equipment?: string[];
   /** ISO calendar date (YYYY-MM-DD) from the birthday step. */
   birth_date?: string | null;
+  /** Preferred UI units (imperial lb/ft·in vs metric kg/cm). */
+  measurement_unit?: "imperial" | "metric" | null;
 }
 
 export interface SaveOnboardingResponse {

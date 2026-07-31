@@ -76,5 +76,10 @@ export function buildMergedOnboardingPayload(
     experience_level: onboarding.experience_level,
     age,
     birth_date: input.birthDateIso,
+    measurement_unit:
+      onboarding.measurement_unit === "metric" ||
+      onboarding.measurement_unit === "imperial"
+        ? onboarding.measurement_unit
+        : undefined,
   };
 }

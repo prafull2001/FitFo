@@ -292,31 +292,15 @@ export function OnboardingGoalsPicker({
           style={({ pressed }) => [
             styles.row,
             index > 0 && {
-              borderTopColor: isDark ? "rgba(255,255,255,0.08)" : border,
+              borderTopColor: isDark ? "rgba(255,255,255,0.06)" : border,
               borderTopWidth: StyleSheet.hairlineWidth,
-            },
-            active && {
-              backgroundColor: isDark
-                ? "rgba(255,111,34,0.10)"
-                : "rgba(71,88,240,0.08)",
             },
             pressed && styles.pressed,
           ]}
         >
-          <View
-            style={[
-              styles.iconWrap,
-              {
-                backgroundColor: active
-                  ? accent
-                  : isDark
-                    ? "rgba(255,255,255,0.06)"
-                    : "rgba(22,40,103,0.06)",
-              },
-            ]}
-          >
+          <View style={styles.iconWrap}>
             <Ionicons
-              color={active ? onAccent : accent}
+              color={active ? accent : textMuted}
               name={option.icon}
               size={18}
             />
@@ -325,8 +309,7 @@ export function OnboardingGoalsPicker({
             <Text
               style={[
                 styles.label,
-                { color: textPrimary },
-                active && { color: accent },
+                { color: active ? textPrimary : textSecondary },
               ]}
             >
               {option.label}
@@ -339,13 +322,17 @@ export function OnboardingGoalsPicker({
             style={[
               styles.check,
               {
-                borderColor: active ? accent : textMuted,
+                borderColor: active
+                  ? accent
+                  : isDark
+                    ? "rgba(255,255,255,0.22)"
+                    : textMuted,
                 backgroundColor: active ? accent : "transparent",
               },
             ]}
           >
             {active ? (
-              <Ionicons color={onAccent} name="checkmark" size={14} />
+              <Ionicons color={onAccent} name="checkmark" size={12} />
             ) : null}
           </View>
         </Pressable>
@@ -360,6 +347,7 @@ export function OnboardingGoalsPicker({
       selectedOptionIds,
       textMuted,
       textPrimary,
+      textSecondary,
     ],
   );
 
@@ -437,23 +425,23 @@ const styles = StyleSheet.create({
   searchShell: {
     alignItems: "center",
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     gap: 10,
-    minHeight: 48,
+    minHeight: 44,
     paddingHorizontal: 14,
     zIndex: 2,
   },
   searchInput: {
     flex: 1,
-    fontFamily: F.medium,
+    fontFamily: F.regular,
     fontSize: 15,
     letterSpacing: 0,
-    paddingVertical: 12,
+    paddingVertical: 11,
   },
   list: {
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     flex: 1,
     minHeight: 0,
     overflow: "hidden",
@@ -467,14 +455,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 12,
     paddingHorizontal: 14,
-    paddingVertical: 13,
+    paddingVertical: 12,
   },
   iconWrap: {
     alignItems: "center",
-    borderRadius: 10,
-    height: 36,
+    height: 22,
     justifyContent: "center",
-    width: 36,
+    width: 22,
   },
   copy: {
     flex: 1,
@@ -482,22 +469,22 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   label: {
-    fontFamily: F.bold,
+    fontFamily: F.medium,
     fontSize: 15,
     lineHeight: 20,
   },
   hint: {
-    fontFamily: F.medium,
+    fontFamily: F.regular,
     fontSize: 12,
     lineHeight: 16,
   },
   check: {
     alignItems: "center",
     borderRadius: 999,
-    borderWidth: 1.5,
-    height: 22,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    height: 20,
     justifyContent: "center",
-    width: 22,
+    width: 20,
   },
   empty: {
     gap: 6,
@@ -505,16 +492,16 @@ const styles = StyleSheet.create({
     paddingVertical: 28,
   },
   emptyTitle: {
-    fontFamily: F.bold,
+    fontFamily: F.medium,
     fontSize: 15,
   },
   emptyBody: {
-    fontFamily: F.medium,
+    fontFamily: F.regular,
     fontSize: 13,
     lineHeight: 18,
   },
   selectedCount: {
-    fontFamily: F.medium,
+    fontFamily: F.regular,
     fontSize: 12,
     paddingBottom: 12,
     paddingHorizontal: 14,
@@ -522,6 +509,6 @@ const styles = StyleSheet.create({
     textAlign: "right",
   },
   pressed: {
-    opacity: 0.88,
+    opacity: 0.72,
   },
 });

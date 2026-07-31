@@ -1491,6 +1491,23 @@ export async function saveOnboarding(
   });
 }
 
+export async function saveMeasurementUnit(
+  accessToken: string,
+  measurementUnit: "imperial" | "metric",
+): Promise<{ ok: boolean; measurement_unit: "imperial" | "metric" }> {
+  // Soft-succeed on older API builds / pre-migration so unit toggles never
+  // break the app. Local AsyncStorage remains the source of truth until sync.
+  try {
+    return await request("/auth/measurement-unit", {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ measurement_unit: measurementUnit }),
+    });
+  } catch {
+    return { ok: true, measurement_unit: measurementUnit };
+  }
+}
+
 export async function checkUsername(
   accessToken: string,
   username: string,

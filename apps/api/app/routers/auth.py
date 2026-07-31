@@ -57,6 +57,8 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     RegisterExpoPushTokenRequest,
     RegisterExpoPushTokenResponse,
+    UpdateMeasurementUnitRequest,
+    UpdateMeasurementUnitResponse,
     UpdateTimezoneRequest,
     UpdateTimezoneResponse,
     SaveInstagramHandleRequest,
@@ -469,6 +471,11 @@ def _clean_onboarding_payload(body: SaveOnboardingRequest) -> Dict[str, Any]:
         "birth_date": (body.birth_date or "").strip() or None,
         "available_equipment": exercise_catalog_data.normalize_equipment_list(
             body.available_equipment or []
+        ),
+        "measurement_unit": (
+            str(body.measurement_unit).strip()
+            if body.measurement_unit in ("imperial", "metric")
+            else None
         ),
     }
 
@@ -2630,6 +2637,29 @@ def update_timezone(
         raise HTTPException(
             status_code=500, detail=f"Failed to update timezone: {exc}"
         ) from exc
+
+
+@router.post("/measurement-unit", response_model=UpdateMeasurementUnitResponse)
+def update_measurement_unit(
+    body: UpdateMeasurementUnitRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> UpdateMeasurementUnitResponse:
+    """Persist preferred display units (imperial vs metric) on the account.
+
+    Soft-succeeds on transient/migration issues so older and mid-rollout
+    clients never hard-fail a unit toggle.
+    """
+    try:
+        unit = supabase_db.update_profile_measurement_unit(
+            profile_id, body.measurement_unit
+        )
+        return UpdateMeasurementUnitResponse(ok=True, measurement_unit=unit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:  # noqa: BLE001
+        return UpdateMeasurementUnitResponse(
+            ok=True, measurement_unit=body.measurement_unit
+        )
 
 
 @router.get("/me", response_model=MeResponse)

@@ -272,6 +272,7 @@ import {
   redeemReferralCode,
   saveInstagramHandle,
   instagramHandleSaveErrorMessage,
+  saveMeasurementUnit,
   saveOnboarding,
   saveUsername,
   saveWorkoutForLater,
@@ -1073,11 +1074,12 @@ export default function App() {
   );
   // Fitfo is dark-only. The mode stays fixed so colors are consistent app-wide.
   const themeMode: ThemeMode = "dark";
-  // Measurement-unit preference is hydrated from AsyncStorage on launch (set
-  // during onboarding's height/weight step) and threaded into the workout flow
-  // so the set-card weight input shows kg vs lb correctly for the user.
+  // Measurement-unit preference: local cache + account (profile_onboarding).
+  // Hydrated from AsyncStorage on launch, then overridden by the account value
+  // once the session loads so devices stay in sync.
   const [unitSystem, setUnitSystem] =
     useState<MeasurementUnitSystem>("imperial");
+  const [unitSystemHydrated, setUnitSystemHydrated] = useState(false);
   const [fontsLoaded, fontError] = useFonts({
     // Body family — Satoshi (Fontshare TTF; matches expo-font native embed).
     ...SATOSHI_FONT_ASSETS,
@@ -1194,23 +1196,81 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
-    void getStoredMeasurementUnit().then((stored) => {
-      if (alive && stored) {
-        setUnitSystem(stored);
-      }
-    });
+    void getStoredMeasurementUnit()
+      .then((stored) => {
+        if (!alive) {
+          return;
+        }
+        if (stored) {
+          setUnitSystem(stored);
+        }
+      })
+      .finally(() => {
+        if (alive) {
+          setUnitSystemHydrated(true);
+        }
+      });
     return () => {
       alive = false;
     };
   }, []);
 
-  const handleUnitSystemChange = useCallback(
-    (next: MeasurementUnitSystem) => {
+  const applyUnitSystem = useCallback(
+    (next: MeasurementUnitSystem, *, persistAccount: boolean) => {
       setUnitSystem(next);
       void storeMeasurementUnit(next);
+      if (!persistAccount) {
+        return;
+      }
+      const token = accessToken?.trim();
+      if (!token) {
+        return;
+      }
+      void saveMeasurementUnit(token, next).catch(() => undefined);
+      setCurrentUser((previous) => {
+        if (!previous?.onboarding) {
+          return previous;
+        }
+        return {
+          ...previous,
+          onboarding: {
+            ...previous.onboarding,
+            measurement_unit: next,
+          },
+        };
+      });
     },
-    [],
+    [accessToken],
   );
+
+  const handleUnitSystemChange = useCallback(
+    (next: MeasurementUnitSystem) => {
+      applyUnitSystem(next, { persistAccount: true });
+    },
+    [applyUnitSystem],
+  );
+
+  // Sync units with the account once local storage + profile are ready:
+  // account wins when set; otherwise push the device preference up once.
+  useEffect(() => {
+    if (!unitSystemHydrated || !currentUser?.onboarding) {
+      return;
+    }
+    const fromAccount = currentUser.onboarding.measurement_unit;
+    if (fromAccount === "imperial" || fromAccount === "metric") {
+      if (fromAccount !== unitSystem) {
+        applyUnitSystem(fromAccount, { persistAccount: false });
+      }
+      return;
+    }
+    applyUnitSystem(unitSystem, { persistAccount: true });
+  }, [
+    applyUnitSystem,
+    currentUser?.id,
+    currentUser?.onboarding?.measurement_unit,
+    unitSystem,
+    unitSystemHydrated,
+  ]);
 
   // Decide once per user whether the v2 migration wizard should run. Keyed on
   // identity + onboarding-presence (not every profile field) so per-step saves

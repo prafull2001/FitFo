@@ -4280,6 +4280,36 @@ def update_profile_apple_fields(
     return _attach_profile_onboarding(result.data[0])
 
 
+def update_profile_measurement_unit(user_id: str, measurement_unit: str) -> str:
+    """Persist preferred UI units on profile_onboarding when a row exists.
+
+    Soft-succeeds when onboarding is missing or the column isn't migrated yet
+    so older deploys / mid-rollout clients never hard-fail on a unit toggle.
+    """
+    unit = (measurement_unit or "").strip().lower()
+    if unit not in ("imperial", "metric"):
+        raise ValueError("measurement_unit must be imperial or metric")
+
+    existing = get_profile_onboarding(user_id)
+    if existing is None:
+        # Onboarding not saved yet — preference will land with the first upsert.
+        return unit
+
+    try:
+        supa = get_supabase()
+        result = (
+            supa.table("profile_onboarding")
+            .update({"measurement_unit": unit})
+            .eq("user_id", user_id)
+            .execute()
+        )
+        if not result.data:
+            return unit
+    except Exception:  # noqa: BLE001 — missing column / transient DB
+        return unit
+    return unit
+
+
 def upsert_profile_onboarding(
     user_id: str,
     *,
@@ -4295,6 +4325,7 @@ def upsert_profile_onboarding(
     training_splits: Optional[List[str]] = None,
     birth_date: Optional[str] = None,
     available_equipment: Optional[List[str]] = None,
+    measurement_unit: Optional[str] = None,
 ) -> Dict[str, Any]:
     supa = get_supabase()
     cleaned_goals = list(dict.fromkeys(goal.strip() for goal in goals if goal.strip()))
@@ -4326,6 +4357,12 @@ def upsert_profile_onboarding(
 
     existing = get_profile_onboarding(user_id)
 
+    cleaned_unit: Optional[str] = None
+    if measurement_unit is not None:
+        candidate = str(measurement_unit).strip().lower()
+        if candidate in ("imperial", "metric"):
+            cleaned_unit = candidate
+
     payload: Dict[str, Any] = {
         "goals": cleaned_goals,
         "sex": sex,
@@ -4345,25 +4382,41 @@ def upsert_profile_onboarding(
         # Partial fitness-profile edits may omit birth_date; never wipe it.
         payload["birth_date"] = existing["birth_date"]
 
-    if existing is None:
-        result = (
-            supa.table("profile_onboarding")
-            .insert(
-                {
-                    "user_id": user_id,
-                    "completed_at": _utc_now_iso(),
-                    **payload,
-                }
+    # Only write when the client explicitly sent a unit. Older app builds omit
+    # this field — leaving the column untouched keeps onboarding saves working
+    # for them (and avoids requiring the column before migration).
+    if cleaned_unit:
+        payload["measurement_unit"] = cleaned_unit
+
+    def _write(body: Dict[str, Any]):
+        if existing is None:
+            return (
+                supa.table("profile_onboarding")
+                .insert(
+                    {
+                        "user_id": user_id,
+                        "completed_at": _utc_now_iso(),
+                        **body,
+                    }
+                )
+                .execute()
             )
-            .execute()
-        )
-    else:
-        result = (
+        return (
             supa.table("profile_onboarding")
-            .update(payload)
+            .update(body)
             .eq("user_id", user_id)
             .execute()
         )
+
+    try:
+        result = _write(payload)
+    except Exception:
+        # Rolling deploy: column may not exist yet. Retry without it so older
+        # and newer clients can still complete onboarding.
+        if "measurement_unit" not in payload:
+            raise
+        fallback = {k: v for k, v in payload.items() if k != "measurement_unit"}
+        result = _write(fallback)
 
     if not result.data:
         raise RuntimeError("Supabase upsert (profile_onboarding) returned no data")

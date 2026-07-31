@@ -23,6 +23,7 @@ TrainingSplit = Literal[
 ]
 ExperienceLevel = Literal["beginner", "intermediate", "advanced"]
 OnboardingSex = Literal["male", "female", "prefer_not_to_say"]
+MeasurementUnitSystem = Literal["imperial", "metric"]
 InstagramProfileStatus = Literal["none", "valid", "invalid", "unavailable"]
 ONBOARDING_MIN_AGE = 1
 ONBOARDING_MAX_AGE = 100
@@ -44,9 +45,21 @@ class UserOnboardingResponse(BaseModel):
         description="ISO calendar date YYYY-MM-DD from onboarding birthday step.",
     )
     available_equipment: List[str] = Field(default_factory=list)
+    measurement_unit: Optional[MeasurementUnitSystem] = Field(
+        default=None,
+        description="Preferred UI units: imperial (lb, ft/in) or metric (kg, cm).",
+    )
     completed_at: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+
+    @field_validator("measurement_unit", mode="before")
+    @classmethod
+    def coerce_measurement_unit(cls, value: object) -> Optional[str]:
+        # Never let a bad/legacy DB value break /me for older app builds.
+        if value in ("imperial", "metric"):
+            return value
+        return None
 
 
 class UserProfileResponse(BaseModel):
@@ -255,6 +268,15 @@ class UpdateTimezoneRequest(BaseModel):
 
 class UpdateTimezoneResponse(BaseModel):
     ok: bool
+
+
+class UpdateMeasurementUnitRequest(BaseModel):
+    measurement_unit: MeasurementUnitSystem
+
+
+class UpdateMeasurementUnitResponse(BaseModel):
+    ok: bool
+    measurement_unit: MeasurementUnitSystem
 
 
 class AppleSignInRequest(BaseModel):
@@ -493,6 +515,10 @@ class SaveOnboardingRequest(BaseModel):
         default=None,
         description="ISO calendar date YYYY-MM-DD from onboarding birthday step.",
         pattern=r"^\d{4}-\d{2}-\d{2}$",
+    )
+    measurement_unit: Optional[MeasurementUnitSystem] = Field(
+        default=None,
+        description="Preferred UI units from the height/weight onboarding step.",
     )
 
 
