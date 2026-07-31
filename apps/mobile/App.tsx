@@ -910,10 +910,10 @@ function reportAuthError(
   setAuthError(resolved.message);
 }
 
-const AUTH_LANDING_AUTH_INDEX = 12;
+const AUTH_LANDING_AUTH_INDEX = 21;
 const SIGNUP_INTRO_SLIDE_INDEX = 1;
 
-// Coaching-code signups skip the 10-step athlete onboarding. We still write a
+// Coaching-code signups skip the athlete onboarding. We still write a
 // minimal onboarding record so the app-access gate (which requires
 // `currentUser.onboarding`) is satisfied and every existing flow keeps working
 // untouched. The coach builds the real plan and the coaching intake collects
@@ -12414,6 +12414,9 @@ export default function App() {
           ) : pendingOnboardingReview &&
             (!isLowTierCoaching || lowTierCommunityProgramReady) ? (
             <OnboardingReviewScreen
+              daysPerWeek={currentUser.onboarding?.days_per_week}
+              firstName={currentUser.full_name?.trim().split(/\s+/)[0] || null}
+              goal={currentUser.onboarding?.goals?.[0] ?? null}
               onContinue={handleCompleteOnboardingReview}
               themeMode={themeMode}
             />

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
@@ -23,8 +23,8 @@ export function ReviewPromptCard({
   title,
 }: {
   analyticsContext: ReviewPromptContext;
-  body?: string;
-  eyebrow: string;
+  body?: string | null;
+  eyebrow?: string;
   onContinue: () => void;
   onClose?: () => void;
   showCloseButton?: boolean;
@@ -33,11 +33,18 @@ export function ReviewPromptCard({
 }) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const [reviewRequested, setReviewRequested] = useState(false);
 
   const handleLeaveReview = () => {
+    if (reviewRequested) {
+      posthog.capture(`${analyticsContext}_review_continue_tapped`);
+      onContinue();
+      return;
+    }
+
     posthog.capture(`${analyticsContext}_review_cta_tapped`);
     void (async () => {
-      const result = await openStoreReview({ direct: true });
+      const result = await openStoreReview();
       if (result === "native") {
         posthog.capture(`${analyticsContext}_review_requested`);
       } else if (result === "store") {
@@ -45,7 +52,9 @@ export function ReviewPromptCard({
       } else {
         posthog.capture(`${analyticsContext}_review_open_failed`);
       }
-      onContinue();
+      if (result !== "failed") {
+        setReviewRequested(true);
+      }
     })();
   };
 
@@ -79,9 +88,9 @@ export function ReviewPromptCard({
         ))}
       </View>
 
-      <Text style={styles.eyebrow}>{eyebrow}</Text>
+      {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
       <Text style={styles.title}>{title}</Text>
-      <Text style={styles.body}>{body}</Text>
+      {body ? <Text style={styles.body}>{body}</Text> : null}
 
       <View style={styles.actions}>
         <Pressable
@@ -89,7 +98,9 @@ export function ReviewPromptCard({
           onPress={handleLeaveReview}
           style={({ pressed }) => [styles.primaryButton, pressed ? styles.pressed : null]}
         >
-          <Text style={styles.primaryButtonText}>Leave a review</Text>
+          <Text style={styles.primaryButtonText}>
+            {reviewRequested ? "Continue" : "Leave a review"}
+          </Text>
         </Pressable>
 
         <Pressable
@@ -107,7 +118,8 @@ export function ReviewPromptCard({
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     card: {
-      alignSelf: "stretch",
+      alignItems: "center",
+      alignSelf: "center",
       backgroundColor: theme.colors.surface,
       borderColor: theme.colors.borderSoft,
       borderRadius: 24,
@@ -165,6 +177,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
     },
     actions: {
+      alignSelf: "stretch",
       gap: 8,
       marginTop: 8,
     },
