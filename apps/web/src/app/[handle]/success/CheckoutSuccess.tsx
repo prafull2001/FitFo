@@ -36,10 +36,27 @@ type PollResult = {
   paid?: boolean;
 };
 
+type UsernameAvailability = "idle" | "checking" | "available" | "taken" | "error";
+
+type UsernameAvailabilityResponse = {
+  available?: boolean;
+};
+
 const STATUS_URL = "/api/coaching/checkout/status";
 const ACCESS_EMAIL_URL = "/api/coaching/checkout/send-access-email";
+const USERNAME_AVAILABILITY_URL = "/api/auth/username/availability";
 const MAX_ATTEMPTS = 8;
 const MAX_CONSECUTIVE_ERRORS = 3;
+const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
+
+function normalizeUsername(value: string): string {
+  return value
+    .replace(/^@+/, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, "")
+    .slice(0, 20);
+}
 
 function formatCode(code: string): string {
   if (code.length === 8) return `${code.slice(0, 4)}-${code.slice(4)}`;
@@ -67,6 +84,10 @@ export function CheckoutSuccess({
   sessionId?: string;
 }) {
   const [status, setStatus] = useState<Status>({ kind: "loading" });
+  const [isClaimingUsername, setIsClaimingUsername] = useState(false);
+  const [username, setUsername] = useState("");
+  const [usernameAvailability, setUsernameAvailability] =
+    useState<UsernameAvailability>("idle");
 
   useEffect(() => {
     if (!sessionId) {
@@ -222,6 +243,38 @@ export function CheckoutSuccess({
     };
   }, [sessionId]);
 
+  useEffect(() => {
+    if (!isClaimingUsername || !USERNAME_RE.test(username)) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(async () => {
+      try {
+        const query = new URLSearchParams({ username });
+        const response = await fetch(
+          `${USERNAME_AVAILABILITY_URL}?${query.toString()}`,
+          { cache: "no-store", signal: controller.signal },
+        );
+        if (!response.ok) {
+          setUsernameAvailability("error");
+          return;
+        }
+        const data = (await response.json()) as UsernameAvailabilityResponse;
+        setUsernameAvailability(data.available ? "available" : "taken");
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          setUsernameAvailability("error");
+        }
+      }
+    }, 350);
+
+    return () => {
+      controller.abort();
+      clearTimeout(timeout);
+    };
+  }, [isClaimingUsername, username]);
+
   const launchWhen = formatLaunch(
     status.kind === "reserved"
       ? status.launchAt
@@ -367,6 +420,126 @@ export function CheckoutSuccess({
   }
 
   if (status.kind === "code") {
+    if (isClaimingUsername) {
+      const isValidUsername = USERNAME_RE.test(username);
+      const canContinue =
+        isValidUsername &&
+        (usernameAvailability === "available" || usernameAvailability === "error");
+
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => setIsClaimingUsername(false)}
+            className="flex items-center gap-2 text-[13px] font-semibold text-text-secondary transition hover:text-text-primary"
+          >
+            <span aria-hidden="true">←</span> Back
+          </button>
+          <div className="mx-auto mt-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-[25px] font-bold text-primary">
+            @
+          </div>
+          <h1 className="mt-5 text-[26px] font-bold tracking-[-0.03em] text-text-primary">
+            Claim your username
+          </h1>
+          <p className="mt-3 text-[15px] leading-relaxed text-text-secondary">
+            Pick the name people will use to find you on FitFo. You can change it
+            later.
+          </p>
+
+          <div className="mt-7 text-left">
+            <label
+              htmlFor="fitfo-username"
+              className="text-[12px] font-bold uppercase tracking-[0.14em] text-text-muted"
+            >
+              Username
+            </label>
+            <div
+              className={`mt-2 flex h-14 items-center rounded-2xl border bg-white/[0.04] px-4 transition ${
+                usernameAvailability === "available"
+                  ? "border-emerald-500/70"
+                  : usernameAvailability === "taken"
+                    ? "border-red-400/70"
+                    : "border-border-soft focus-within:border-primary/70"
+              }`}
+            >
+              <span className="mr-1 text-[17px] text-text-muted">@</span>
+              <input
+                id="fitfo-username"
+                autoCapitalize="none"
+                autoComplete="username"
+                autoCorrect="off"
+                autoFocus
+                maxLength={20}
+                onChange={(event) => {
+                  const nextUsername = normalizeUsername(event.target.value);
+                  setUsername(nextUsername);
+                  setUsernameAvailability(
+                    USERNAME_RE.test(nextUsername) ? "checking" : "idle",
+                  );
+                }}
+                placeholder="yourname"
+                spellCheck={false}
+                value={username}
+                className="min-w-0 flex-1 bg-transparent text-[17px] font-semibold text-text-primary outline-none placeholder:text-text-muted"
+              />
+              {usernameAvailability === "checking" ? (
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+              ) : usernameAvailability === "available" ? (
+                <span className="font-bold text-emerald-400">✓</span>
+              ) : null}
+            </div>
+            <p
+              aria-live="polite"
+              className={`mt-2 min-h-5 text-[12px] ${
+                usernameAvailability === "available"
+                  ? "text-emerald-400"
+                  : usernameAvailability === "taken"
+                    ? "text-red-300"
+                    : "text-text-muted"
+              }`}
+            >
+              {usernameAvailability === "available"
+                ? `@${username} is available.`
+                : usernameAvailability === "taken"
+                  ? "That username is already taken."
+                  : usernameAvailability === "error"
+                    ? "We’ll verify it one more time in the app."
+                    : username.length > 0 && !isValidUsername
+                      ? "Use 3–20 letters, numbers, or underscores. Don’t start or end with _."
+                      : "3–20 characters. Letters, numbers, and underscores only."}
+            </p>
+          </div>
+
+          {canContinue ? (
+            <a
+              href={buildRedeemAppUrl(status.code, username)}
+              className="mt-6 inline-flex h-12 w-full items-center justify-center rounded-full bg-primary px-6 text-[15px] font-bold text-black"
+            >
+              Continue as @{username}
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="mt-6 inline-flex h-12 w-full cursor-not-allowed items-center justify-center rounded-full bg-white/10 px-6 text-[15px] font-bold text-text-muted"
+            >
+              Continue in FitFo
+            </button>
+          )}
+          <p className="mt-3 text-[11px] leading-relaxed text-text-muted">
+            Your username is saved to your account when you finish signing up in
+            FitFo.
+          </p>
+          <Link
+            href={`/${handle}`}
+            className="mt-5 inline-flex h-11 items-center justify-center rounded-full border border-border-soft px-6 text-[14px] font-semibold text-text-secondary"
+          >
+            Back to {brandName}
+          </Link>
+        </>
+      );
+    }
+
     return (
       <>
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 text-2xl text-emerald-400">
@@ -391,11 +564,23 @@ export function CheckoutSuccess({
             the app, go to <span className="font-semibold">Coaching</span>, and
             enter this code.
           </p>
-          <a
-            href={buildRedeemAppUrl(status.code)}
+          <button
+            type="button"
+            onClick={() => {
+              setUsernameAvailability(
+                USERNAME_RE.test(username) ? "checking" : "idle",
+              );
+              setIsClaimingUsername(true);
+            }}
             className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-full bg-primary px-6 text-[14px] font-semibold text-black"
           >
-            Claim in the FitFo app
+            Claim your username
+          </button>
+          <a
+            href={buildRedeemAppUrl(status.code)}
+            className="mt-3 inline-flex w-full items-center justify-center text-[12px] font-semibold text-text-muted underline-offset-4 hover:text-text-secondary hover:underline"
+          >
+            Skip for now and open FitFo
           </a>
         </div>
         <Link

@@ -60,12 +60,17 @@ export function buildRedeemSchemeUrl(code: string): string {
 }
 
 /** HTTPS universal link that opens the app and queues the access code for redeem. */
-export function buildRedeemAppUrl(code: string): string {
+export function buildRedeemAppUrl(code: string, username?: string): string {
   const normalized = code.trim();
   if (!normalized) {
     return `${SITE_URL}${OPEN_APP_WEB_PATH}`;
   }
-  return `${SITE_URL}${REDEEM_APP_WEB_PATH}?code=${encodeURIComponent(normalized)}`;
+  const query = new URLSearchParams({ code: normalized });
+  const cleanUsername = username?.trim().toLowerCase();
+  if (cleanUsername) {
+    query.set("username", cleanUsername);
+  }
+  return `${SITE_URL}${REDEEM_APP_WEB_PATH}?${query.toString()}`;
 }
 
 /**

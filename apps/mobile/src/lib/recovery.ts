@@ -80,6 +80,46 @@ export type RecoveryStage =
   | "recovering"
   | "highlyFatigued";
 
+export type RecoverySorenessLevel = 1 | 2 | 3 | 4 | 5;
+
+export const RECOVERY_SORENESS_LEVELS: readonly RecoverySorenessLevel[] = [
+  1,
+  2,
+  3,
+  4,
+  5,
+] as const;
+
+export function recoveryStageForSoreness(
+  soreness: RecoverySorenessLevel,
+): RecoveryStage {
+  if (soreness === 1) return "ready";
+  if (soreness === 2) return "trainable";
+  if (soreness < 5) return "recovering";
+  return "highlyFatigued";
+}
+
+export function sorenessLevelForRecoveryStage(
+  stage: RecoveryStage,
+): RecoverySorenessLevel {
+  switch (stage) {
+    case "ready":
+      return 1;
+    case "trainable":
+      return 2;
+    case "recovering":
+      return 3;
+    case "highlyFatigued":
+      return 5;
+  }
+}
+
+export function representativeFatigueForSoreness(
+  soreness: RecoverySorenessLevel,
+): number {
+  return [0, 37, 55, 75, 90][soreness - 1] ?? 0;
+}
+
 export interface RecoveryStageMeta {
   label: string;
   color: string;

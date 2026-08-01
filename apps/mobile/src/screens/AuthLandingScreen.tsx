@@ -23,14 +23,13 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   type StyleProp,
   useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useStatusBarInset, FitFoModal } from "../lib/appInsets";
+import { useStatusBarInset } from "../lib/appInsets";
 import { Text, TextInput } from "../components/LocalizedText";
 import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -43,18 +42,8 @@ import { FindAccountPanel } from "../components/FindAccountPanel";
 import { OnboardingAmbientGradient } from "../components/OnboardingAmbientGradient";
 import { PhoneNumberField } from "../components/PhoneNumberField";
 import { WelcomeCreatorsVideo } from "../components/WelcomeCreatorsVideo";
-import {
-  GOAL_OPTIONS,
-  OnboardingGoalsPicker,
-  goalOptionIdsFromGoals,
-  goalsFromOptionIds,
-} from "../components/OnboardingGoalsPicker";
 import { isGoogleSignInAvailable } from "../lib/googleAuth";
-import {
-  checkUsernameAvailability,
-  fetchAppCommunityStats,
-  type AppTopStreakEntry,
-} from "../lib/api";
+import { checkUsernameAvailability } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
 import { F } from "../lib/fonts";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
@@ -99,31 +88,22 @@ import {
   type OnboardingPersonalityAnswers,
 } from "../lib/onboardingTrainingProfile";
 import {
-  BeforeAfterSlide,
   PERSONALITY_QUIZ_QUESTIONS,
   PersonalityQuizSlide,
-  PlanBlueprintSlide,
   ProfileBuildingSlide,
-  TrainingMethodSlide,
   TrainingProfileRevealSlide,
 } from "./PersonalizedOnboardingSlides";
-import { OnboardingReviewScreen } from "./OnboardingReviewScreen";
 
-// WELCOME(0) → SIGNUP INTRO(1, login-without-account) → SEX(2) → DOB(3) → GOALS(4)
-// → GOAL INSIGHT(5) → WEIGHT(6) → HEIGHT(7) → EXPERIENCE(8) → FREQUENCY(9)
-// → PERSONALITY QUIZ(10-14) → BUILD(15) → PROFILE(16) → BEFORE/AFTER(17)
-// → METHOD(18) → PLAN(19) → REVIEW STORIES(20) → HANDLE(21) → AUTH(22).
+// WELCOME(0) → SIGNUP INTRO(1, login-without-account) → GOAL(2) → BASICS(3)
+// → BODY(4) → TRAINING(5) → QUIZ(6-8) → BUILD(9) → REVEAL(10)
+// → HANDLE(11) → AUTH(12).
 const SIGNUP_INTRO_SLIDE_INDEX = 1;
 const FIRST_ONBOARDING_SLIDE_INDEX = 2;
-const PROFILE_BUILD_SLIDE_INDEX = 15;
-const PROFILE_REVEAL_SLIDE_INDEX = 16;
-const BEFORE_AFTER_SLIDE_INDEX = 17;
-const METHOD_SLIDE_INDEX = 18;
-const PLAN_BLUEPRINT_SLIDE_INDEX = 19;
-const REVIEW_STORIES_SLIDE_INDEX = 20;
-const HANDLE_SLIDE_INDEX = 21;
-const AUTH_SLIDE_INDEX = 22;
-const ONBOARDING_STEP_COUNT = 15;
+const PROFILE_BUILD_SLIDE_INDEX = 9;
+const PROFILE_REVEAL_SLIDE_INDEX = 10;
+const HANDLE_SLIDE_INDEX = 11;
+const AUTH_SLIDE_INDEX = 12;
+const ONBOARDING_STEP_COUNT = 8;
 /** Equal breathing room above the step chrome and below the footer CTAs. */
 const ONBOARDING_EDGE_PAD = 24;
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
@@ -148,8 +128,6 @@ const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
 const MIN_ONBOARDING_AGE = 1;
 const MAX_ONBOARDING_AGE = 100;
 const SUGGESTED_BIRTH_AGE = 22;
-/** Shown on INSIGHT slide until `/app/community-stats` loads. */
-const COMMUNITY_COUNT_FALLBACK = 15_000;
 /** System monospace — drives the "terminal-sharp" eyebrows/labels. */
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 
@@ -259,7 +237,6 @@ interface AuthLandingScreenProps {
   /** Enter athlete onboarding as a new signup (not returning login). */
   onBeginSignupOnboarding?: () => void;
   onSignupOnboardingFromLoginChange?: (active: boolean) => void;
-  onThemeModeChange?: (mode: ThemeMode) => void;
   signupOnboardingFromLogin?: boolean;
   /**
    * Notifies the app shell when the athlete toggles between metric/imperial
@@ -286,11 +263,15 @@ const goals: Array<{
 const sexOptions: Array<{
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
   label: string;
-  sub: string;
   value: OnboardingSex;
 }> = [
-  { icon: "gender-male", label: "Male", sub: "He / him", value: "male" },
-  { icon: "gender-female", label: "Female", sub: "She / her", value: "female" },
+  { icon: "gender-male", label: "Male", value: "male" },
+  { icon: "gender-female", label: "Female", value: "female" },
+  {
+    icon: "gender-male-female",
+    label: "Prefer not to say",
+    value: "prefer_not_to_say",
+  },
 ];
 
 const experienceOptions: Array<{
@@ -306,6 +287,11 @@ const experienceOptions: Array<{
 
 const dayOptions = [3, 4, 5, 6, 7] as const;
 
+const CORE_PERSONALITY_QUIZ_QUESTIONS = PERSONALITY_QUIZ_QUESTIONS.filter(
+  ({ key }) =>
+    key === "friction" || key === "motivation" || key === "minimumCommitment",
+);
+
 function daysPerWeekSub(days: number): string {
   if (days <= 3) return "A few focused sessions a week.";
   if (days === 4) return "A balanced weekly split.";
@@ -313,57 +299,6 @@ function daysPerWeekSub(days: number): string {
   if (days === 6) return "Six days on, one full rest day.";
   return "Every day. Maximum commitment.";
 }
-
-const goalHelpCopy: Record<OnboardingGoal, { phrase: string; bullets: string[] }> = {
-  get_stronger: {
-    phrase: "building real strength",
-    bullets: [
-      "Progressive overload, programmed for you",
-      "Track every rep, set, and PR",
-      "Volume that scales as you adapt",
-    ],
-  },
-  build_muscle: {
-    phrase: "gaining muscle",
-    bullets: [
-      "Hypertrophy-focused training blocks",
-      "Recovery and volume in one place",
-      "Check-ins when your coach needs to adjust",
-    ],
-  },
-  lose_fat: {
-    phrase: "losing body fat",
-    bullets: [
-      "Training that keeps muscle on",
-      "Consistency streaks that stick",
-      "Progress you can actually see",
-    ],
-  },
-  improve_cardio: {
-    phrase: "improving cardio",
-    bullets: [
-      "Conditioning woven into your split",
-      "Heart-rate friendly progressions",
-      "Hybrid sessions without guesswork",
-    ],
-  },
-  athletic_performance: {
-    phrase: "hybrid athletic performance",
-    bullets: [
-      "Strength + engine in one program",
-      "Sport-ready weekly structure",
-      "Peaks planned, not guessed",
-    ],
-  },
-  stay_active: {
-    phrase: "staying consistent",
-    bullets: [
-      "Simple weekly rhythm you can keep",
-      "Reminders that respect your schedule",
-      "Small wins that compound",
-    ],
-  },
-};
 
 function getBirthDatePartsFromPayload(payload?: SaveOnboardingRequest | null) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(payload?.birth_date ?? "");
@@ -439,7 +374,6 @@ export function AuthLandingScreen({
   onSelectMode,
   onBeginSignupOnboarding,
   onSignupOnboardingFromLoginChange,
-  onThemeModeChange,
   onUnitSystemChange,
   signupOnboardingFromLogin = false,
   themeMode = "dark",
@@ -453,7 +387,6 @@ export function AuthLandingScreen({
   const scrollRef = useRef<ScrollView>(null);
   const authScrollRef = useRef<ScrollView>(null);
   const previousIndexRef = useRef(activeIndex);
-  const themePromptCompletedRef = useRef(false);
   const isReviewMode = Boolean(onCompleteReview);
   const initialBirthDateParts = getBirthDatePartsFromPayload(
     initialOnboardingPayload,
@@ -488,12 +421,8 @@ export function AuthLandingScreen({
   const [sex, setSex] = useState<OnboardingSex | null>(
     initialOnboardingPayload?.sex ?? null,
   );
-  const [selectedGoalOptionIds, setSelectedGoalOptionIds] = useState<string[]>(
-    () => goalOptionIdsFromGoals(initialOnboardingPayload?.goals ?? []),
-  );
-  const selectedGoals = useMemo(
-    () => goalsFromOptionIds(selectedGoalOptionIds),
-    [selectedGoalOptionIds],
+  const [selectedGoals, setSelectedGoals] = useState<OnboardingGoal[]>(
+    () => initialOnboardingPayload?.goals ?? [],
   );
   const [experienceLevel, setExperienceLevel] = useState<ExperienceLevel>(
     initialOnboardingPayload?.experience_level ?? "intermediate",
@@ -537,33 +466,8 @@ export function AuthLandingScreen({
       ? "available"
       : null,
   );
-  const [isThemeModalVisible, setIsThemeModalVisible] = useState(false);
   const [authValidationError, setAuthValidationError] = useState<string | null>(null);
   const [findAccountSignInChosen, setFindAccountSignInChosen] = useState(false);
-  const [communityUserCount, setCommunityUserCount] = useState(
-    COMMUNITY_COUNT_FALLBACK,
-  );
-  const [topStreaks, setTopStreaks] = useState<AppTopStreakEntry[]>([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetchAppCommunityStats()
-      .then((stats) => {
-        if (cancelled) return;
-        if (stats.total_users > 0) {
-          setCommunityUserCount(stats.total_users);
-        }
-        if (Array.isArray(stats.top_streaks) && stats.top_streaks.length > 0) {
-          setTopStreaks(stats.top_streaks.slice(0, 3));
-        }
-      })
-      .catch(() => {
-        // Keep fallback when offline or API unavailable.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     setAuthValidationError(null);
@@ -932,22 +836,10 @@ export function AuthLandingScreen({
       onSelectMode("signup");
       return;
     }
-    if (
-      activeIndex === 3 &&
-      onThemeModeChange &&
-      !isReviewMode &&
-      !themePromptCompletedRef.current
-    ) {
-      Keyboard.dismiss();
-      setIsThemeModalVisible(true);
-      return;
-    }
     goTo(activeIndex + 1);
   };
   const nextRef = useRef(next);
   nextRef.current = next;
-  const isThemeModalVisibleRef = useRef(isThemeModalVisible);
-  isThemeModalVisibleRef.current = isThemeModalVisible;
   const onboardingSlideIndexRef = useRef(activeIndex);
   const onboardingAnswerSnapshotRef = useRef("");
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -955,30 +847,20 @@ export function AuthLandingScreen({
   const getOnboardingSlideSnapshot = (slideIndex: number): string => {
     switch (slideIndex) {
       case 2:
-        return sex ?? "";
-      case 3:
-        return birthDateIso ?? "";
-      case 4:
         return [...selectedGoals].sort().join(",");
+      case 3:
+        return `${sex ?? ""}|${birthDateIso ?? ""}`;
+      case 4:
+        return `${unitSystem === "metric" ? weightKg : weightLbs}|${
+          unitSystem === "metric" ? heightCm : `${heightFeet}-${heightInches}`
+        }`;
+      case 5:
+        return `${experienceLevel}|${daysPerWeek}`;
       case 6:
-        return unitSystem === "metric" ? weightKg : weightLbs;
-      case 7:
-        return unitSystem === "metric"
-          ? heightCm
-          : `${heightFeet}-${heightInches}`;
-      case 8:
-        return experienceLevel;
-      case 9:
-        return String(daysPerWeek);
-      case 10:
-        return personalityAnswers.energyWindow ?? "";
-      case 11:
         return personalityAnswers.friction ?? "";
-      case 12:
+      case 7:
         return personalityAnswers.motivation ?? "";
-      case 13:
-        return personalityAnswers.setback ?? "";
-      case 14:
+      case 8:
         return personalityAnswers.minimumCommitment ?? "";
       case HANDLE_SLIDE_INDEX:
         return `${cleanProposedUsername}|${usernameAvailability ?? ""}`;
@@ -990,27 +872,18 @@ export function AuthLandingScreen({
   const isOnboardingSlideComplete = (slideIndex: number): boolean => {
     switch (slideIndex) {
       case 2:
-        return Boolean(sex);
-      case 3:
-        return hasValidBirthDate;
-      case 4:
         return selectedGoals.length > 0;
-      case 6:
-        return hasValidWeight;
-      case 7:
-        return hasValidHeight;
-      case 8:
-      case 9:
+      case 3:
+        return Boolean(sex) && hasValidBirthDate;
+      case 4:
+        return hasValidWeight && hasValidHeight;
+      case 5:
         return true;
-      case 10:
-        return Boolean(personalityAnswers.energyWindow);
-      case 11:
+      case 6:
         return Boolean(personalityAnswers.friction);
-      case 12:
+      case 7:
         return Boolean(personalityAnswers.motivation);
-      case 13:
-        return Boolean(personalityAnswers.setback);
-      case 14:
+      case 8:
         return Boolean(personalityAnswers.minimumCommitment);
       case HANDLE_SLIDE_INDEX:
         return canContinueFromUsername;
@@ -1020,15 +893,10 @@ export function AuthLandingScreen({
   };
 
   const onboardingAutoAdvanceDelayMs = (slideIndex: number): number => {
-    if (
-      slideIndex === 3 ||
-      slideIndex === 6 ||
-      slideIndex === 7 ||
-      slideIndex === HANDLE_SLIDE_INDEX
-    ) {
+    if (slideIndex === HANDLE_SLIDE_INDEX) {
       return 500;
     }
-    return 350;
+    return 300;
   };
 
   useEffect(() => {
@@ -1051,10 +919,6 @@ export function AuthLandingScreen({
       return;
     }
 
-    if (isThemeModalVisible) {
-      return;
-    }
-
     const snapshot = getOnboardingSlideSnapshot(activeIndex);
     const slideChanged = onboardingSlideIndexRef.current !== activeIndex;
 
@@ -1064,20 +928,13 @@ export function AuthLandingScreen({
       return;
     }
 
-    // Milestones, multi-select, measurements, frequency, and handle wait for Continue.
+    // Combined forms and handle wait for an explicit Continue tap.
     if (
       activeIndex === 3 ||
       activeIndex === 4 ||
       activeIndex === 5 ||
-      activeIndex === 6 ||
-      activeIndex === 7 ||
-      activeIndex === 9 ||
       activeIndex === PROFILE_BUILD_SLIDE_INDEX ||
       activeIndex === PROFILE_REVEAL_SLIDE_INDEX ||
-      activeIndex === BEFORE_AFTER_SLIDE_INDEX ||
-      activeIndex === METHOD_SLIDE_INDEX ||
-      activeIndex === PLAN_BLUEPRINT_SLIDE_INDEX ||
-      activeIndex === REVIEW_STORIES_SLIDE_INDEX ||
       activeIndex === HANDLE_SLIDE_INDEX
     ) {
       return;
@@ -1098,8 +955,7 @@ export function AuthLandingScreen({
     autoAdvanceTimerRef.current = setTimeout(() => {
       autoAdvanceTimerRef.current = null;
       if (
-        onboardingSlideIndexRef.current === slideAtSchedule &&
-        !isThemeModalVisibleRef.current
+        onboardingSlideIndexRef.current === slideAtSchedule
       ) {
         nextRef.current();
       }
@@ -1124,7 +980,6 @@ export function AuthLandingScreen({
     heightCm,
     heightFeet,
     heightInches,
-    isThemeModalVisible,
     personalityAnswers,
     selectedGoals,
     sex,
@@ -1199,12 +1054,6 @@ export function AuthLandingScreen({
   const handleSignupIntroContinue = () => {
     onBeginSignupOnboarding?.();
     goTo(FIRST_ONBOARDING_SLIDE_INDEX);
-  };
-
-  const handleThemeModalContinue = () => {
-    themePromptCompletedRef.current = true;
-    setIsThemeModalVisible(false);
-    goTo(activeIndex + 1);
   };
 
   const handleUnitSystemChange = (nextSystem: MeasurementUnitSystem) => {
@@ -1335,22 +1184,10 @@ export function AuthLandingScreen({
     onLogin(phoneInput);
   };
 
-  const toggleGoalOption = (optionId: string) => {
-    setSelectedGoalOptionIds((current) =>
-      current.includes(optionId)
-        ? current.filter((id) => id !== optionId)
-        : [...current, optionId],
-    );
+  const selectPrimaryGoal = (value: OnboardingGoal) => {
+    setSelectedGoals([value]);
   };
 
-  const primaryGoalValue = selectedGoals[0] ?? "build_muscle";
-  const primaryGoalHelp = goalHelpCopy[primaryGoalValue];
-  const primaryGoalLabel =
-    GOAL_OPTIONS.find((goal) => selectedGoalOptionIds.includes(goal.id))
-      ?.label ??
-    GOAL_OPTIONS.find((goal) => goal.value === primaryGoalValue)?.label ??
-    goals.find((goal) => goal.value === primaryGoalValue)?.label ??
-    "your goals";
   const trainingProfile = useMemo(
     () =>
       buildTrainingProfile({
@@ -1541,68 +1378,101 @@ export function AuthLandingScreen({
           width={width}
         />
 
-        {/* 01 / SEX */}
+        {/* 01 / GOAL */}
         <StepSlide
           back={back}
-          canContinue={Boolean(sex)}
-          code="SEX"
+          bodyScrollEnabled={false}
+          canContinue={selectedGoals.length > 0}
+          code="GOAL"
           index={1}
+          isActive={activeIndex === 2}
           next={next}
-          title="Biological sex?"
-          subtitle="Used for training baselines."
+          title="What's the move?"
+          subtitle="Pick your main goal. You can change it anytime."
           width={width}
         >
-          <View style={styles.optionList}>
-            {sexOptions.map((option) => {
-              const active = sex === option.value;
+          <View style={styles.goalGrid}>
+            {goals.map((goal) => {
+              const active = selectedGoals.includes(goal.value);
               return (
                 <Pressable
-                  key={option.value}
-                  accessibilityRole="button"
+                  key={goal.value}
+                  accessibilityRole="radio"
                   accessibilityState={{ selected: active }}
-                  onPress={() => setSex(option.value)}
-                  style={[styles.sexOptionRow, active && styles.sexOptionRowActive]}
+                  onPress={() => selectPrimaryGoal(goal.value)}
+                  style={({ pressed }) => [
+                    styles.goalChip,
+                    active && styles.goalChipActive,
+                    pressed && styles.pressed,
+                  ]}
                 >
-                  <MaterialCommunityIcons
-                    color={active ? colors.accent : colors.text}
-                    name={option.icon}
-                    size={28}
+                  <Ionicons
+                    color={active ? colors.onAccent : colors.accent}
+                    name={goal.icon}
+                    size={18}
                   />
-                  <View style={styles.sexOptionCopy}>
-                    <Text
-                      style={[
-                        styles.sexOptionLabel,
-                        active && styles.sexOptionLabelActive,
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                    <Text style={styles.sexOptionSub}>{option.sub}</Text>
-                  </View>
-                  <View style={[styles.sexRadio, active && styles.radioActive]}>
-                    {active ? (
-                      <Ionicons color={colors.onAccent} name="checkmark" size={14} />
-                    ) : null}
-                  </View>
+                  <Text style={[styles.goalText, active && styles.goalTextActive]}>
+                    {goal.label}
+                  </Text>
+                  {active ? (
+                    <Ionicons color={colors.onAccent} name="checkmark" size={16} />
+                  ) : null}
                 </Pressable>
               );
             })}
           </View>
         </StepSlide>
 
-        {/* 02 / DOB */}
+        {/* 02 / BASICS */}
         <StepSlide
           back={back}
-          bodyScrollEnabled={false}
-          canContinue={hasValidBirthDate}
-          code="DOB"
+          canContinue={Boolean(sex) && hasValidBirthDate}
+          code="BASICS"
           index={2}
+          isActive={activeIndex === 3}
           next={next}
-          title="When were you born?"
-          subtitle="We use this to personalize your training."
+          title="Just the basics."
+          subtitle="Private details that help FitFo set a safe baseline."
           width={width}
         >
+          <View style={styles.compactSection}>
+            <Text style={styles.sectionLabel}>TRAINING BASELINE</Text>
+            <View style={styles.sexChoiceGrid}>
+              {sexOptions.map((option) => {
+                const active = sex === option.value;
+                return (
+                  <Pressable
+                    key={option.value}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setSex(option.value)}
+                    style={({ pressed }) => [
+                      styles.sexChoice,
+                      active && styles.sexChoiceActive,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      color={active ? colors.onAccent : colors.textSecondary}
+                      name={option.icon}
+                      size={18}
+                    />
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.sexChoiceLabel,
+                        active && styles.sexChoiceLabelActive,
+                      ]}
+                    >
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
           <View style={styles.birthDateCard}>
+            <Text style={styles.sectionLabel}>BIRTHDAY</Text>
             <View style={styles.birthDateRow}>
               <StatInput
                 containerStyle={styles.birthDateFieldMonth}
@@ -1639,67 +1509,21 @@ export function AuthLandingScreen({
               </Text>
             </View>
             {!hasValidBirthDate && (birthMonth || birthDay || birthYear) ? (
-              <Text style={styles.ageMetricHint}>Enter a valid month, day, and year.</Text>
+              <Text style={styles.ageMetricHint}>Enter a valid birthday.</Text>
             ) : null}
           </View>
         </StepSlide>
 
-        {/* 03 / GOALS */}
+        {/* 03 / BODY */}
         <StepSlide
           back={back}
-          bodyScrollEnabled={false}
-          canContinue={selectedGoals.length > 0}
-          code="GOALS"
-          compact
+          canContinue={hasValidWeight && hasValidHeight}
+          code="BODY"
           index={3}
+          isActive={activeIndex === 4}
           next={next}
-          title="What are you training for?"
-          subtitle="Search and pick everything that fits."
-          width={width}
-        >
-          <OnboardingGoalsPicker
-            accent={colors.accent}
-            border={colors.border}
-            isDark={colors.isDark}
-            onAccent={colors.onAccent}
-            onToggleOption={toggleGoalOption}
-            selectedOptionIds={selectedGoalOptionIds}
-            surface={colors.surface}
-            textMuted={colors.textMuted}
-            textPrimary={colors.text}
-            textSecondary={colors.textSecondary}
-          />
-        </StepSlide>
-
-        {/* 04 / GOAL INSIGHT — validation after goals */}
-        <OnboardingMilestoneSlide
-          back={back}
-          centerBody
-          code="INSIGHT"
-          index={4}
-          isActive={activeIndex === 5}
-          next={next}
-          subtitle="Based on what you told us."
-          title="You're in the right place."
-          width={width}
-        >
-          <OnboardingCommunityProofCard
-            count={communityUserCount}
-            goalHelp={primaryGoalHelp}
-            isActive={activeIndex === 5}
-            topStreaks={topStreaks}
-          />
-        </OnboardingMilestoneSlide>
-
-        {/* 05 / WEIGHT */}
-        <StepSlide
-          back={back}
-          canContinue={hasValidWeight}
-          code="WEIGHT"
-          index={5}
-          next={next}
-          title="What's your weight?"
-          subtitle="Your starting point for progress tracking."
+          title="Your starting stats."
+          subtitle="Two numbers now. Better progress tracking later."
           width={width}
         >
           <View style={styles.measurementsStack}>
@@ -1711,39 +1535,11 @@ export function AuthLandingScreen({
               {unitSystem === "metric" ? (
                 <View style={styles.fieldGrid}>
                   <StatInput decimal label="Weight" onChange={setWeightKg} suffix="kg" value={weightKg} />
-                </View>
-              ) : (
-                <View style={styles.fieldGrid}>
-                  <StatInput label="Weight" onChange={setWeightLbs} suffix="lb" value={weightLbs} />
-                </View>
-              )}
-            </View>
-          </View>
-        </StepSlide>
-
-        {/* 06 / HEIGHT */}
-        <StepSlide
-          back={back}
-          canContinue={hasValidHeight}
-          code="HEIGHT"
-          index={6}
-          next={next}
-          title="What's your height?"
-          subtitle="Helps calibrate volume and recovery."
-          width={width}
-        >
-          <View style={styles.measurementsStack}>
-            <MeasurementUnitsToggle
-              onChange={handleUnitSystemChange}
-              unitSystem={unitSystem}
-            />
-            <View style={styles.statsCard}>
-              {unitSystem === "metric" ? (
-                <View style={styles.fieldGrid}>
                   <StatInput label="Height" onChange={setHeightCm} suffix="cm" value={heightCm} />
                 </View>
               ) : (
                 <View style={styles.fieldGrid}>
+                  <StatInput label="Weight" onChange={setWeightLbs} suffix="lb" value={weightLbs} />
                   <StatInput label="Feet" onChange={setHeightFeet} suffix="ft" value={heightFeet} />
                   <StatInput label="Inches" onChange={setHeightInches} suffix="in" value={heightInches} />
                 </View>
@@ -1752,63 +1548,60 @@ export function AuthLandingScreen({
           </View>
         </StepSlide>
 
-        {/* 07 / EXPERIENCE */}
+        {/* 04 / TRAINING */}
         <StepSlide
           back={back}
           canContinue
-          code="LEVEL"
-          index={7}
+          code="RHYTHM"
+          index={4}
+          isActive={activeIndex === 5}
           next={next}
-          title="What's your experience level?"
-          subtitle="Sets starting intensity and progression."
+          title="Make it fit your week."
+          subtitle="Choose a starting level and a realistic rhythm."
           width={width}
         >
-          <View style={styles.optionList}>
-            {experienceOptions.map((option) => (
-              <OptionRow
-                key={option.value}
-                active={experienceLevel === option.value}
-                label={option.label}
-                meter={option.meter}
-                onPress={() => setExperienceLevel(option.value)}
-                sub={option.sub}
-              />
-            ))}
+          <View style={styles.compactSection}>
+            <Text style={styles.sectionLabel}>EXPERIENCE</Text>
+            <View style={styles.optionList}>
+              {experienceOptions.map((option) => (
+                <OptionRow
+                  key={option.value}
+                  active={experienceLevel === option.value}
+                  label={option.label}
+                  meter={option.meter}
+                  onPress={() => setExperienceLevel(option.value)}
+                  sub={option.sub}
+                />
+              ))}
+            </View>
+          </View>
+          <View style={styles.compactSection}>
+            <Text style={styles.sectionLabel}>DAYS PER WEEK</Text>
+            <DayFrequencySelector
+              value={daysPerWeek}
+              options={dayOptions}
+              onChange={setDaysPerWeek}
+            />
+            <Text style={styles.daySelectorSub}>{daysPerWeekSub(daysPerWeek)}</Text>
           </View>
         </StepSlide>
 
-        {/* 08 / FREQUENCY */}
-        <StepSlide
-          back={back}
-          canContinue
-          code="FREQUENCY"
-          index={8}
-          next={next}
-          title="How often do you train?"
-          subtitle="Weekly sessions you can realistically commit to."
-          width={width}
-        >
-          <DayFrequencySelector
-            value={daysPerWeek}
-            options={dayOptions}
-            onChange={setDaysPerWeek}
-          />
-          <Text style={styles.daySelectorSub}>{daysPerWeekSub(daysPerWeek)}</Text>
-        </StepSlide>
-
-        {PERSONALITY_QUIZ_QUESTIONS.map((question, questionIndex) => {
+        {CORE_PERSONALITY_QUIZ_QUESTIONS.map((question, questionIndex) => {
           const selectedValue = personalityAnswers[question.key];
           return (
             <PersonalityQuizSlide
               key={question.key}
               back={back}
-              currentStep={9 + questionIndex}
+              currentStep={5 + questionIndex}
               next={next}
               onSelect={(value) =>
-                setPersonalityAnswers((current) => ({
-                  ...current,
-                  [question.key]: value,
-                }) as OnboardingPersonalityAnswers)
+                setPersonalityAnswers(
+                  (current) =>
+                    ({
+                      ...current,
+                      [question.key]: value,
+                    }) as OnboardingPersonalityAnswers,
+                )
               }
               question={question}
               selectedValue={selectedValue}
@@ -1821,7 +1614,7 @@ export function AuthLandingScreen({
 
         <ProfileBuildingSlide
           back={back}
-          currentStep={13}
+          currentStep={7}
           isActive={activeIndex === PROFILE_BUILD_SLIDE_INDEX}
           next={next}
           themeMode={themeMode}
@@ -1831,7 +1624,7 @@ export function AuthLandingScreen({
 
         <TrainingProfileRevealSlide
           back={back}
-          currentStep={13}
+          currentStep={7}
           isActive={activeIndex === PROFILE_REVEAL_SLIDE_INDEX}
           next={next}
           profile={trainingProfile}
@@ -1840,56 +1633,16 @@ export function AuthLandingScreen({
           width={width}
         />
 
-        <BeforeAfterSlide
-          back={back}
-          currentStep={14}
-          next={next}
-          themeMode={themeMode}
-          totalSteps={ONBOARDING_STEP_COUNT}
-          width={width}
-        />
-
-        <TrainingMethodSlide
-          back={back}
-          currentStep={14}
-          next={next}
-          themeMode={themeMode}
-          totalSteps={ONBOARDING_STEP_COUNT}
-          width={width}
-        />
-
-        <PlanBlueprintSlide
-          back={back}
-          commitment={personalityAnswers.minimumCommitment}
-          currentStep={14}
-          daysPerWeek={daysPerWeek}
-          goalLabel={primaryGoalLabel}
-          next={next}
-          profile={trainingProfile}
-          themeMode={themeMode}
-          totalSteps={ONBOARDING_STEP_COUNT}
-          width={width}
-        />
-
-        <OnboardingReviewScreen
-          daysPerWeek={daysPerWeek}
-          goal={selectedGoals[0] ?? null}
-          onBack={back}
-          onContinue={next}
-          storiesOnly
-          themeMode={themeMode}
-          width={width}
-        />
-
-        {/* 15 / HANDLE */}
+        {/* 08 / HANDLE */}
         <StepSlide
           back={back}
           canContinue={canContinueFromUsername}
           code="HANDLE"
-          index={15}
+          index={8}
+          isActive={activeIndex === HANDLE_SLIDE_INDEX}
           next={next}
-          title="Claim your handle."
-          subtitle="Your identifier on Fitfo. Locked when you sign up."
+          title="Make it yours."
+          subtitle="Claim the handle your people will recognize."
           width={width}
         >
           <View style={styles.usernameCard}>
@@ -2420,395 +2173,14 @@ export function AuthLandingScreen({
         </View>
       </ScrollView>
       </KeyboardAvoidingView>
-      {onThemeModeChange ? (
-        <ThemePreferenceModal
-          onContinue={handleThemeModalContinue}
-          onDismiss={() => setIsThemeModalVisible(false)}
-          onThemeModeChange={onThemeModeChange}
-          themeMode={themeMode}
-          visible={isThemeModalVisible}
-        />
-      ) : null}
     </AuthThemeContext.Provider>
   );
 }
 
-function ThemePreferenceModal({
-  onContinue,
-  onDismiss,
-  onThemeModeChange,
-  themeMode,
-  visible,
-}: {
-  onContinue: () => void;
-  onDismiss: () => void;
-  onThemeModeChange: (mode: ThemeMode) => void;
-  themeMode: ThemeMode;
-  visible: boolean;
-}) {
-  const { colors, styles } = useAuthTheme();
-  const isDarkModeSelected = themeMode === "dark";
-
-  return (
-    <FitFoModal
-      animationType="fade"
-      transparent
-      visible={visible}
-      onRequestClose={onDismiss}
-    >
-      <View style={styles.themeModalRoot} accessibilityViewIsModal>
-        <Pressable
-          accessibilityLabel="Close theme picker"
-          accessibilityRole="button"
-          onPress={onDismiss}
-          style={styles.themeModalBackdrop}
-        >
-          <BlurView
-            intensity={Platform.OS === "ios" ? 48 : 72}
-            style={styles.themeModalBlur}
-            tint={colors.isDark ? "dark" : "light"}
-          />
-          <View
-            pointerEvents="none"
-            style={[
-              styles.themeModalTint,
-              colors.isDark
-                ? { backgroundColor: "rgba(0, 0, 0, 0.52)" }
-                : { backgroundColor: "rgba(18, 25, 48, 0.28)" },
-            ]}
-          />
-        </Pressable>
-        <View style={styles.themeModalCard}>
-          <Text accessibilityRole="header" style={styles.themeModalTitle}>
-            Choose your look
-          </Text>
-          <Text style={styles.themeModalBody}>
-            Turn on dark mode for a dimmer canvas, or leave it off for light mode.
-          </Text>
-          <AuthSettingToggle
-            accessibilityLabel="Dark mode"
-            body={
-              isDarkModeSelected
-                ? "Easier on the eyes at night."
-                : "Brighter canvas for daytime."
-            }
-            icon={isDarkModeSelected ? "moon-outline" : "sunny-outline"}
-            onValueChange={(enabled) => {
-              onThemeModeChange(enabled ? "dark" : "light");
-            }}
-            title={isDarkModeSelected ? "Dark mode" : "Light mode"}
-            value={isDarkModeSelected}
-          />
-          <PrimaryButton
-            label="Continue"
-            onPress={onContinue}
-            style={styles.themeModalContinueButton}
-          />
-        </View>
-      </View>
-    </FitFoModal>
-  );
-}
-
-function streakLeaderDisplayName(entry: AppTopStreakEntry): string {
-  const fullName = entry.full_name?.trim();
-  if (fullName) {
-    const first = fullName.split(/\s+/).filter(Boolean)[0];
-    if (first) return first;
-  }
-  const username = entry.username?.trim().replace(/^@/, "");
-  if (username) return username;
-  return "Athlete";
-}
-
-function OnboardingCommunityProofCard({
-  count,
-  goalHelp,
-  isActive,
-  topStreaks,
-}: {
-  count: number;
-  goalHelp: { phrase: string; bullets: string[] };
-  isActive: boolean;
-  topStreaks: AppTopStreakEntry[];
-}) {
-  const { colors, styles } = useAuthTheme();
-  const cardOpacity = useRef(new Animated.Value(0)).current;
-  const cardScale = useRef(new Animated.Value(0.96)).current;
-  const cardY = useRef(new Animated.Value(14)).current;
-
-  useEffect(() => {
-    if (!isActive) {
-      cardOpacity.setValue(0);
-      cardScale.setValue(0.96);
-      cardY.setValue(14);
-      return;
-    }
-
-    Animated.parallel([
-      Animated.timing(cardOpacity, {
-        toValue: 1,
-        duration: 420,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.spring(cardScale, {
-        toValue: 1,
-        friction: 7,
-        tension: 90,
-        useNativeDriver: true,
-      }),
-      Animated.timing(cardY, {
-        toValue: 0,
-        duration: 420,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [cardOpacity, cardScale, cardY, isActive]);
-
-  return (
-    <Animated.View
-      style={[
-        styles.communityProofCard,
-        {
-          opacity: cardOpacity,
-          transform: [{ scale: cardScale }, { translateY: cardY }],
-        },
-      ]}
-    >
-      <View style={styles.communityProofTop}>
-        <View style={styles.communityProofBrandRow}>
-          <Image
-            resizeMode="contain"
-            source={require("../../assets/vector-no-bg.png")}
-            style={styles.communityProofLogo}
-          />
-          <Text style={styles.communityProofBrand}>FitFo</Text>
-        </View>
-
-        <Text
-          adjustsFontSizeToFit
-          minimumFontScale={0.65}
-          numberOfLines={1}
-          style={styles.communityProofCount}
-        >
-          {count.toLocaleString()}
-        </Text>
-        <Text style={styles.communityProofCaption}>people FitFo has helped</Text>
-
-        <View style={styles.communityProofDivider} />
-
-        <Text style={styles.communityProofSummary}>
-          FitFo helps with{" "}
-          <Text style={styles.milestoneSummaryAccent}>{goalHelp.phrase}</Text>.
-        </Text>
-        <View style={styles.communityProofBullets}>
-          {goalHelp.bullets.map((bullet) => (
-            <Text key={bullet} style={styles.communityProofBullet}>
-              {bullet}
-            </Text>
-          ))}
-        </View>
-      </View>
-
-      {topStreaks.length > 0 ? (
-        <View style={styles.communityProofStreaks}>
-          <View style={styles.communityProofStreakHeader}>
-            <Text style={styles.communityProofStreakEyebrow}>TOP STREAKS</Text>
-            <Text style={styles.communityProofStreakLove}>
-              We love people who show up.
-            </Text>
-          </View>
-          {topStreaks.map((leader, index) => {
-            const avatarUri = leader.avatar_url?.trim() || null;
-            return (
-              <View
-                key={leader.user_id}
-                style={[
-                  styles.communityProofStreakRow,
-                  index > 0 && styles.communityProofStreakRowBorder,
-                ]}
-              >
-                {avatarUri ? (
-                  <Image
-                    accessibilityIgnoresInvertColors
-                    source={{ uri: avatarUri }}
-                    style={styles.communityProofStreakAvatar}
-                  />
-                ) : (
-                  <View style={styles.communityProofStreakAvatarFallback}>
-                    <Text style={styles.communityProofStreakAvatarInitial}>
-                      {streakLeaderDisplayName(leader).slice(0, 1).toUpperCase()}
-                    </Text>
-                  </View>
-                )}
-                <View style={styles.communityProofStreakCopy}>
-                  <Text
-                    numberOfLines={1}
-                    style={styles.communityProofStreakName}
-                  >
-                    {streakLeaderDisplayName(leader)}
-                  </Text>
-                  <Text style={styles.communityProofStreakMeta}>
-                    Current streak
-                  </Text>
-                </View>
-                <View style={styles.communityProofStreakBadge}>
-                  <Ionicons color={colors.accent} name="flame" size={13} />
-                  <Text style={styles.communityProofStreakDays}>
-                    {leader.current_streak_days}d
-                  </Text>
-                </View>
-              </View>
-            );
-          })}
-        </View>
-      ) : null}
-    </Animated.View>
-  );
-}
-
-function OnboardingMilestoneSlide({
-  back,
-  centerBody = false,
-  children,
-  code,
-  index,
-  isActive,
-  next,
-  subtitle,
-  title,
-  width,
-}: {
-  back: () => void;
-  centerBody?: boolean;
-  children: ReactNode;
-  code?: string;
-  index: number;
-  isActive: boolean;
-  next: () => void;
-  subtitle: string;
-  title: string;
-  width: number;
-}) {
-  const { colors, styles } = useAuthTheme();
-  const insets = useSafeAreaInsets();
-  const titleOpacity = useRef(new Animated.Value(0)).current;
-  const titleY = useRef(new Animated.Value(18)).current;
-  const subtitleOpacity = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!isActive) {
-      titleOpacity.setValue(0);
-      titleY.setValue(18);
-      subtitleOpacity.setValue(0);
-      return;
-    }
-
-    Animated.stagger(90, [
-      Animated.parallel([
-        Animated.timing(titleOpacity, {
-          toValue: 1,
-          duration: 420,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(titleY, {
-          toValue: 0,
-          duration: 420,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.timing(subtitleOpacity, {
-        toValue: 1,
-        duration: 320,
-        easing: Easing.out(Easing.ease),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [isActive, subtitleOpacity, titleOpacity, titleY]);
-
-  const stepCode = String(index).padStart(2, "0");
-
-  return (
-    <View style={[styles.slide, { width }]}>
-      <OnboardingAmbientGradient />
-      <View style={[styles.stepSlide, getOnboardingStepEdgeStyle(insets)]}>
-        <View style={styles.progressShell}>
-          <View style={styles.progressEyebrowRow}>
-            <Text translate={false} style={styles.progressText}>
-              {stepCode}{code ? ` // ${code}` : ""}
-            </Text>
-            <Text translate={false} style={styles.progressCount}>
-              {index} / {ONBOARDING_STEP_COUNT}
-            </Text>
-          </View>
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${(index / ONBOARDING_STEP_COUNT) * 100}%` },
-              ]}
-            />
-          </View>
-        </View>
-
-        <View style={styles.stepHeader}>
-          <Animated.Text
-            adjustsFontSizeToFit
-            minimumFontScale={0.72}
-            numberOfLines={1}
-            style={[
-              styles.stepTitle,
-              styles.stepTitleTight,
-              { opacity: titleOpacity, transform: [{ translateY: titleY }] },
-            ]}
-          >
-            {title}
-          </Animated.Text>
-          <Animated.Text style={[styles.bodyText, { opacity: subtitleOpacity }]}>
-            {subtitle}
-          </Animated.Text>
-        </View>
-
-        <ScrollView
-          contentContainerStyle={[
-            styles.milestoneBodyScrollContent,
-            centerBody ? styles.milestoneBodyScrollContentCentered : null,
-          ]}
-          scrollEnabled={!centerBody}
-          showsVerticalScrollIndicator={false}
-          style={styles.stepBodyScroll}
-        >
-          {children}
-        </ScrollView>
-
-        <View style={styles.footer}>
-          <Pressable
-            accessibilityLabel="Go back"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={back}
-            style={({ pressed }) => [
-              styles.backButton,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Ionicons color={colors.textSecondary} name="chevron-back" size={22} />
-          </Pressable>
-          <PrimaryButton label="Continue" onPress={next} />
-        </View>
-      </View>
-    </View>
-  );
-}
-
 const SIGNUP_INTRO_NEXT_STEPS = [
-  "Answer a few quick questions",
-  "Get a plan matched to your goals",
-  "Takes about 2 minutes",
+  "A few quick setup screens",
+  "A profile matched to your mindset",
+  "Done in about two minutes",
 ] as const;
 
 function SignupOnboardingIntroSlide({
@@ -2976,6 +2348,7 @@ function StepSlide({
   compact,
   continueLabel = "Continue",
   index,
+  isActive,
   next,
   overlay,
   showContinue = true,
@@ -2992,6 +2365,7 @@ function StepSlide({
   compact?: boolean;
   continueLabel?: string;
   index: number;
+  isActive: boolean;
   next: () => void;
   overlay?: ReactNode;
   showContinue?: boolean;
@@ -3005,15 +2379,46 @@ function StepSlide({
   const { height: stepWindowHeight } = useWindowDimensions();
   const onboardingTight = stepWindowHeight < 720;
   const stepCode = String(index).padStart(2, "0");
+  const entranceOpacity = useRef(new Animated.Value(0)).current;
+  const entranceY = useRef(new Animated.Value(12)).current;
+
+  useEffect(() => {
+    if (!isActive) {
+      return;
+    }
+    entranceOpacity.setValue(0);
+    entranceY.setValue(12);
+    const animation = Animated.parallel([
+      Animated.timing(entranceOpacity, {
+        toValue: 1,
+        duration: 260,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(entranceY, {
+        toValue: 0,
+        duration: 300,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [entranceOpacity, entranceY, isActive]);
+
   return (
     <View style={[styles.slide, { width }]}>
       <OnboardingAmbientGradient />
-      <View
+      <Animated.View
         style={[
           styles.stepSlide,
           compact && styles.stepSlideCompact,
           onboardingTight && styles.stepSlideTight,
           getOnboardingStepEdgeStyle(insets),
+          {
+            opacity: entranceOpacity,
+            transform: [{ translateY: entranceY }],
+          },
         ]}
       >
         <View style={styles.progressShell}>
@@ -3092,7 +2497,7 @@ function StepSlide({
             />
           ) : null}
         </View>
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -3219,51 +2624,6 @@ function OptionRow({
   );
 }
 
-function AuthSettingToggle({
-  accessibilityLabel,
-  body,
-  icon,
-  onValueChange,
-  title,
-  value,
-}: {
-  accessibilityLabel: string;
-  body?: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  onValueChange: (value: boolean) => void;
-  title: string;
-  value: boolean;
-}) {
-  const { colors, styles } = useAuthTheme();
-  return (
-    <View style={styles.settingToggleRow}>
-      <View style={styles.settingToggleLeading}>
-        <View style={styles.settingToggleIcon}>
-          <Ionicons color={colors.accent} name={icon} size={18} />
-        </View>
-        <View style={styles.settingToggleCopy}>
-          <Text style={styles.settingToggleTitle}>{title}</Text>
-          {body ? <Text style={styles.settingToggleBody}>{body}</Text> : null}
-        </View>
-      </View>
-      <View style={styles.settingToggleSwitchWrap}>
-        <Switch
-          accessibilityLabel={accessibilityLabel}
-          accessibilityRole="switch"
-          ios_backgroundColor={colors.track}
-          onValueChange={onValueChange}
-          thumbColor={value ? colors.switchThumb : "#FFFFFF"}
-          trackColor={{
-            false: colors.track,
-            true: colors.accent,
-          }}
-          value={value}
-        />
-      </View>
-    </View>
-  );
-}
-
 function MeasurementUnitsToggle({
   onChange,
   unitSystem,
@@ -3271,84 +2631,36 @@ function MeasurementUnitsToggle({
   onChange: (system: MeasurementUnitSystem) => void;
   unitSystem: MeasurementUnitSystem;
 }) {
-  const { colors, styles } = useAuthTheme();
-  const isMetric = unitSystem === "metric";
+  const { styles } = useAuthTheme();
 
   return (
-    <View style={styles.unitsCard}>
-      <View style={styles.unitsHeader}>
-        <View style={styles.unitsLeading}>
-          <View
-            style={[
-              styles.unitsIcon,
-              isMetric ? styles.unitsIconActive : null,
+    <View style={styles.unitToggle}>
+      {(["imperial", "metric"] as const).map((system) => {
+        const active = unitSystem === system;
+        return (
+          <Pressable
+            key={system}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: active }}
+            onPress={() => onChange(system)}
+            style={({ pressed }) => [
+              styles.unitToggleOption,
+              active && styles.unitToggleOptionActive,
+              pressed && styles.pressed,
             ]}
           >
-            <Ionicons color={colors.accent} name="scale-outline" size={20} />
-          </View>
-          <View style={styles.unitsCopy}>
-            <Text style={styles.unitsEyebrow}>Units</Text>
-            <Text style={styles.unitsTitle}>{isMetric ? "Metric" : "Imperial"}</Text>
-            <Text style={styles.unitsHint}>
-              {isMetric
-                ? "Kilograms and meters"
-                : "Pounds and feet / inches"}
+            <Text
+              style={[
+                styles.unitToggleText,
+                active && styles.unitToggleTextActive,
+              ]}
+            >
+              {system === "imperial" ? "Imperial  lb · ft" : "Metric  kg · cm"}
             </Text>
-          </View>
-        </View>
-      </View>
-      <View style={styles.unitsPreviewRow}>
-        <UnitPreviewChip
-          active={!isMetric}
-          label="lb"
-          onPress={() => onChange("imperial")}
-        />
-        <UnitPreviewChip
-          active={!isMetric}
-          label="ft · in"
-          onPress={() => onChange("imperial")}
-        />
-        <View style={styles.unitsPreviewDivider} />
-        <UnitPreviewChip
-          active={isMetric}
-          label="kg"
-          onPress={() => onChange("metric")}
-        />
-        <UnitPreviewChip active={isMetric} label="m" onPress={() => onChange("metric")} />
-      </View>
+          </Pressable>
+        );
+      })}
     </View>
-  );
-}
-
-function UnitPreviewChip({
-  active,
-  label,
-  onPress,
-}: {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-}) {
-  const { colors, styles } = useAuthTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.unitsPreviewChip,
-        active && styles.unitsPreviewChipActive,
-        pressed ? styles.unitsPreviewChipPressed : null,
-      ]}
-    >
-      <Text
-        style={[
-          styles.unitsPreviewChipText,
-          active && styles.unitsPreviewChipTextActive,
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -3836,50 +3148,6 @@ function createAuthStyles(colors: AuthColors) {
     fontFamily: F.medium,
     fontSize: 14,
   },
-  themeModalRoot: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-  },
-  themeModalBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  themeModalBlur: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  themeModalTint: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  themeModalCard: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderRadius: 4,
-    borderWidth: 1,
-    gap: 16,
-    padding: 22,
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: colors.isDark ? 0.35 : 0.12,
-    shadowRadius: 28,
-  },
-  themeModalTitle: {
-    color: colors.text,
-    fontFamily: F.display,
-    fontSize: 30,
-    letterSpacing: -0.5,
-    lineHeight: 34,
-  },
-  themeModalBody: {
-    color: colors.textSecondary,
-    fontFamily: F.medium,
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  themeModalContinueButton: {
-    alignSelf: "stretch",
-    flex: 0,
-    marginTop: 4,
-  },
   secondaryButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -4260,7 +3528,7 @@ function createAuthStyles(colors: AuthColors) {
   backButton: {
     width: 52,
     height: 52,
-    borderRadius: 4,
+    borderRadius: 16,
     borderColor: colors.isDark ? "rgba(255,255,255,0.10)" : colors.border,
     borderWidth: 1,
     alignItems: "center",
@@ -4270,7 +3538,7 @@ function createAuthStyles(colors: AuthColors) {
   primaryButton: {
     alignItems: "center",
     backgroundColor: colors.accent,
-    borderRadius: 4,
+    borderRadius: 16,
     flex: 1,
     flexDirection: "row",
     gap: 10,
@@ -4291,8 +3559,8 @@ function createAuthStyles(colors: AuthColors) {
     transform: [{ scale: 0.98 }],
   },
   birthDateCard: {
-    gap: 8,
-    borderRadius: 4,
+    gap: 10,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -4444,9 +3712,50 @@ function createAuthStyles(colors: AuthColors) {
   optionList: {
     gap: 10,
   },
+  compactSection: {
+    gap: 10,
+  },
+  sectionLabel: {
+    color: colors.accent,
+    fontFamily: MONO,
+    fontSize: 10,
+    letterSpacing: 1.1,
+    lineHeight: 14,
+  },
+  sexChoiceGrid: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  sexChoice: {
+    alignItems: "center",
+    backgroundColor: colors.isDark ? "rgba(255,255,255,0.06)" : colors.surface,
+    borderColor: colors.border,
+    borderRadius: 14,
+    borderWidth: 1,
+    flex: 1,
+    gap: 7,
+    justifyContent: "center",
+    minHeight: 76,
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+  },
+  sexChoiceActive: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  sexChoiceLabel: {
+    color: colors.textSecondary,
+    fontFamily: F.bold,
+    fontSize: 11,
+    lineHeight: 14,
+    textAlign: "center",
+  },
+  sexChoiceLabelActive: {
+    color: colors.onAccent,
+  },
   optionRow: {
-    minHeight: 58,
-    borderRadius: 4,
+    minHeight: 54,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -4458,53 +3767,6 @@ function createAuthStyles(colors: AuthColors) {
   optionRowActive: {
     borderColor: colors.accent,
     backgroundColor: colors.accentSoft,
-  },
-  sexOptionRow: {
-    alignItems: "center",
-    backgroundColor: colors.isDark ? "rgba(255,255,255,0.08)" : colors.surface,
-    borderColor: colors.isDark ? "rgba(255,255,255,0.22)" : colors.borderStrong,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    flexDirection: "row",
-    gap: 14,
-    minHeight: 78,
-    paddingHorizontal: 18,
-    paddingVertical: 18,
-  },
-  sexOptionRowActive: {
-    backgroundColor: colors.isDark
-      ? "rgba(255,255,255,0.12)"
-      : colors.accentSoft,
-    borderColor: colors.accent,
-  },
-  sexOptionCopy: {
-    flex: 1,
-    gap: 2,
-    minWidth: 0,
-  },
-  sexOptionLabel: {
-    color: colors.text,
-    fontFamily: F.semiBold,
-    fontSize: 18,
-    lineHeight: 24,
-  },
-  sexOptionLabelActive: {
-    color: colors.text,
-  },
-  sexOptionSub: {
-    color: colors.textSecondary,
-    fontFamily: F.regular,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  sexRadio: {
-    width: 26,
-    height: 26,
-    borderRadius: 999,
-    borderWidth: 2,
-    borderColor: colors.isDark ? "rgba(255,255,255,0.35)" : colors.borderStrong,
-    alignItems: "center",
-    justifyContent: "center",
   },
   optionCopy: {
     flex: 1,
@@ -4599,7 +3861,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   daySelector: {
     flexDirection: "row",
-    borderRadius: 4,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -4611,7 +3873,7 @@ function createAuthStyles(colors: AuthColors) {
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 12,
-    borderRadius: 4,
+    borderRadius: 12,
     backgroundColor: "transparent",
   },
   daySegmentActive: {
@@ -4645,15 +3907,15 @@ function createAuthStyles(colors: AuthColors) {
   },
   goalChip: {
     width: "48%",
-    minHeight: 50,
-    borderRadius: 4,
+    minHeight: 66,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
-    padding: 11,
+    padding: 13,
   },
   goalChipActive: {
     backgroundColor: colors.accent,
@@ -4671,7 +3933,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   statsCard: {
     gap: 12,
-    borderRadius: 4,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -4680,160 +3942,33 @@ function createAuthStyles(colors: AuthColors) {
   measurementsStack: {
     gap: 12,
   },
-  settingToggleRow: {
-    alignItems: "center",
-    backgroundColor: colors.surfaceMuted,
-    borderColor: colors.border,
-    borderRadius: 4,
-    borderWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    minHeight: 64,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  settingToggleLeading: {
-    alignItems: "center",
-    flex: 1,
-    flexDirection: "row",
-    gap: 12,
-    minWidth: 0,
-    paddingRight: 8,
-  },
-  settingToggleIcon: {
-    alignItems: "center",
+  unitToggle: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderRadius: 4,
+    borderRadius: 16,
     borderWidth: 1,
-    flexShrink: 0,
-    height: 36,
-    justifyContent: "center",
-    width: 36,
-  },
-  settingToggleCopy: {
-    flex: 1,
-    gap: 3,
-    minWidth: 0,
-  },
-  settingToggleSwitchWrap: {
-    flexShrink: 0,
-    justifyContent: "center",
-    paddingLeft: 4,
-  },
-  settingToggleTitle: {
-    color: colors.text,
-    fontFamily: F.black,
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  settingToggleBody: {
-    color: colors.textSecondary,
-    fontFamily: F.medium,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  unitsCard: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderRadius: 4,
-    borderWidth: 1,
-    gap: 14,
-    padding: 16,
-  },
-  unitsHeader: {
-    alignItems: "center",
     flexDirection: "row",
+    gap: 4,
+    padding: 4,
   },
-  unitsLeading: {
+  unitToggleOption: {
     alignItems: "center",
-    flex: 1,
-    flexDirection: "row",
-    gap: 12,
-    minWidth: 0,
-    paddingRight: 10,
-  },
-  unitsIcon: {
-    alignItems: "center",
-    backgroundColor: colors.surfaceMuted,
-    borderColor: colors.border,
-    borderRadius: 4,
-    borderWidth: 1,
-    flexShrink: 0,
-    height: 44,
-    justifyContent: "center",
-    width: 44,
-  },
-  unitsIconActive: {
-    backgroundColor: colors.accentSoft,
-    borderColor: colors.accentBorder,
-  },
-  unitsCopy: {
-    flex: 1,
-    gap: 2,
-    minWidth: 0,
-  },
-  unitsEyebrow: {
-    color: colors.accent,
-    fontFamily: F.bold,
-    fontSize: 10,
-    letterSpacing: 1.6,
-    textTransform: "uppercase",
-  },
-  unitsTitle: {
-    color: colors.text,
-    fontFamily: F.black,
-    fontSize: 17,
-    lineHeight: 22,
-  },
-  unitsHint: {
-    color: colors.textSecondary,
-    fontFamily: F.medium,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  unitsPreviewRow: {
-    alignItems: "center",
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: 4,
-    flexDirection: "row",
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-  },
-  unitsPreviewChip: {
-    alignItems: "center",
-    borderRadius: 999,
+    borderRadius: 12,
     flex: 1,
     justifyContent: "center",
-    minHeight: 32,
-    opacity: 0.45,
+    minHeight: 44,
     paddingHorizontal: 8,
   },
-  unitsPreviewChipActive: {
-    backgroundColor: colors.surface,
-    borderColor: colors.accentBorder,
-    borderWidth: 1,
-    opacity: 1,
+  unitToggleOptionActive: {
+    backgroundColor: colors.accent,
   },
-  unitsPreviewChipPressed: {
-    opacity: 0.82,
-    transform: [{ scale: 0.98 }],
-  },
-  unitsPreviewChipText: {
-    color: colors.textMuted,
+  unitToggleText: {
+    color: colors.textSecondary,
     fontFamily: F.bold,
     fontSize: 12,
-    letterSpacing: 0.3,
-    textTransform: "uppercase",
   },
-  unitsPreviewChipTextActive: {
-    color: colors.accent,
-  },
-  unitsPreviewDivider: {
-    backgroundColor: colors.border,
-    height: 22,
-    width: 1,
+  unitToggleTextActive: {
+    color: colors.onAccent,
   },
   fieldGrid: {
     flexDirection: "row",
@@ -4846,7 +3981,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   usernameCard: {
     gap: 10,
-    borderRadius: 4,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -4854,7 +3989,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   usernameInputShell: {
     minHeight: 50,
-    borderRadius: 4,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surfaceMuted,

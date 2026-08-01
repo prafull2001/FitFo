@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 
 import { Text, TextInput } from "../LocalizedText";
 import {
@@ -299,12 +300,20 @@ export function PublicChallengeDetailModal({
     >
       <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
         <View style={styles.header}>
-          <Pressable accessibilityLabel="Close" hitSlop={10} onPress={onDismiss}>
+          <Pressable
+            accessibilityLabel="Close"
+            hitSlop={10}
+            onPress={onDismiss}
+            style={({ pressed }) => [
+              styles.headerIconButton,
+              pressed ? styles.headerIconButtonPressed : null,
+            ]}
+          >
             <Ionicons color={theme.colors.textPrimary} name="chevron-down" size={26} />
           </Pressable>
           <View style={styles.headerTitleRow}>
             <Text numberOfLines={1} style={styles.headerTitle} translate={false}>
-              {detail?.title ?? "Challenge"}
+              Challenge
             </Text>
           </View>
           <View style={styles.headerActions}>
@@ -324,6 +333,10 @@ export function PublicChallengeDetailModal({
                     ].join("\n"),
                   }).catch(() => undefined);
                 }}
+                style={({ pressed }) => [
+                  styles.headerIconButton,
+                  pressed ? styles.headerIconButtonPressed : null,
+                ]}
               >
                 <Ionicons
                   color={theme.colors.textPrimary}
@@ -333,7 +346,15 @@ export function PublicChallengeDetailModal({
               </Pressable>
             ) : null}
             {detail?.joined ? (
-              <Pressable accessibilityLabel="Challenge options" hitSlop={10} onPress={confirmLeave}>
+              <Pressable
+                accessibilityLabel="Challenge options"
+                hitSlop={10}
+                onPress={confirmLeave}
+                style={({ pressed }) => [
+                  styles.headerIconButton,
+                  pressed ? styles.headerIconButtonPressed : null,
+                ]}
+              >
                 <Ionicons color={theme.colors.textPrimary} name="ellipsis-horizontal" size={22} />
               </Pressable>
             ) : null}
@@ -360,62 +381,102 @@ export function PublicChallengeDetailModal({
               style={styles.heroScroll}
             >
               <View style={styles.hero}>
-                <View style={styles.heroIconTile}>
-                  <Ionicons
-                    color={theme.colors.primary}
-                    name={publicChallengeIcon(detail.metric_type)}
-                    size={26}
-                  />
-                </View>
-                <View style={styles.heroTitleRow}>
+                <LinearGradient
+                  colors={
+                    theme.mode === "dark"
+                      ? [
+                          "rgba(255, 111, 34, 0.28)",
+                          "rgba(255, 255, 255, 0.08)",
+                          "rgba(255, 255, 255, 0.03)",
+                        ]
+                      : [
+                          "rgba(255, 111, 34, 0.18)",
+                          "rgba(255, 255, 255, 0.92)",
+                          "rgba(255, 255, 255, 0.78)",
+                        ]
+                  }
+                  end={{ x: 1, y: 1 }}
+                  start={{ x: 0, y: 0 }}
+                  style={styles.heroCard}
+                >
+                  <View pointerEvents="none" style={styles.heroGlowLarge} />
+                  <View pointerEvents="none" style={styles.heroGlowSmall} />
+                  <View style={styles.heroTopRow}>
+                    <View style={styles.heroIconTile}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name={publicChallengeIcon(detail.metric_type)}
+                        size={24}
+                      />
+                    </View>
+                    <View style={styles.heroEyebrowRow}>
+                      <Text style={styles.heroEyebrow}>Weekly challenge</Text>
+                      {detail.is_official ? (
+                        <View style={styles.officialBadge}>
+                          <Text style={styles.officialBadgeText}>FitFo</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
                   <Text style={styles.heroTitle} translate={false}>
                     {detail.title}
                   </Text>
-                  {detail.is_official ? (
-                    <View style={styles.officialBadge}>
-                      <Text style={styles.officialBadgeText}>FitFo</Text>
+                  <Text style={styles.heroGoal} translate={false}>
+                    {publicChallengeGoalLine(detail)}
+                  </Text>
+                  {detail.description ? (
+                    <Text style={styles.heroDescription} translate={false}>
+                      {detail.description}
+                    </Text>
+                  ) : null}
+                  <View style={styles.heroMetaPill}>
+                    <Ionicons
+                      color={theme.colors.textSecondary}
+                      name="people-outline"
+                      size={14}
+                    />
+                    <Text style={styles.heroMeta} translate={false}>
+                      {heroMetaLine(detail)}
+                    </Text>
+                  </View>
+
+                  {detail.joined ? (
+                    <View style={styles.progressSection}>
+                      <View style={styles.progressCardHeader}>
+                        <Text style={styles.progressCardLabel}>Your progress</Text>
+                        {detail.my_rank != null ? (
+                          <View style={styles.rankPill}>
+                            <Ionicons
+                              color={theme.colors.primary}
+                              name="trophy"
+                              size={12}
+                            />
+                            <Text style={styles.progressCardRank} translate={false}>
+                              Rank #{detail.my_rank}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={styles.progressCardValue} translate={false}>
+                        {formatMetricValue(detail.my_value, detail.metric_type)}
+                        {detail.target_value != null
+                          ? ` / ${formatMetricValue(detail.target_value, detail.metric_type)}`
+                          : ""}
+                      </Text>
+                      <View style={styles.progressTrack}>
+                        <View
+                          style={[
+                            styles.progressFill,
+                            { width: `${Math.round(publicChallengeProgress(detail) * 100)}%` },
+                          ]}
+                        />
+                      </View>
                     </View>
                   ) : null}
-                </View>
-                {detail.description ? (
-                  <Text style={styles.heroDescription} translate={false}>
-                    {detail.description}
-                  </Text>
-                ) : null}
-                <Text style={styles.heroGoal} translate={false}>
-                  {publicChallengeGoalLine(detail)}
-                </Text>
-                <Text style={styles.heroMeta} translate={false}>
-                  {heroMetaLine(detail)}
-                </Text>
+                </LinearGradient>
               </View>
 
-              {detail.joined ? (
-                <View style={styles.progressCard}>
-                  <View style={styles.progressCardHeader}>
-                    <Text style={styles.progressCardLabel}>Your progress</Text>
-                    {detail.my_rank != null ? (
-                      <Text style={styles.progressCardRank} translate={false}>
-                        Rank #{detail.my_rank}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Text style={styles.progressCardValue} translate={false}>
-                    {formatMetricValue(detail.my_value, detail.metric_type)}
-                    {detail.target_value != null
-                      ? ` / ${formatMetricValue(detail.target_value, detail.metric_type)}`
-                      : ""}
-                  </Text>
-                  <View style={styles.progressTrack}>
-                    <View
-                      style={[
-                        styles.progressFill,
-                        { width: `${Math.round(publicChallengeProgress(detail) * 100)}%` },
-                      ]}
-                    />
-                  </View>
-                </View>
-              ) : (
+              {!detail.joined ? (
                 <Pressable
                   disabled={busy}
                   onPress={() => void handleJoin()}
@@ -427,7 +488,7 @@ export function PublicChallengeDetailModal({
                     <Text style={styles.joinBigButtonText}>Join challenge</Text>
                   )}
                 </Pressable>
-              )}
+              ) : null}
             </ScrollView>
 
             <View style={styles.tabBar}>
@@ -527,36 +588,135 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingBottom: 10,
       gap: 8,
     },
-    headerTitleRow: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+    headerTitleRow: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+    },
     headerTitle: { color: theme.colors.textPrimary, fontFamily: F.bold, fontSize: 17 },
     headerSpacer: { width: 22 },
+    headerIconButton: {
+      width: 38,
+      height: 38,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : "rgba(255, 255, 255, 0.82)",
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.14)"
+          : "rgba(20, 32, 85, 0.08)",
+    },
+    headerIconButtonPressed: { opacity: 0.72, transform: [{ scale: 0.97 }] },
     headerActions: {
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
     },
-    centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 40 },
-    heroScroll: { flexGrow: 0 },
-    hero: { alignItems: "center", gap: 6, paddingHorizontal: 20, paddingBottom: 14 },
-    heroIconTile: {
-      width: 56,
-      height: 56,
-      borderRadius: 18,
+    centered: {
+      flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.coachAccentSoft,
-      marginBottom: 4,
+      gap: 6,
+      paddingVertical: 40,
     },
-    heroTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-    heroTitle: { color: theme.colors.textPrimary, fontFamily: F.black, fontSize: 20, textAlign: "center" },
+    heroScroll: { flexGrow: 0 },
+    hero: { paddingHorizontal: 16, paddingBottom: 14 },
+    heroCard: {
+      position: "relative",
+      overflow: "hidden",
+      borderRadius: 28,
+      padding: 20,
+      gap: 9,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.14)"
+          : "rgba(255, 111, 34, 0.18)",
+    },
+    heroGlowLarge: {
+      position: "absolute",
+      width: 190,
+      height: 190,
+      borderRadius: 999,
+      right: -85,
+      top: -105,
+      backgroundColor: "rgba(255, 255, 255, 0.07)",
+    },
+    heroGlowSmall: {
+      position: "absolute",
+      width: 110,
+      height: 110,
+      borderRadius: 999,
+      right: 10,
+      bottom: -72,
+      backgroundColor: "rgba(255, 111, 34, 0.08)",
+    },
+    heroTopRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      marginBottom: 2,
+    },
+    heroIconTile: {
+      width: 48,
+      height: 48,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.12)"
+          : "rgba(255, 255, 255, 0.76)",
+      borderWidth: 1,
+      borderColor: "rgba(255, 255, 255, 0.16)",
+    },
+    heroEyebrowRow: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    heroEyebrow: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+    },
+    heroTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.black,
+      fontSize: 28,
+      lineHeight: 32,
+      letterSpacing: -0.8,
+    },
     heroDescription: {
       color: theme.colors.textSecondary,
       fontFamily: F.regular,
-      fontSize: 14,
-      lineHeight: 20,
-      textAlign: "center",
+      fontSize: 15,
+      lineHeight: 21,
     },
-    heroGoal: { color: theme.colors.primary, fontFamily: F.semiBold, fontSize: 14 },
+    heroGoal: { color: theme.colors.primary, fontFamily: F.bold, fontSize: 15 },
+    heroMetaPill: {
+      alignSelf: "flex-start",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 999,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : "rgba(255, 255, 255, 0.68)",
+    },
     heroMeta: { color: theme.colors.textMuted, fontFamily: F.medium, fontSize: 12 },
     officialBadge: {
       backgroundColor: `${theme.colors.primary}1F`,
@@ -571,17 +731,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 0.4,
       textTransform: "uppercase",
     },
-    progressCard: {
-      marginHorizontal: 16,
-      marginBottom: 14,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 16,
-      padding: 14,
-      backgroundColor: theme.colors.surface,
-      gap: 8,
+    progressSection: {
+      gap: 9,
+      marginTop: 8,
+      paddingTop: 16,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.16)"
+          : "rgba(20, 32, 85, 0.10)",
     },
-    progressCardHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+    progressCardHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
     progressCardLabel: {
       color: theme.colors.textSecondary,
       fontFamily: F.bold,
@@ -589,15 +753,41 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 0.6,
       textTransform: "uppercase",
     },
-    progressCardRank: { color: theme.colors.textPrimary, fontFamily: F.semiBold, fontSize: 13 },
-    progressCardValue: { color: theme.colors.textPrimary, fontFamily: F.bold, fontSize: 18 },
-    progressTrack: {
-      height: 8,
+    rankPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
       borderRadius: 999,
-      backgroundColor: theme.colors.borderSoft,
+      backgroundColor: `${theme.colors.primary}1F`,
+    },
+    progressCardRank: {
+      color: theme.colors.primary,
+      fontFamily: F.bold,
+      fontSize: 12,
+    },
+    progressCardValue: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.black,
+      fontSize: 30,
+      lineHeight: 34,
+      letterSpacing: -0.7,
+    },
+    progressTrack: {
+      height: 10,
+      borderRadius: 999,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.12)"
+          : "rgba(20, 32, 85, 0.10)",
       overflow: "hidden",
     },
-    progressFill: { height: 8, borderRadius: 999, backgroundColor: theme.colors.primary },
+    progressFill: {
+      height: 10,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+    },
     joinBigButton: {
       marginHorizontal: 16,
       marginBottom: 14,

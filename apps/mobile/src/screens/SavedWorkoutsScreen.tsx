@@ -19,6 +19,7 @@ import {
 } from "react-native";
 import { Text } from "../components/LocalizedText";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { getActiveSessionSetCounts } from "../lib/activeSessionStorage";
 import { getWorkoutImage } from "../lib/workoutImages";
@@ -900,6 +901,16 @@ function HubBottomTabBar({
 
   return (
     <View accessibilityRole="tablist" style={styles.hubBottomTabBar}>
+      <BlurView
+        intensity={Platform.OS === "ios" ? 55 : 35}
+        pointerEvents="none"
+        tint={theme.mode === "dark" ? "dark" : "light"}
+        style={StyleSheet.absoluteFillObject}
+        {...(Platform.OS === "android"
+          ? { experimentalBlurMethod: "dimezisBlurView" as const }
+          : null)}
+      />
+      <View pointerEvents="none" style={styles.glassTint} />
       {HUB_BOTTOM_TABS.map((tab) => {
         const active = tab.key === activeTab;
         return (
@@ -1078,6 +1089,16 @@ function HubQuickLinksList({
         bottomPad > 0 ? { paddingBottom: bottomPad } : null,
       ]}
     >
+      <BlurView
+        intensity={Platform.OS === "ios" ? 45 : 30}
+        pointerEvents="none"
+        tint={theme.mode === "dark" ? "dark" : "light"}
+        style={StyleSheet.absoluteFillObject}
+        {...(Platform.OS === "android"
+          ? { experimentalBlurMethod: "dimezisBlurView" as const }
+          : null)}
+      />
+      <View pointerEvents="none" style={styles.glassTint} />
       {links.map(renderLink)}
     </View>
   );
@@ -1220,6 +1241,16 @@ function ProgramDailyPlanCard({
 
   return (
     <View style={styles.dailyPlanCard}>
+      <BlurView
+        intensity={Platform.OS === "ios" ? 48 : 32}
+        pointerEvents="none"
+        tint={theme.mode === "dark" ? "dark" : "light"}
+        style={StyleSheet.absoluteFillObject}
+        {...(Platform.OS === "android"
+          ? { experimentalBlurMethod: "dimezisBlurView" as const }
+          : null)}
+      />
+      <View pointerEvents="none" style={styles.glassTint} />
       <View style={styles.dailyPlanHeader}>
         <View style={styles.dailyPlanHeaderCopy}>
           <Text style={styles.dailyPlanEyebrow} translate={false}>
@@ -2488,12 +2519,23 @@ export function SavedWorkoutsScreen({
                   pressed ? styles.bentoPressed : null,
                 ]}
               >
+                <BlurView
+                  intensity={Platform.OS === "ios" ? 58 : 36}
+                  pointerEvents="none"
+                  tint={theme.mode === "dark" ? "dark" : "light"}
+                  style={StyleSheet.absoluteFillObject}
+                  {...(Platform.OS === "android"
+                    ? { experimentalBlurMethod: "dimezisBlurView" as const }
+                    : null)}
+                />
+                <View pointerEvents="none" style={styles.glassTint} />
                 <Ionicons color={theme.colors.textPrimary} name="settings-outline" size={22} />
               </Pressable>
             ) : null}
             {onOpenNotifications ? (
               <NotificationBellButton
                 compact
+                glass
                 onPress={onOpenNotifications}
                 themeMode={themeMode}
                 unreadCount={notificationUnreadCount}
@@ -2715,11 +2757,20 @@ export function SavedWorkoutsScreen({
             onPress={onAddWorkout}
             style={({ pressed }) => [
               styles.hubCreateButton,
-              { backgroundColor: accent },
               pressed ? styles.bentoPressed : null,
             ]}
           >
-            <Ionicons color="#1A0A02" name="add" size={24} />
+            <BlurView
+              intensity={Platform.OS === "ios" ? 58 : 36}
+              pointerEvents="none"
+              tint={theme.mode === "dark" ? "dark" : "light"}
+              style={StyleSheet.absoluteFillObject}
+              {...(Platform.OS === "android"
+                ? { experimentalBlurMethod: "dimezisBlurView" as const }
+                : null)}
+            />
+            <View pointerEvents="none" style={styles.glassTintStrong} />
+            <Ionicons color={theme.colors.textPrimary} name="add" size={24} />
           </Pressable>
         </View>
 
@@ -2897,13 +2948,28 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surface,
+      overflow: "hidden",
+      backgroundColor: "transparent",
       borderWidth: 1.5,
       borderColor:
         theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.18)"
+          ? "rgba(255, 255, 255, 0.30)"
           : "rgba(20, 32, 85, 0.16)",
       ...theme.shadows.softCard,
+    },
+    glassTint: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.10)"
+          : "rgba(255, 255, 255, 0.52)",
+    },
+    glassTintStrong: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.18)"
+          : "rgba(255, 255, 255, 0.72)",
     },
     headerScheduleButton: {
       width: 42,
@@ -3441,6 +3507,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
+      overflow: "hidden",
+      borderWidth: 1.5,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.34)"
+          : "rgba(20, 32, 85, 0.12)",
+      ...theme.shadows.softCard,
     },
     dailyPlanCard: {
       gap: 13,
@@ -3451,8 +3524,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.12)"
           : theme.colors.borderSoft,
-      backgroundColor:
-        theme.mode === "dark" ? "#101010" : theme.colors.surface,
+      overflow: "hidden",
+      backgroundColor: "transparent",
       ...theme.shadows.softCard,
     },
     dailyPlanHeader: {
@@ -3615,7 +3688,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
           ? "rgba(255, 255, 255, 0.09)"
           : theme.colors.borderSoft,
       backgroundColor:
-        theme.mode === "dark" ? "#191919" : theme.colors.surface,
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.065)"
+          : "rgba(255, 255, 255, 0.58)",
     },
     dailyPlanTask: {
       width: "48.8%",
@@ -3628,7 +3703,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
           ? "rgba(255, 255, 255, 0.09)"
           : theme.colors.borderSoft,
       backgroundColor:
-        theme.mode === "dark" ? "#191919" : theme.colors.surface,
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.065)"
+          : "rgba(255, 255, 255, 0.58)",
       gap: 4,
     },
     dailyPlanTaskPaired: {
@@ -3730,11 +3807,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       overflow: "hidden",
       borderTopWidth: StyleSheet.hairlineWidth,
       borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
+      backgroundColor: "transparent",
     },
     hubQuickLinkTile: {
       borderRadius: 0,
-      backgroundColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
+      backgroundColor: "transparent",
       borderColor: theme.colors.borderSoft,
     },
     hubQuickLinkTileCompact: {
@@ -3762,7 +3839,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       flexShrink: 0,
       backgroundColor:
-        theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.13)"
+          : "rgba(255, 255, 255, 0.7)",
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.16)"
+          : "rgba(20, 32, 85, 0.08)",
     },
     hubQuickLinkBadge: {
       position: "absolute",
@@ -3871,8 +3955,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       overflow: "hidden",
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.05)"
+          ? "rgba(255, 255, 255, 0.07)"
           : "rgba(15, 23, 42, 0.05)",
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.16)"
+          : "rgba(20, 32, 85, 0.08)",
     },
     hubBottomTabItem: {
       flex: 1,
@@ -3887,8 +3976,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubBottomTabItemActive: {
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(71, 88, 240, 0.10)",
+          ? "rgba(255, 255, 255, 0.14)"
+          : "rgba(255, 255, 255, 0.68)",
     },
     hubBottomTabItemPressed: {
       opacity: 0.85,

@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { BlurView } from "expo-blur";
 
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -8,6 +9,7 @@ interface NotificationBellButtonProps {
   onPress: () => void;
   themeMode?: ThemeMode;
   compact?: boolean;
+  glass?: boolean;
 }
 
 export function NotificationBellButton({
@@ -15,9 +17,10 @@ export function NotificationBellButton({
   onPress,
   themeMode = "light",
   compact = false,
+  glass = false,
 }: NotificationBellButtonProps) {
   const theme = getTheme(themeMode);
-  const styles = createStyles(theme, compact);
+  const styles = createStyles(theme, compact, glass);
   const badgeLabel =
     unreadCount > 99 ? "99+" : unreadCount > 0 ? String(unreadCount) : null;
 
@@ -35,6 +38,17 @@ export function NotificationBellButton({
       onPress={onPress}
       style={({ pressed }) => [styles.button, pressed ? styles.pressed : null]}
     >
+      {glass ? (
+        <BlurView
+          intensity={Platform.OS === "ios" ? 55 : 35}
+          tint={theme.mode === "dark" ? "dark" : "light"}
+          style={StyleSheet.absoluteFillObject}
+          {...(Platform.OS === "android"
+            ? { experimentalBlurMethod: "dimezisBlurView" as const }
+            : null)}
+        />
+      ) : null}
+      {glass ? <View pointerEvents="none" style={styles.glassTint} /> : null}
       <Ionicons
         color={theme.colors.textPrimary}
         name="notifications-outline"
@@ -51,7 +65,11 @@ export function NotificationBellButton({
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>, compact: boolean) =>
+const createStyles = (
+  theme: ReturnType<typeof getTheme>,
+  compact: boolean,
+  glass: boolean,
+) =>
   StyleSheet.create({
     button: {
       width: compact ? 42 : 44,
@@ -59,13 +77,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>, compact: boolean) =>
       borderRadius: compact ? 12 : 13,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surface,
+      overflow: "hidden",
+      backgroundColor: glass ? "transparent" : theme.colors.surface,
       borderWidth: 1.5,
       borderColor:
         theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.18)"
+          ? glass
+            ? "rgba(255, 255, 255, 0.30)"
+            : "rgba(255, 255, 255, 0.18)"
           : "rgba(20, 32, 85, 0.16)",
       ...theme.shadows.softCard,
+    },
+    glassTint: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.11)"
+          : "rgba(255, 255, 255, 0.58)",
     },
     pressed: {
       opacity: 0.72,

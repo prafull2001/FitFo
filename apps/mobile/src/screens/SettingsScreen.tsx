@@ -51,6 +51,7 @@ interface SettingsScreenProps {
   onManageSubscription?: () => Promise<boolean>;
   onThemeModeChange?: (mode: ThemeMode) => void;
   onEditOnboarding?: () => void;
+  onPreviewOnboarding?: () => void;
   onUpdateUsername?: (username: string) => Promise<void>;
   /** ISO timestamp of the last successful username change, for the 7-day cooldown. */
   usernameChangedAt?: string | null;
@@ -250,6 +251,7 @@ export function SettingsScreen({
   onManageSubscription,
   onThemeModeChange,
   onEditOnboarding,
+  onPreviewOnboarding,
   onUpdateUsername,
   usernameChangedAt = null,
   isDeletingAccount = false,
@@ -473,6 +475,16 @@ export function SettingsScreen({
                 onPress={onEditOnboarding}
                 themeMode={themeMode}
                 title="Fitness profile"
+              />
+            ) : null}
+
+            {__DEV__ && onPreviewOnboarding ? (
+              <SettingsRow
+                icon="flask-outline"
+                onPress={onPreviewOnboarding}
+                themeMode={themeMode}
+                title="Preview onboarding"
+                value="Debug only"
               />
             ) : null}
 

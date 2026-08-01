@@ -219,10 +219,12 @@ import {
 import {
   isClaimCodeRedeemUrl,
   parseClaimCodeFromUrl,
+  parseClaimUsernameFromUrl,
 } from "./src/lib/claimCodeLink";
 import {
   clearPendingClaimCode,
   readPendingClaimCode,
+  readPendingClaimUsername,
   storePendingClaimCode,
 } from "./src/lib/pendingClaimCode";
 import {
@@ -914,7 +916,7 @@ function reportAuthError(
   setAuthError(resolved.message);
 }
 
-const AUTH_LANDING_AUTH_INDEX = 22;
+const AUTH_LANDING_AUTH_INDEX = 12;
 const SIGNUP_INTRO_SLIDE_INDEX = 1;
 
 // Coaching-code signups skip the athlete onboarding. We still write a
@@ -1363,6 +1365,9 @@ export default function App() {
   const [isProfileVisible, setIsProfileVisible] = useState(false);
   const [isFitnessProfileVisible, setIsFitnessProfileVisible] = useState(false);
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
+  const [debugOnboardingIndex, setDebugOnboardingIndex] = useState<number | null>(
+    null,
+  );
   const [isNotificationsVisible, setIsNotificationsVisible] = useState(false);
   const [isReferralsVisible, setIsReferralsVisible] = useState(false);
   // Invite code captured at signup, redeemed once the new account has a token.
@@ -4616,6 +4621,26 @@ export default function App() {
     // their pending code redeems on first launch after signup.
     setIsRedeemingCoachingCode(true);
     try {
+      const pendingUsername = await readPendingClaimUsername();
+      if (
+        pendingUsername &&
+        currentUser?.username?.trim().toLowerCase() !== pendingUsername
+      ) {
+        try {
+          const usernameResponse = await saveUsername(accessToken, {
+            username: pendingUsername,
+          });
+          setCurrentUser(usernameResponse.profile);
+          await storeAuthSession(accessToken, usernameResponse.profile);
+          setUsernameError(null);
+        } catch (error) {
+          setUsernameError(
+            error instanceof Error
+              ? error.message
+              : "That username could not be claimed. Pick another one to continue.",
+          );
+        }
+      }
       const { coachName } = await redeemCodeWithFallback(code);
       unlockAppAfterCoachingRedeem(currentUser?.id);
       trackCommunityJoined({
@@ -4660,6 +4685,7 @@ export default function App() {
   }, [
     accessToken,
     currentUser?.id,
+    currentUser?.username,
     redeemCodeWithFallback,
     loadCoachingMe,
     refetchCoachingHubAsync,
@@ -9130,7 +9156,11 @@ export default function App() {
       if (!code) {
         return;
       }
-      await storePendingClaimCode(code);
+      const username = parseClaimUsernameFromUrl(url);
+      await storePendingClaimCode(code, username);
+      if (username) {
+        setProposedUsername(username);
+      }
       if (accessToken) {
         void redeemPendingClaimCode();
       }
@@ -9144,6 +9174,14 @@ export default function App() {
     });
     return () => subscription.remove();
   }, [accessToken, redeemPendingClaimCode]);
+
+  useEffect(() => {
+    void readPendingClaimUsername().then((username) => {
+      if (username) {
+        setProposedUsername(username);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     if (!accessToken || !isAuthReady) {
@@ -12157,6 +12195,10 @@ export default function App() {
       setIsFitnessProfileVisible(false);
       return true;
     }
+    if (debugOnboardingIndex != null) {
+      setDebugOnboardingIndex(null);
+      return true;
+    }
     if (isSettingsVisible) {
       setIsSettingsVisible(false);
       return true;
@@ -12202,6 +12244,7 @@ export default function App() {
     coachingCodeEntryVisible,
     coachingHubImmersive,
     currentUser,
+    debugOnboardingIndex,
     handleCoachingCodeBack,
     handleBackFromCommunityJoin,
     handleBackFromInstagramOnboarding,
@@ -12699,6 +12742,7 @@ export default function App() {
                       onDeleteAccount={handleDeleteAccount}
                       onManageSubscription={handleManageSubscription}
                       onEditOnboarding={() => setIsFitnessProfileVisible(true)}
+                      onPreviewOnboarding={() => setDebugOnboardingIndex(2)}
                       onUpdateUsername={handleUpdateUsername}
                       usernameChangedAt={usernameChangedAt}
                       isDeletingAccount={isDeletingAccount}
@@ -12734,6 +12778,26 @@ export default function App() {
                       profile={currentUser}
                       themeMode={themeMode}
                       unitSystem={unitSystem}
+                    />
+                  </View>
+                ) : null}
+                {__DEV__ && debugOnboardingIndex != null && currentUser ? (
+                  <View style={styles.fullScreenOverlay}>
+                    <AuthLandingScreen
+                      activeIndex={debugOnboardingIndex}
+                      authMode="signup"
+                      initialFullName={currentUser.full_name}
+                      initialOnboardingPayload={onboardingReviewPayload}
+                      initialPhoneNumber={currentUser.phone ?? undefined}
+                      initialProposedUsername={currentUser.username}
+                      initialUsernameAvailable={Boolean(currentUser.username)}
+                      onAppleSignIn={() => undefined}
+                      onChangeIndex={setDebugOnboardingIndex}
+                      onCompleteReview={() => setDebugOnboardingIndex(null)}
+                      onCreateAccount={() => undefined}
+                      onLogin={() => undefined}
+                      onSelectMode={() => setDebugOnboardingIndex(null)}
+                      themeMode={themeMode}
                     />
                   </View>
                 ) : null}
@@ -12942,6 +13006,8 @@ export default function App() {
             error={authError}
             initialFullName={authPrefillFullName}
             initialPhoneNumber={authPrefillPhone}
+            initialProposedUsername={proposedUsername}
+            initialUsernameAvailable={Boolean(proposedUsername)}
             isAppleSubmitting={authSubmittingMode === "apple"}
             isGoogleSubmitting={authSubmittingMode === "google"}
             isEmailSubmitting={authSubmittingMode === "email"}
