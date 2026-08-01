@@ -8,7 +8,7 @@ import re
 from datetime import date, timedelta
 from typing import Any, Dict, List, Mapping, Optional
 
-from app.services import coaching_programs, supabase_db
+from app.services import coaching_programs, swim_program, supabase_db
 from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -53,6 +53,13 @@ def coaching_workout_description(
     return f"Your coach {first} gave you this · {meta_right}"
 
 
+def _is_schedulable_workout(workout: Mapping[str, Any]) -> bool:
+    """Lift days need exercises; swim days keep exercises empty on purpose."""
+    if swim_program.is_swim_workout(workout):
+        return True
+    return bool(workout.get("exercises"))
+
+
 def coaching_workout_to_plan(
     workout: Mapping[str, Any],
     *,
@@ -60,6 +67,32 @@ def coaching_workout_to_plan(
     week_number: int,
 ) -> Dict[str, Any]:
     """Convert a coaching_programs week workout into a FitFo workout_plan."""
+    title = str(workout.get("name") or f"Week {week_number} session").strip()
+    coach_note = str(workout.get("note")).strip() if workout.get("note") else None
+
+    if swim_program.is_swim_workout(workout):
+        swim = swim_program.swim_payload(workout) or {}
+        distance = swim.get("total_distance")
+        unit = "m" if swim.get("unit") == "m" else "yd"
+        minutes = int(swim.get("estimated_minutes") or 45)
+        meta_bits: List[str] = []
+        if isinstance(distance, (int, float)) and distance > 0:
+            meta_bits.append(f"{int(distance):,} {unit}")
+        if minutes > 0:
+            meta_bits.append(f"{minutes} min")
+        return {
+            "title": title,
+            "workout_type": "swim",
+            "estimated_minutes": max(20, min(150, minutes)),
+            "muscle_groups": [],
+            "equipment": [],
+            "blocks": [{"name": title, "exercises": []}],
+            "notes": f"{program_name} · Week {week_number}",
+            "coach_note": coach_note,
+            "swim": swim,
+            "meta_left": " · ".join(meta_bits) if meta_bits else "Swim session",
+        }
+
     exercises = []
     for row in workout.get("exercises") or []:
         if not isinstance(row, dict):
@@ -77,8 +110,6 @@ def coaching_workout_to_plan(
                 "notes": (str(row.get("notes")).strip() if row.get("notes") else None),
             }
         )
-    title = str(workout.get("name") or f"Week {week_number} session").strip()
-    coach_note = str(workout.get("note")).strip() if workout.get("note") else None
     return {
         "title": title,
         "workout_type": "hypertrophy",
@@ -258,7 +289,9 @@ def schedule_program_week(
     week_index = min(week_number, len(weeks)) - 1
     week = weeks[week_index] if isinstance(weeks[week_index], dict) else {}
     workouts = [
-        w for w in (week.get("workouts") or []) if isinstance(w, dict) and (w.get("exercises") or [])
+        w
+        for w in (week.get("workouts") or [])
+        if isinstance(w, dict) and _is_schedulable_workout(w)
     ]
     if not workouts:
         return []
@@ -305,6 +338,10 @@ def schedule_program_week(
         )
         day_num = _training_day_number(workout, index)
         meta_right = f"Week {week_number} · Day {day_num}"
+        meta_left = str(
+            plan.get("meta_left")
+            or f"{len(plan['blocks'][0]['exercises'])} exercises"
+        )
         row = supabase_db.create_scheduled_workout(
             profile_id,
             scheduled_for=scheduled_for.isoformat(),
@@ -313,7 +350,7 @@ def schedule_program_week(
             description=coaching_workout_description(
                 coach_name, meta_right=meta_right
             ),
-            meta_left=f"{len(plan['blocks'][0]['exercises'])} exercises",
+            meta_left=meta_left,
             meta_right=meta_right,
             badge_label=COACHING_BADGE_LABEL,
             workout_plan=plan,

@@ -285,13 +285,22 @@ def submit_swim_intake(
 # ── Session logs ──────────────────────────────────────────────────────────
 
 
+SESSION_STATUSES = ("completed", "modified", "partial", "skipped")
+
+
+def normalize_session_status(value: Any) -> str:
+    """Completion status for a logged session. Unknown/absent reads completed."""
+    status = str(value or "").strip().lower()
+    return status if status in SESSION_STATUSES else "completed"
+
+
 def log_swim_session(
     client_id: str,
     body: Mapping[str, Any],
     *,
     program_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Record post-session recommended-vs-actual RPE, notes and volume."""
+    """Record post-session status, recommended-vs-actual RPE, notes and volume."""
 
     def _num(value: Any, lo: float, hi: float) -> Optional[float]:
         try:
@@ -299,25 +308,33 @@ def log_swim_session(
         except (TypeError, ValueError):
             return None
 
+    status = normalize_session_status(body.get("status"))
+    skipped = status == "skipped"
+
     record: Dict[str, Any] = {
         "client_id": client_id,
         "program_id": program_id,
         "week": int(body.get("week") or 1),
         "day": int(body.get("day") or 1),
+        "status": status,
         "session_name": str(body.get("session_name") or "").strip() or None,
+        # A missed session has no effort or volume to report — null them so a
+        # re-log over an earlier entry can't leave stale numbers behind.
         "recommended_rpe": _num(body.get("recommended_rpe"), 1, 10),
-        "actual_rpe": _num(body.get("actual_rpe"), 1, 10),
+        "actual_rpe": None if skipped else _num(body.get("actual_rpe"), 1, 10),
+        "completed_distance": None,
+        "distance_unit": None,
         "notes": str(body.get("notes") or "").strip() or None,
         "completed_at": datetime.now(timezone.utc).isoformat(),
     }
     distance = body.get("completed_distance")
-    if distance is not None:
+    if not skipped and distance is not None:
         try:
             record["completed_distance"] = max(0, int(distance))
         except (TypeError, ValueError):
             pass
     unit = str(body.get("distance_unit") or "").lower()
-    if unit in ("yd", "m"):
+    if not skipped and unit in ("yd", "m"):
         record["distance_unit"] = unit
 
     supa = get_coaching_supabase()
@@ -345,18 +362,33 @@ def log_swim_session(
     return rows[0] if rows else record
 
 
+_LOG_COLS = (
+    "id, program_id, week, day, session_name, recommended_rpe, actual_rpe, "
+    "completed_distance, distance_unit, notes, completed_at"
+)
+# ``status`` ships in 236_swim_session_log_status.sql. Selected behind a
+# fallback so an unapplied migration degrades to "completed" rather than
+# breaking the plan screen.
+_LOG_COLS_WITH_STATUS = f"{_LOG_COLS}, status"
+
+
 def list_swim_session_logs(client_id: str, *, limit: int = 30) -> List[Dict[str, Any]]:
-    return (
-        get_coaching_supabase()
-        .table("coaching_swim_session_logs")
-        .select(
-            "id, program_id, week, day, session_name, recommended_rpe, actual_rpe, "
-            "completed_distance, distance_unit, notes, completed_at"
-        )
-        .eq("client_id", client_id)
-        .order("completed_at", desc=True)
-        .limit(limit)
-        .execute()
-        .data
-        or []
-    )
+    supa = get_coaching_supabase()
+    rows: List[Dict[str, Any]] = []
+    for cols in (_LOG_COLS_WITH_STATUS, _LOG_COLS):
+        try:
+            rows = (
+                supa.table("coaching_swim_session_logs")
+                .select(cols)
+                .eq("client_id", client_id)
+                .order("completed_at", desc=True)
+                .limit(limit)
+                .execute()
+                .data
+                or []
+            )
+            break
+        except Exception:  # noqa: BLE001
+            if cols == _LOG_COLS:
+                raise
+    return [{**row, "status": normalize_session_status(row.get("status"))} for row in rows]

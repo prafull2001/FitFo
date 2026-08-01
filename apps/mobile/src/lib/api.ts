@@ -2045,7 +2045,7 @@ export interface ClientDailyDashboard {
   } | null;
   today_workout: {
     state: "ready" | "completed" | "rest" | "unavailable" | "continue" | "locked" | string;
-    kind?: "workout" | "cardio" | "recovery" | string | null;
+    kind?: "workout" | "cardio" | "recovery" | "swim" | string | null;
     reason?: string | null;
     available_on?: string | null;
     workout?: {
@@ -2053,6 +2053,13 @@ export interface ClientDailyDashboard {
       day?: number | null;
       exercise_count?: number | null;
       focus?: string | null;
+      kind?: "swim" | string | null;
+      swim?: {
+        total_distance?: number | null;
+        unit?: string | null;
+        estimated_minutes?: number | null;
+        target_rpe?: number | null;
+      } | null;
     } | null;
     cardio?: {
       id?: string | null;

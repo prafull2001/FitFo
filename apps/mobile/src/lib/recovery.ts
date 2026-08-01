@@ -117,22 +117,93 @@ export const RECOVERY_STAGE_ORDER: readonly RecoveryStage[] = [
   "highlyFatigued",
 ] as const;
 
+/** 1 = fresh, 5 = extremely sore. Maps onto recovery stages for overrides. */
+export const SORENESS_LEVELS = [1, 2, 3, 4, 5] as const;
+export type SorenessLevel = (typeof SORENESS_LEVELS)[number];
+
+export interface SorenessLevelMeta {
+  label: string;
+  shortLabel: string;
+  stage: RecoveryStage;
+  color: string;
+}
+
+export const SORENESS_LEVEL_META: Record<SorenessLevel, SorenessLevelMeta> = {
+  1: {
+    label: "Not sore",
+    shortLabel: "Fresh",
+    stage: "ready",
+    color: RECOVERY_STAGE_META.ready.color,
+  },
+  2: {
+    label: "Slightly sore",
+    shortLabel: "Mild",
+    stage: "trainable",
+    color: RECOVERY_STAGE_META.trainable.color,
+  },
+  3: {
+    label: "Sore",
+    shortLabel: "Sore",
+    stage: "recovering",
+    color: RECOVERY_STAGE_META.recovering.color,
+  },
+  4: {
+    label: "Very sore",
+    shortLabel: "Very sore",
+    stage: "highlyFatigued",
+    color: RECOVERY_STAGE_META.highlyFatigued.color,
+  },
+  5: {
+    label: "Extremely sore",
+    shortLabel: "Extreme",
+    stage: "highlyFatigued",
+    color: RECOVERY_STAGE_META.highlyFatigued.color,
+  },
+};
+
+export function stageToSorenessLevel(stage: RecoveryStage): SorenessLevel {
+  switch (stage) {
+    case "ready":
+      return 1;
+    case "trainable":
+      return 2;
+    case "recovering":
+      return 3;
+    case "highlyFatigued":
+      return 4;
+  }
+}
+
+export function sorenessLevelToStage(level: SorenessLevel): RecoveryStage {
+  return SORENESS_LEVEL_META[level].stage;
+}
+
+/**
+ * Representative fatigue score (0-100) for a manually selected soreness level.
+ * Levels 4 and 5 both land in highlyFatigued, with 5 pushed higher in-band.
+ */
+export function representativeFatigueForSoreness(level: SorenessLevel): number {
+  switch (level) {
+    case 1:
+      return 0;
+    case 2:
+      return 37;
+    case 3:
+      return 65;
+    case 4:
+      return 85;
+    case 5:
+      return 95;
+  }
+}
+
 /**
  * Representative fatigue score (0-100) for a manually selected stage, set to
  * the middle of each stage's `classifyStageFromFatigue` band so the body map
  * color and progress bar read correctly for a user-set status.
  */
 export function representativeFatigueForStage(stage: RecoveryStage): number {
-  switch (stage) {
-    case "ready":
-      return 0;
-    case "trainable":
-      return 37;
-    case "recovering":
-      return 65;
-    case "highlyFatigued":
-      return 90;
-  }
+  return representativeFatigueForSoreness(stageToSorenessLevel(stage));
 }
 
 export type RecoveryConfidence = "high" | "medium" | "low" | "unknown";

@@ -12,7 +12,14 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from app.services import coaching_checkins, coaching_client, coaching_nutrition_service, supabase_db
+from app.services import (
+    coaching_checkins,
+    coaching_client,
+    coaching_nutrition_service,
+    coaching_program_schedule,
+    swim_program,
+    supabase_db,
+)
 from app.services.coaching_db import get_coaching_supabase
 from app.services.coaching_entitlements import require_entitlement
 
@@ -65,8 +72,72 @@ def _workout_weekday(workout: Mapping[str, Any]) -> Optional[int]:
 
 
 def _is_trainable(workout: Dict[str, Any]) -> bool:
+    # Swim sessions keep exercises[] empty on purpose and carry content under
+    # `swim`. Treat them as trainable so they don't resolve as rest days.
+    if swim_program.is_swim_workout(workout):
+        return True
     exercises = workout.get("exercises") or []
     return isinstance(exercises, list) and len(exercises) > 0
+
+
+def _program_week_anchor(
+    program: Optional[Mapping[str, Any]],
+    week_number: int,
+    *,
+    today: date,
+) -> date:
+    """Mirror ``schedule_program_week`` anchor math for packed Mon–Fri placement."""
+    start_raw = (program or {}).get("start_date")
+    if start_raw:
+        try:
+            start = date.fromisoformat(str(start_raw)[:10])
+            return start + timedelta(days=7 * max(0, week_number - 1))
+        except ValueError:
+            pass
+    if week_number > 1:
+        return today + timedelta(days=7 * (week_number - 1))
+    return today
+
+
+def _choose_packed_trainable_for_date(
+    workouts: List[Dict[str, Any]],
+    *,
+    anchor: date,
+    today: date,
+) -> Optional[Tuple[int, Dict[str, Any]]]:
+    """Match today to Mon–Fri packing used when weekday metadata is missing."""
+    trainable: List[Tuple[int, Dict[str, Any]]] = []
+    for idx, workout in enumerate(workouts):
+        if isinstance(workout, dict) and _is_trainable(workout):
+            trainable.append((idx, workout))
+    if not trainable:
+        return None
+    dates = coaching_program_schedule._next_dates(anchor, len(trainable))
+    for (idx, workout), scheduled_for in zip(trainable, dates):
+        if scheduled_for == today:
+            return idx, workout
+    return None
+
+
+def _workout_summary(workout: Dict[str, Any], *, day: int) -> Dict[str, Any]:
+    summary: Dict[str, Any] = {
+        "name": workout.get("name") or f"Day {day}",
+        "day": day,
+        "exercise_count": len(workout.get("exercises") or []),
+        "focus": workout.get("focus") or workout.get("notes"),
+    }
+    if swim_program.is_swim_workout(workout):
+        swim = swim_program.swim_payload(workout) or {}
+        summary["kind"] = "swim"
+        summary["exercise_count"] = len(swim.get("blocks") or [])
+        summary["focus"] = summary.get("focus") or swim.get("rationale")
+        summary["swim"] = {
+            "total_distance": swim.get("total_distance"),
+            "unit": swim.get("unit") or "yd",
+            "estimated_minutes": swim.get("estimated_minutes"),
+            "target_rpe": swim.get("target_rpe"),
+        }
+    return summary
 
 
 def _normalize_workout_name(value: Any) -> str:
@@ -218,6 +289,19 @@ def resolve_today_workout(
     if chosen is None and calendar_key in by_key:
         chosen = by_key[calendar_key]
 
+    # Swim weeks often omit weekday metadata and keep exercises[]. Without a
+    # calendar row, fall back to the same Mon–Fri packing the scheduler uses.
+    if (
+        chosen is None
+        and not uses_weekday_meta
+        and swim_program.is_swim_program(program)
+    ):
+        chosen = _choose_packed_trainable_for_date(
+            [w for w in workouts if isinstance(w, dict)],
+            anchor=_program_week_anchor(program, week_number, today=today_d),
+            today=today_d,
+        )
+
     # No lift booked today — do not "catch up" to the next unfinished session.
     # Cardio / recovery are layered on in enrich_today_focus.
     if chosen is None:
@@ -235,12 +319,8 @@ def resolve_today_workout(
     idx, workout = chosen
     day = _workout_day(workout, idx)
     phase = week.get("theme") or week.get("label")
-    summary = {
-        "name": workout.get("name") or f"Day {day}",
-        "day": day,
-        "exercise_count": len(workout.get("exercises") or []),
-        "focus": workout.get("focus") or workout.get("notes"),
-    }
+    summary = _workout_summary(workout, day=day)
+    workout_kind = "swim" if swim_program.is_swim_workout(workout) else "workout"
 
     if not _is_trainable(workout):
         return {
@@ -263,7 +343,7 @@ def resolve_today_workout(
     if completed:
         return {
             "state": "completed",
-            "kind": "workout",
+            "kind": workout_kind,
             "reason": None,
             "workout": summary,
             "week_number": week_number,
@@ -274,7 +354,7 @@ def resolve_today_workout(
 
     return {
         "state": "ready",
-        "kind": "workout",
+        "kind": workout_kind,
         "reason": None,
         "workout": summary,
         "week_number": week_number,
@@ -375,12 +455,14 @@ def enrich_today_focus(
     phase = out.get("phase")
     week_number = out.get("week_number") or current_week
 
-    if state in {"ready", "continue"} and out.get("kind") != "cardio":
+    if state in {"ready", "continue"} and out.get("kind") not in {"cardio", "swim"}:
         out["kind"] = "workout"
+        return out
+    if state in {"ready", "continue"} and out.get("kind") == "swim":
         return out
 
     # Locked future lift still allows today's cardio to surface as the action.
-    if state == "locked" and out.get("kind") != "cardio":
+    if state == "locked" and out.get("kind") not in {"cardio", "swim"}:
         out["kind"] = "workout"
 
     cardio = _cardio_session_for_weekday(program, week_number, today_d.weekday())
@@ -394,6 +476,9 @@ def enrich_today_focus(
 
     lift_done = state == "completed"
     lift_idle = state in {"rest", "unavailable", "locked"} or not state
+    # Completed/ready swim owns the day; don't replace it with cardio.
+    if out.get("kind") == "swim" and state in {"ready", "continue", "completed", "locked"}:
+        return out
 
     if cardio and not cardio_done and (lift_idle or lift_done):
         modality = str(cardio["modality"])
@@ -416,7 +501,8 @@ def enrich_today_focus(
         }
 
     if lift_done:
-        out["kind"] = "workout"
+        if out.get("kind") != "swim":
+            out["kind"] = "workout"
         if cardio:
             out["cardio"] = {**cardio, "completed": True}
         return out
@@ -521,14 +607,10 @@ def _workout_summary_for_day(
             continue
         if not _is_trainable(workout):
             return None
-        return {
-            "name": workout.get("name") or f"Day {day}",
-            "day": day,
-            "exercise_count": len(workout.get("exercises") or []),
-            "focus": workout.get("focus") or workout.get("notes"),
-            "phase": week.get("theme") or week.get("label"),
-            "week_number": safe_week,
-        }
+        summary = _workout_summary(workout, day=day)
+        summary["phase"] = week.get("theme") or week.get("label")
+        summary["week_number"] = safe_week
+        return summary
     return None
 
 
@@ -789,6 +871,13 @@ def resolve_next_action(
             "key": "start_cardio",
             "label": "Start cardio",
             "subtitle": f"{name}" + (f" · {mins} min" if mins else ""),
+        }
+    if state == "ready" and kind == "swim":
+        name = (today_workout.get("workout") or {}).get("name") or "today's swim"
+        return {
+            "key": "start_swim",
+            "label": "Start swim",
+            "subtitle": str(name),
         }
     if state == "ready":
         name = (today_workout.get("workout") or {}).get("name") or "today's workout"

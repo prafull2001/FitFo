@@ -81,6 +81,12 @@ import {
   type GeneratedQuickStartWorkout,
   type QuickStartWorkoutType,
 } from "../lib/quickStart/workoutGenerator";
+import {
+  isSwimProgram,
+  resolveSwimSessionForDate,
+  swimDistanceLabel,
+  swimSessionSubtitle,
+} from "../lib/swimProgram";
 
 interface SavedWorkoutsScreenProps {
   activeWorkout?: ActiveSessionPreview | null;
@@ -1094,12 +1100,16 @@ type HomeDailyPlanTask = {
 
 function ProgramDailyPlanCard({
   dateLabel,
+  loggingRestDay = false,
+  onLogRestDay,
   programName,
   tasks,
   theme,
   weekNumber,
 }: {
   dateLabel: string;
+  loggingRestDay?: boolean;
+  onLogRestDay?: () => void;
   programName?: string | null;
   tasks: HomeDailyPlanTask[];
   theme: ReturnType<typeof getTheme>;
@@ -1107,7 +1117,10 @@ function ProgramDailyPlanCard({
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
-  const primaryTask = tasks.find((task) => task.state === "attention") ?? null;
+  // Orange UP NEXT is workout-only. Nutrition/cardio stay in the grid below.
+  const workoutTask = tasks.find((task) => task.key === "workout") ?? null;
+  const primaryTask =
+    workoutTask && workoutTask.state === "attention" ? workoutTask : null;
   const remainingTasks = primaryTask
     ? tasks.filter((task) => task.key !== primaryTask.key)
     : tasks;
@@ -1286,14 +1299,14 @@ function ProgramDailyPlanCard({
             </View>
           </LinearGradient>
         </Pressable>
-      ) : (
+      ) : workoutTask?.state === "done" ? (
         <View style={styles.dailyPlanAllDone}>
           <View style={styles.dailyPlanAllDoneIcon}>
             <Ionicons color={theme.colors.success} name="checkmark" size={18} />
           </View>
           <Text style={styles.dailyPlanAllDoneText}>You&apos;re on track today</Text>
         </View>
-      )}
+      ) : null}
 
       <View style={styles.dailyPlanTaskGrid}>
         {remainingTasks.length >= 2 ? (
@@ -1313,6 +1326,32 @@ function ProgramDailyPlanCard({
           remainingTasks.map((task) => renderTask(task, { wide: true }))
         )}
       </View>
+
+      {onLogRestDay ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Log rest day"
+          accessibilityState={{ disabled: loggingRestDay }}
+          disabled={loggingRestDay}
+          onPress={onLogRestDay}
+          style={({ pressed }) => [
+            styles.dailyPlanRestDayButton,
+            pressed && !loggingRestDay
+              ? styles.dailyPlanRestDayButtonPressed
+              : null,
+            loggingRestDay ? styles.dailyPlanRestDayButtonDisabled : null,
+          ]}
+        >
+          <Ionicons
+            color={theme.colors.textSecondary}
+            name="moon-outline"
+            size={15}
+          />
+          <Text style={styles.dailyPlanRestDayButtonLabel}>
+            {loggingRestDay ? "Logging rest day…" : "Log rest day"}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -2206,16 +2245,38 @@ export function SavedWorkoutsScreen({
     }
 
     const focus = dailyDashboard?.today_workout ?? null;
-    const focusIsWorkout = !focus?.kind || focus.kind === "workout";
+    const currentWeekNumber = Math.max(1, Number(coachingMe?.current_week) || 1);
+    const todaySwimFromProgram =
+      isSwimProgram(coachingMe?.program)
+        ? resolveSwimSessionForDate({
+            program: coachingMe?.program,
+            weekNumber: currentWeekNumber,
+          })
+        : null;
+    const focusIsSwim =
+      focus?.kind === "swim" ||
+      focus?.workout?.kind === "swim" ||
+      Boolean(focus?.workout?.swim);
+    const focusIsWorkout =
+      !focus?.kind || focus.kind === "workout" || focusIsSwim;
+    const swimWorkout =
+      focusIsSwim && focus?.state !== "rest" && focus?.state !== "unavailable"
+        ? null
+        : todaySwimFromProgram?.workout ?? null;
+    const hasSwimToday =
+      Boolean(focusIsSwim && focus && ["ready", "continue", "completed", "locked"].includes(focus.state)) ||
+      Boolean(swimWorkout);
     const workoutIsDone =
       Boolean(todayStrengthCompletedWorkout) ||
       Boolean(focusIsWorkout && focus?.state === "completed");
     const workoutIsRest =
       !activeWorkout &&
       !workoutIsDone &&
+      !hasSwimToday &&
       Boolean(focus?.state === "rest" || focus?.kind === "recovery");
     const workoutNeedsAttention =
       Boolean(activeWorkout || todayScheduledWorkout) ||
+      Boolean(hasSwimToday && !workoutIsDone) ||
       Boolean(
         focusIsWorkout &&
           focus &&
@@ -2223,8 +2284,31 @@ export function SavedWorkoutsScreen({
       );
     const hasWorkoutQueued =
       Boolean(activeWorkout || todayScheduledWorkout) ||
+      Boolean(hasSwimToday) ||
       Boolean(focusIsWorkout && focus?.workout);
+    const swimDetailFromFocus = focus?.workout?.swim
+      ? [
+          swimDistanceLabel(
+            focus.workout.swim.total_distance,
+            focus.workout.swim.unit,
+          ),
+          focus.workout.swim.estimated_minutes
+            ? `${focus.workout.swim.estimated_minutes} min`
+            : "",
+          focus.workout.swim.target_rpe != null
+            ? `RPE ${focus.workout.swim.target_rpe}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
+    const swimDetailFromProgram = swimWorkout
+      ? swimSessionSubtitle(swimWorkout)
+      : "";
     const workoutName = activeWorkout?.title
+      || (hasSwimToday
+        ? focus?.workout?.name || swimWorkout?.name || "Swim session"
+        : null)
       || focus?.workout?.name
       || todayScheduledWorkout?.title
       || (workoutIsRest ? "Rest day" : "Start your workout");
@@ -2232,8 +2316,14 @@ export function SavedWorkoutsScreen({
       ? todayPrimaryAction.subtitle
       : workoutIsDone
         ? "Completed"
+        : hasSwimToday
+          ? swimDetailFromFocus ||
+            swimDetailFromProgram ||
+            (focus?.workout?.exercise_count
+              ? `${focus.workout.exercise_count} sets`
+              : "Open swim session")
         : workoutIsRest
-          ? "Recovery day — optional movement"
+          ? "Recovery day - optional movement"
           : focus?.workout?.exercise_count
             ? `${focus.workout.exercise_count} exercises`
             : todayScheduledWorkout
@@ -2303,7 +2393,6 @@ export function SavedWorkoutsScreen({
                 })
                 .join(" · ");
 
-    const currentWeekNumber = Math.max(1, Number(coachingMe?.current_week) || 1);
     const programWeek =
       coachingMe?.program?.weeks.find(
         (week) => Number(week.week) === currentWeekNumber,
@@ -2351,18 +2440,27 @@ export function SavedWorkoutsScreen({
     return [
       {
         detail: workoutDetail,
-        icon: activeWorkout ? "play" : "barbell-outline",
+        icon: activeWorkout
+          ? "play"
+          : workoutIsRest
+            ? "moon-outline"
+            : hasSwimToday
+              ? "water-outline"
+              : "barbell-outline",
         key: "workout",
         label: workoutName,
         onPress: activeWorkout
           ? onResumeWorkout
           : todayStrengthCompletedWorkout
             ? () => onOpenCompletedSession(todayStrengthCompletedWorkout)
-            : todayScheduledWorkout
-              ? () => onStartSession(todayScheduledWorkout)
-              : hasCoachingProgram && onOpenCoachingSection
-                ? () => onOpenCoachingSection("today")
-                : onAddWorkout,
+            : hasSwimToday && hasCoachingProgram && onOpenCoachingSection
+              ? () => onOpenCoachingSection("today")
+              : todayScheduledWorkout
+                ? () => onStartSession(todayScheduledWorkout)
+                : hasCoachingProgram && onOpenCoachingSection
+                  ? () => onOpenCoachingSection("today")
+                  : onAddWorkout,
+        // Rest days never own the orange UP NEXT - that slot is workout-only.
         state: workoutIsDone
           ? "done"
           : workoutIsRest
@@ -2585,6 +2683,12 @@ export function SavedWorkoutsScreen({
                 dateLabel={`${WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}, ${
                   MONTH_LABELS_LONG[selectedDateObject.getMonth()]
                 } ${selectedDateObject.getDate()}`}
+                loggingRestDay={loggingRestDay}
+                onLogRestDay={
+                  showLogRestDayButton && onLogRestDay
+                    ? confirmLogRestDay
+                    : undefined
+                }
                 programName={
                   dailyDashboard?.header?.program_name?.trim() ||
                   coachingMe?.program?.name?.trim() ||
@@ -2635,6 +2739,33 @@ export function SavedWorkoutsScreen({
               )
             ) : null}
 
+            {/* Outside the plan card: only when Today's plan isn't shown. */}
+            {showLogRestDayButton && onLogRestDay && !showDailyPlan ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Log rest day"
+                accessibilityState={{ disabled: loggingRestDay }}
+                disabled={loggingRestDay}
+                onPress={confirmLogRestDay}
+                style={({ pressed }) => [
+                  styles.logRestDayButton,
+                  pressed && !loggingRestDay
+                    ? styles.logRestDayButtonPressed
+                    : null,
+                  loggingRestDay ? styles.logRestDayButtonDisabled : null,
+                ]}
+              >
+                <Ionicons
+                  color={theme.colors.textPrimary}
+                  name="moon-outline"
+                  size={16}
+                />
+                <Text style={styles.logRestDayButtonLabel}>
+                  {loggingRestDay ? "Logging rest day…" : "Log rest day"}
+                </Text>
+              </Pressable>
+            ) : null}
+
           </View>
         </View>
       </View>
@@ -2674,32 +2805,6 @@ export function SavedWorkoutsScreen({
           hubBottomTab === "menu" ? styles.homeSectionsMenuDock : null,
         ]}
       >
-        {showLogRestDayButton && onLogRestDay ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Log rest day"
-            accessibilityState={{ disabled: loggingRestDay }}
-            disabled={loggingRestDay}
-            onPress={confirmLogRestDay}
-            style={({ pressed }) => [
-              styles.logRestDayButton,
-              pressed && !loggingRestDay
-                ? styles.logRestDayButtonPressed
-                : null,
-              loggingRestDay ? styles.logRestDayButtonDisabled : null,
-            ]}
-          >
-            <Ionicons
-              color={theme.colors.textPrimary}
-              name="moon-outline"
-              size={16}
-            />
-            <Text style={styles.logRestDayButtonLabel}>
-              {loggingRestDay ? "Logging rest day…" : "Log rest day"}
-            </Text>
-          </Pressable>
-        ) : null}
-
         <View style={styles.hubMenuControls}>
           <View style={styles.hubMenuTabs}>
             <HubBottomTabBar
@@ -2791,7 +2896,7 @@ export function SavedWorkoutsScreen({
                   <Ionicons
                     color={theme.colors.textSecondary}
                     name="calendar-outline"
-                    size={28}
+                    size={22}
                   />
                 </View>
                 <View style={styles.hubUpcomingEmptyCopy}>
@@ -2799,7 +2904,7 @@ export function SavedWorkoutsScreen({
                     Nothing upcoming
                   </Text>
                   <Text style={styles.hubUpcomingEmptyBody} numberOfLines={1}>
-                    Schedule any day — we&apos;ll keep it here.
+                    Schedule any day, we&apos;ll keep it here.
                   </Text>
                 </View>
                 <Pressable
@@ -2814,7 +2919,7 @@ export function SavedWorkoutsScreen({
                   <Ionicons
                     color={theme.colors.textPrimary}
                     name="add"
-                    size={18}
+                    size={16}
                   />
                   <Text style={styles.hubUpcomingEmptyButtonText}>
                     Schedule workout
@@ -3598,6 +3703,34 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
+    dailyPlanRestDayButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 7,
+      minHeight: 40,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.10)"
+          : theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark" ? "#161616" : theme.colors.surfaceMuted,
+    },
+    dailyPlanRestDayButtonPressed: {
+      opacity: 0.82,
+    },
+    dailyPlanRestDayButtonDisabled: {
+      opacity: 0.55,
+    },
+    dailyPlanRestDayButtonLabel: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 17,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
     dailyPlanTaskGrid: {
       flexDirection: "row",
       flexWrap: "wrap",
@@ -3914,21 +4047,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 10,
     },
     hubUpcomingEmpty: {
-      minHeight: 168,
+      minHeight: 132,
       alignItems: "center",
       justifyContent: "center",
-      gap: 14,
-      paddingHorizontal: 20,
-      paddingVertical: 28,
-      borderRadius: 22,
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 18,
+      borderRadius: 18,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
     },
     hubUpcomingEmptyIcon: {
-      width: 52,
-      height: 52,
-      borderRadius: 16,
+      width: 40,
+      height: 40,
+      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor:
@@ -3936,34 +4069,34 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubUpcomingEmptyCopy: {
       alignItems: "center",
-      gap: 6,
-      maxWidth: 280,
+      gap: 4,
+      maxWidth: 260,
     },
     hubUpcomingEmptyTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 17,
-      lineHeight: 22,
+      fontSize: 15,
+      lineHeight: 20,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       textAlign: "center",
     },
     hubUpcomingEmptyBody: {
       color: theme.colors.textSecondary,
-      fontSize: 13,
-      lineHeight: 18,
+      fontSize: 12,
+      lineHeight: 16,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       textAlign: "center",
     },
     hubUpcomingEmptyButton: {
-      marginTop: 4,
-      minHeight: 46,
+      marginTop: 2,
+      minHeight: 38,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 8,
-      paddingHorizontal: 18,
-      borderRadius: 14,
+      gap: 6,
+      paddingHorizontal: 14,
+      borderRadius: 12,
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? "rgba(255,255,255,0.14)" : theme.colors.borderSoft,
       backgroundColor:
@@ -3974,8 +4107,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubUpcomingEmptyButtonText: {
       color: theme.colors.textPrimary,
-      fontSize: 14,
-      lineHeight: 18,
+      fontSize: 13,
+      lineHeight: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },

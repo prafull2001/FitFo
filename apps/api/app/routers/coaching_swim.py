@@ -44,6 +44,9 @@ class SwimIntakeRequest(BaseModel):
 class SwimSessionLogRequest(BaseModel):
     week: int = Field(ge=1)
     day: int = Field(ge=1)
+    #: completed | modified | partial | skipped. Absent reads as completed so
+    #: older app builds keep logging exactly as they did.
+    status: Optional[str] = None
     session_name: Optional[str] = None
     recommended_rpe: Optional[float] = Field(default=None, ge=1, le=10)
     actual_rpe: Optional[float] = Field(default=None, ge=1, le=10)

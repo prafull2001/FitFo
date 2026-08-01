@@ -96,6 +96,97 @@ export function resolveSwimSessionToStart({
   return { workout: byDay ?? sessions[0], weekNumber: index + 1 };
 }
 
+function startOfLocalDay(value: Date): Date {
+  return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+}
+
+function addDays(value: Date, days: number): Date {
+  const next = new Date(value);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+/** Mon–Fri packing used when swim sessions have no weekday metadata. */
+function nextWeekdayTrainingDates(anchor: Date, count: number): Date[] {
+  const dates: Date[] = [];
+  let cursor = startOfLocalDay(anchor);
+  while (dates.length < count) {
+    const day = cursor.getDay(); // 0=Sun … 6=Sat
+    if (day >= 1 && day <= 5) {
+      dates.push(new Date(cursor));
+    }
+    cursor = addDays(cursor, 1);
+    if ((cursor.getTime() - anchor.getTime()) / 86400000 > count * 4) {
+      break;
+    }
+  }
+  while (dates.length < count) {
+    dates.push(addDays(startOfLocalDay(anchor), dates.length));
+  }
+  return dates.slice(0, count);
+}
+
+function programWeekAnchor(
+  program: CoachingProgram,
+  weekNumber: number,
+  today: Date,
+): Date {
+  const startRaw = program.start_date;
+  if (startRaw) {
+    const parsed = new Date(`${String(startRaw).slice(0, 10)}T12:00:00`);
+    if (!Number.isNaN(parsed.getTime())) {
+      return addDays(startOfLocalDay(parsed), 7 * Math.max(0, weekNumber - 1));
+    }
+  }
+  if (weekNumber > 1) {
+    return addDays(startOfLocalDay(today), 7 * (weekNumber - 1));
+  }
+  return startOfLocalDay(today);
+}
+
+/**
+ * Swim session scheduled for a calendar day. Prefers explicit weekday, else the
+ * same Mon–Fri packing the backend calendar sync uses.
+ */
+export function resolveSwimSessionForDate({
+  program,
+  weekNumber,
+  onDate = new Date(),
+}: {
+  program: CoachingProgram | null | undefined;
+  weekNumber: number;
+  onDate?: Date;
+}): { workout: CoachingProgramWorkout; weekNumber: number } | null {
+  const weeks = program?.weeks ?? [];
+  if (!weeks.length || !isSwimProgram(program)) return null;
+  const index = Math.max(0, Math.min(weeks.length, weekNumber) - 1);
+  const sessions = swimSessionsForWeek(weeks[index]);
+  if (!sessions.length) return null;
+
+  const today = startOfLocalDay(onDate);
+  const todayWeekday = (today.getDay() + 6) % 7; // Mon=0
+  const byWeekday = sessions.find((session) => {
+    const wd = session.weekday;
+    return typeof wd === "number" && wd === todayWeekday;
+  });
+  if (byWeekday) {
+    return { workout: byWeekday, weekNumber: index + 1 };
+  }
+
+  const hasWeekdayMeta = sessions.some((session) => typeof session.weekday === "number");
+  if (hasWeekdayMeta) {
+    return null;
+  }
+
+  const anchor = programWeekAnchor(program, index + 1, today);
+  const dates = nextWeekdayTrainingDates(anchor, sessions.length);
+  const matchIndex = dates.findIndex(
+    (date) => startOfLocalDay(date).getTime() === today.getTime(),
+  );
+  if (matchIndex < 0) return null;
+  return { workout: sessions[matchIndex], weekNumber: index + 1 };
+}
+
 // ── Display helpers ───────────────────────────────────────────────────────
 
 export function swimDistanceLabel(

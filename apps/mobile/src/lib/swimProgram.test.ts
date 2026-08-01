@@ -3,6 +3,7 @@ import {
   isSwimProgram,
   isSwimWorkout,
   normalizeSport,
+  resolveSwimSessionForDate,
   resolveSwimSessionToStart,
   swimDistanceLabel,
   swimPayload,
@@ -197,6 +198,57 @@ describe("resolveSwimSessionToStart", () => {
     ).toBe("Endurance");
     expect(
       resolveSwimSessionToStart({ program, weekNumber: 1 })?.workout.name,
+    ).toBe("Threshold");
+  });
+});
+
+describe("resolveSwimSessionForDate", () => {
+  it("packs the first swim session onto the program start weekday", () => {
+    const program: CoachingProgram = {
+      ...swimProgram,
+      start_date: "2026-07-31",
+    };
+    expect(
+      resolveSwimSessionForDate({
+        program,
+        weekNumber: 1,
+        onDate: new Date(2026, 6, 31),
+      })?.workout.name,
+    ).toBe("Threshold");
+  });
+
+  it("returns null on a packed rest day", () => {
+    const program: CoachingProgram = {
+      ...swimProgram,
+      start_date: "2026-07-27", // Monday → session on Mon only
+    };
+    expect(
+      resolveSwimSessionForDate({
+        program,
+        weekNumber: 1,
+        onDate: new Date(2026, 6, 31), // Friday
+      }),
+    ).toBeNull();
+  });
+
+  it("prefers explicit weekday metadata", () => {
+    const program: CoachingProgram = {
+      ...swimProgram,
+      start_date: "2026-07-27",
+      weeks: [
+        {
+          week: 1,
+          status: "generated",
+          workouts: [{ ...swimSession, weekday: 4 }], // Friday
+        },
+      ],
+    };
+    expect(
+      resolveSwimSessionForDate({
+        program,
+        weekNumber: 1,
+        onDate: new Date(2026, 6, 31),
+      })?.workout.name,
     ).toBe("Threshold");
   });
 });

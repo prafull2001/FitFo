@@ -35,6 +35,8 @@ export interface SwimSessionLog {
   program_id?: string | null;
   week: number;
   day: number;
+  /** completed | modified | partial | skipped. Absent reads as completed. */
+  status?: string | null;
   session_name?: string | null;
   recommended_rpe?: number | null;
   actual_rpe?: number | null;
@@ -72,6 +74,7 @@ export async function logSwimSession(
   body: {
     week: number;
     day: number;
+    status?: string;
     session_name?: string;
     recommended_rpe?: number;
     actual_rpe?: number;

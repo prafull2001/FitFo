@@ -8,18 +8,10 @@
  * swim-shaped callbacks have to be threaded through the shared lift props.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
-import { FitFoModal } from "../../lib/appInsets";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { isProgramWeekLocked, resolveTrainableProgramWeek } from "../../lib/coachingProgramPlan";
@@ -35,19 +27,23 @@ import {
 import {
   getSwimIntake,
   listSwimSessionLogs,
-  logSwimSession,
   submitSwimIntake,
   type SwimIntakeRow,
   type SwimIntakeSubmission,
   type SwimSessionLog,
 } from "../../lib/swimApi";
-import type { CoachingProgram, CoachingProgramWorkout } from "../../types";
+import {
+  normalizeLogStatus,
+  rpeVerdict,
+  rpeVerdictLabel,
+  statusLabel,
+} from "../../lib/swimSessionLog";
+import type { CoachingProgram } from "../../types";
 import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
 import { HubDetailBackNav } from "../HubDetailBackNav";
 import { COACHING_PAGE, coachingCardBorder } from "../coaching/coachingTabStyles";
 import { SwimIntakeCard } from "../coaching/SwimIntakeCard";
-
-const RPE_SCALE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+import { SwimSessionLogFlow, type SwimLogTarget } from "./SwimSessionLogFlow";
 
 interface SwimPlanScreenProps {
   accessToken: string;
@@ -80,10 +76,7 @@ export function SwimPlanScreen({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [intakeCompleted, setIntakeCompleted] = useState<boolean | null>(null);
   const [logs, setLogs] = useState<SwimSessionLog[]>([]);
-  const [logTarget, setLogTarget] = useState<{
-    workout: CoachingProgramWorkout;
-    weekNumber: number;
-  } | null>(null);
+  const [logTarget, setLogTarget] = useState<SwimLogTarget | null>(null);
 
   const weeks = program?.weeks ?? [];
   const resolved = useMemo(
@@ -95,9 +88,48 @@ export function SwimPlanScreen({
   const unit = useMemo(() => swimProgramUnit(program), [program]);
   const weekVolume = useMemo(() => swimWeekVolume(week), [week]);
 
-  const loggedKeys = useMemo(
-    () => new Set(logs.map((log) => `${log.week}:${log.day}`)),
+  const logsByKey = useMemo(
+    () => new Map(logs.map((log) => [`${log.week}:${log.day}`, log])),
     [logs],
+  );
+  const loggedKeys = useMemo(() => new Set(logsByKey.keys()), [logsByKey]);
+
+  const loggedStatus = useCallback(
+    (key: string) => normalizeLogStatus(logsByKey.get(key)?.status),
+    [logsByKey],
+  );
+
+  /** Replaces the prescription line once a session has been logged. */
+  const loggedSummary = useCallback(
+    (key: string) => {
+      const log = logsByKey.get(key);
+      if (!log) return "";
+      const status = normalizeLogStatus(log.status);
+      if (status === "skipped") return "Missed";
+      const parts = [statusLabel(status)];
+      if (log.actual_rpe != null) parts.push(`RPE ${log.actual_rpe}`);
+      if (log.completed_distance) {
+        parts.push(swimDistanceLabel(log.completed_distance, log.distance_unit));
+      }
+      return parts.filter(Boolean).join(" · ");
+    },
+    [logsByKey],
+  );
+
+  /** Expanded view: how the logged effort compared to the prescription. */
+  const loggedDetail = useCallback(
+    (key: string) => {
+      const log = logsByKey.get(key);
+      if (!log) return "";
+      if (normalizeLogStatus(log.status) === "skipped") {
+        return log.notes ? `Missed — "${log.notes}"` : "Logged as missed.";
+      }
+      const verdict = rpeVerdict(log.actual_rpe ?? null, log.recommended_rpe ?? null);
+      const parts = [rpeVerdictLabel(verdict)].filter(Boolean);
+      if (log.notes) parts.push(`"${log.notes}"`);
+      return parts.join(" · ");
+    },
+    [logsByKey],
   );
 
   const loadIntake = useCallback(async (): Promise<SwimIntakeRow | null> => {
@@ -255,15 +287,32 @@ export function SwimPlanScreen({
               <Pressable style={styles.sessionHead} onPress={() => toggle(key)}>
                 <View style={[styles.sessionDay, done && styles.sessionDayDone]}>
                   {done ? (
-                    <Ionicons name="checkmark" size={17} color={theme.colors.background} />
+                    <Ionicons
+                      name={loggedStatus(key) === "skipped" ? "remove" : "checkmark"}
+                      size={17}
+                      color={theme.colors.background}
+                    />
                   ) : (
                     <Text style={styles.sessionDayText}>{day}</Text>
                   )}
                 </View>
                 <View style={styles.sessionTitleBlock}>
                   <Text style={styles.sessionTitle}>{workout.name}</Text>
-                  <Text style={styles.sessionSub}>{swimSessionSubtitle(workout)}</Text>
+                  <Text style={styles.sessionSub}>
+                    {done ? loggedSummary(key) : swimSessionSubtitle(workout)}
+                  </Text>
                 </View>
+                {/* Logging is reachable without expanding — the session list is
+                    the screen people come back to after a swim. */}
+                <Pressable
+                  style={[styles.rowLog, done && styles.rowLogDone]}
+                  hitSlop={8}
+                  onPress={() => setLogTarget({ workout, weekNumber: resolved.displayWeek })}
+                >
+                  <Text style={[styles.rowLogText, done && styles.rowLogTextDone]}>
+                    {done ? "Edit" : "Log"}
+                  </Text>
+                </Pressable>
                 <Ionicons
                   name={isOpen ? "chevron-up" : "chevron-down"}
                   size={18}
@@ -310,6 +359,10 @@ export function SwimPlanScreen({
                       {done ? "Edit my log" : "Log this session"}
                     </Text>
                   </Pressable>
+
+                  {done ? (
+                    <Text style={styles.loggedNote}>{loggedDetail(key)}</Text>
+                  ) : null}
                 </View>
               ) : null}
             </View>
@@ -317,15 +370,14 @@ export function SwimPlanScreen({
         })}
       </ScrollView>
 
-      <SwimSessionLogSheet
+      <SwimSessionLogFlow
         accessToken={accessToken}
         themeMode={themeMode}
         target={logTarget}
         existing={
           logTarget
-            ? logs.find(
-                (l) =>
-                  l.week === logTarget.weekNumber && l.day === (logTarget.workout.day ?? 1),
+            ? logsByKey.get(
+                `${logTarget.weekNumber}:${logTarget.workout.day ?? 1}`,
               ) ?? null
             : null
         }
@@ -336,147 +388,6 @@ export function SwimPlanScreen({
         }}
       />
     </>
-  );
-}
-
-/** Post-session logger: recommended vs actual RPE, volume and notes. */
-function SwimSessionLogSheet({
-  accessToken,
-  themeMode,
-  target,
-  existing,
-  onClose,
-  onSaved,
-}: {
-  accessToken: string;
-  themeMode: ThemeMode;
-  target: { workout: CoachingProgramWorkout; weekNumber: number } | null;
-  existing: SwimSessionLog | null;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const theme = getTheme(themeMode);
-  const styles = useMemo(() => createStyles(theme), [theme]);
-  const swim = swimPayload(target?.workout);
-  const recommended = swim?.target_rpe ?? null;
-  const prescribedDistance = swim?.total_distance ?? null;
-
-  const [actualRpe, setActualRpe] = useState<number | null>(null);
-  const [distance, setDistance] = useState("");
-  const [notes, setNotes] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Reset to the existing log (or the prescribed defaults) each time it opens.
-  useEffect(() => {
-    if (!target) return;
-    setActualRpe(existing?.actual_rpe ?? null);
-    setDistance(
-      existing?.completed_distance != null
-        ? String(existing.completed_distance)
-        : prescribedDistance
-          ? String(prescribedDistance)
-          : "",
-    );
-    setNotes(existing?.notes ?? "");
-    setError(null);
-  }, [target, existing, prescribedDistance]);
-
-  const save = useCallback(async () => {
-    if (!target) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const parsed = Number.parseInt(distance, 10);
-      await logSwimSession(accessToken, {
-        week: target.weekNumber,
-        day: target.workout.day ?? 1,
-        session_name: target.workout.name,
-        ...(recommended != null ? { recommended_rpe: recommended } : {}),
-        ...(actualRpe != null ? { actual_rpe: actualRpe } : {}),
-        ...(Number.isFinite(parsed) && parsed > 0 ? { completed_distance: parsed } : {}),
-        ...(swim?.unit ? { distance_unit: swim.unit } : {}),
-        ...(notes.trim() ? { notes: notes.trim() } : {}),
-      });
-      onSaved();
-    } catch {
-      setError("Couldn't save. Check your connection and try again.");
-    } finally {
-      setSaving(false);
-    }
-  }, [accessToken, actualRpe, distance, notes, onSaved, recommended, swim?.unit, target]);
-
-  return (
-    <FitFoModal visible={Boolean(target)} animationType="slide" onRequestClose={onClose}>
-      <ScrollView contentContainerStyle={styles.sheet}>
-        <View style={styles.sheetHead}>
-          <Text style={styles.sheetTitle}>{target?.workout.name ?? "Session"}</Text>
-          <Pressable onPress={onClose} hitSlop={10}>
-            <Ionicons name="close" size={22} color={theme.colors.textMuted} />
-          </Pressable>
-        </View>
-
-        <Text style={styles.sheetLabel}>How hard did it feel?</Text>
-        {recommended != null ? (
-          <Text style={styles.sheetHint}>Prescribed RPE {recommended}</Text>
-        ) : null}
-        <View style={styles.rpeRow}>
-          {RPE_SCALE.map((value) => {
-            const on = actualRpe === value;
-            return (
-              <Pressable
-                key={value}
-                style={[
-                  styles.rpe,
-                  on && styles.rpeOn,
-                  recommended === value && !on && styles.rpeTarget,
-                ]}
-                onPress={() => setActualRpe(value)}
-              >
-                <Text style={[styles.rpeText, on && styles.rpeTextOn]}>{value}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Text style={styles.sheetLabel}>
-          Distance completed{swim?.unit ? ` (${swim.unit})` : ""}
-        </Text>
-        <TextInput
-          style={styles.sheetInput}
-          value={distance}
-          onChangeText={setDistance}
-          keyboardType="number-pad"
-          placeholder="Optional"
-          placeholderTextColor={theme.colors.textMuted}
-        />
-
-        <Text style={styles.sheetLabel}>Notes for your coach</Text>
-        <TextInput
-          style={[styles.sheetInput, styles.sheetTextarea]}
-          value={notes}
-          onChangeText={setNotes}
-          placeholder="How did it go? Anything that felt off?"
-          placeholderTextColor={theme.colors.textMuted}
-          multiline
-          maxLength={2000}
-        />
-
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-
-        <Pressable
-          style={[styles.logBtn, styles.sheetSave, saving && styles.logBtnDisabled]}
-          disabled={saving}
-          onPress={save}
-        >
-          {saving ? (
-            <ActivityIndicator color={theme.colors.background} size="small" />
-          ) : (
-            <Text style={styles.logBtnText}>Save session</Text>
-          )}
-        </Pressable>
-      </ScrollView>
-    </FitFoModal>
   );
 }
 
@@ -552,6 +463,27 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     sessionTitle: { fontFamily: F.bold, fontSize: 15, color: theme.colors.textPrimary },
     sessionSub: { fontFamily: F.medium, fontSize: 11.5, color: theme.colors.textMuted },
 
+    /** Row-level log affordance so the flow is one tap from the session list. */
+    rowLog: {
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+      paddingVertical: 7,
+      paddingHorizontal: 15,
+    },
+    rowLogDone: {
+      backgroundColor: "transparent",
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    rowLogText: { fontFamily: F.bold, fontSize: 12.5, color: theme.colors.background },
+    rowLogTextDone: { color: theme.colors.textSecondary },
+    loggedNote: {
+      fontFamily: F.medium,
+      fontSize: 12.5,
+      lineHeight: 18,
+      color: theme.colors.textSecondary,
+    },
+
     sessionBody: {
       paddingHorizontal: COACHING_PAGE.cardPad,
       paddingBottom: COACHING_PAGE.cardPad,
@@ -615,7 +547,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
     },
-    logBtnDisabled: { opacity: 0.5 },
     logBtnText: { fontFamily: F.bold, fontSize: 14, color: theme.colors.background },
     logBtnTextDone: { color: theme.colors.textPrimary },
 
@@ -648,60 +579,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     emptyBtnText: { fontFamily: F.semiBold, fontSize: 13, color: theme.colors.textPrimary },
 
-    sheet: {
-      padding: 20,
-      paddingBottom: 48,
-      gap: 10,
-      backgroundColor: theme.colors.background,
-      flexGrow: 1,
-    },
-    sheetHead: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 12,
-      marginBottom: 6,
-    },
-    sheetTitle: { flex: 1, fontFamily: F.bold, fontSize: 19, color: theme.colors.textPrimary },
-    sheetLabel: {
-      fontFamily: F.bold,
-      fontSize: 10.5,
-      letterSpacing: 0.9,
-      textTransform: "uppercase",
-      color: theme.colors.textMuted,
-      marginTop: 12,
-    },
-    sheetHint: { fontFamily: F.medium, fontSize: 12, color: theme.colors.textSecondary },
-    sheetInput: {
-      fontFamily: F.medium,
-      fontSize: 15,
-      color: theme.colors.textPrimary,
-      backgroundColor: theme.colors.surface,
-      borderRadius: COACHING_PAGE.btnRadius,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      paddingHorizontal: 12,
-      paddingVertical: 11,
-    },
-    sheetTextarea: { minHeight: 96, textAlignVertical: "top" },
-    sheetSave: { marginTop: 22 },
 
-    rpeRow: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-    rpe: {
-      width: 40,
-      height: 40,
-      borderRadius: 10,
-      alignItems: "center",
-      justifyContent: "center",
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-    },
-    rpeOn: { backgroundColor: theme.colors.primary, borderColor: theme.colors.primary },
-    /** Dashed outline marks the RPE the session was written for. */
-    rpeTarget: { borderColor: theme.colors.primary, borderStyle: "dashed" },
-    rpeText: { fontFamily: F.bold, fontSize: 14, color: theme.colors.textPrimary },
-    rpeTextOn: { color: theme.colors.background },
 
-    error: { fontFamily: F.medium, fontSize: 12.5, color: "#E07B6A", marginTop: 8 },
   });
 }
