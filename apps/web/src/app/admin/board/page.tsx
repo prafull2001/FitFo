@@ -4,10 +4,7 @@ import type { ReactNode } from "react";
 import { Suspense, useCallback, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import {
-  AdminPageHeader,
-  ADMIN_PAGE_MAIN_WIDE_CLASS,
-} from "@/components/admin/AdminPageHeader";
+import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { BOARD_TABS, BoardToolbar } from "@/components/admin/board/BoardChrome";
 import { SkeletonBlock } from "@/components/admin/board/primitives";
 import { ChurnSection } from "@/components/admin/board/sections/ChurnSection";
@@ -104,12 +101,13 @@ function BoardContent() {
 
 export default function AdminBoardPage() {
   return (
-    <main className={ADMIN_PAGE_MAIN_WIDE_CLASS}>
+    <main className="mx-auto max-w-[1800px] px-4 py-6 sm:px-6 lg:px-10">
       <AdminPageHeader
+        compact
         title="Data"
-        description="One page for the whole company — board metrics, coaching ops, PostHog, and per-user lookups. Each metric shows its prior-period delta and definition."
+        description="The whole company on one page. Every metric carries its prior-period delta and a written definition."
       />
-      <div className="mt-8">
+      <div className="mt-4">
         <Suspense fallback={<SkeletonBlock rows={6} />}>
           <BoardContent />
         </Suspense>
