@@ -175,9 +175,12 @@ MERGE_TAGS: Tuple[Dict[str, str], ...] = (
     {"tag": "email", "label": "Email address", "fallback": ""},
     {"tag": "coach_name", "label": "Coach name", "fallback": "your coach"},
     {"tag": "brand_name", "label": "Brand name", "fallback": "FitFo"},
+    {"tag": "coach_photo", "label": "Coach photo URL", "fallback": ""},
     {"tag": "promo_code", "label": "Promo code", "fallback": ""},
     {"tag": "discount", "label": "Discount (e.g. 25%)", "fallback": ""},
     {"tag": "trial_days", "label": "Trial length in days", "fallback": ""},
+    {"tag": "price", "label": "List price (e.g. $124.99)", "fallback": ""},
+    {"tag": "discounted_price", "label": "Price after this step's discount", "fallback": ""},
     {"tag": "cta_url", "label": "Call-to-action link", "fallback": ""},
     {"tag": "unsubscribe_url", "label": "Unsubscribe link", "fallback": ""},
     {"tag": "preferences_url", "label": "Email preferences link", "fallback": ""},
@@ -265,6 +268,13 @@ def _render_text(block: Dict[str, Any], theme: Dict[str, Any]) -> str:
 
 
 def _render_image(block: Dict[str, Any], theme: Dict[str, Any]) -> str:
+    # ``url`` has already been through _merge_blocks by the time a block
+    # reaches any renderer (see render_html), so a ``{{coach_photo}}`` url has
+    # already become a real photo URL or the tag's documented empty fallback —
+    # never the literal "{{coach_photo}}" text. That ordering is what lets a
+    # coach with no photo on file drop this block entirely instead of leaving
+    # a broken-image icon or an empty box: _safe_url("") is "", and an empty
+    # src renders nothing at all.
     src = _safe_url(block.get("url"))
     if not src:
         return ""
@@ -409,6 +419,38 @@ def _render_promo(block: Dict[str, Any], theme: Dict[str, Any]) -> str:
     if not code and not headline:
         return ""
     accent = _esc(block.get("accent") or theme["accent"])
+
+    # Optional price line, the migrated old drip's "$124.99 -> $93.74 first
+    # month" card. Off by default (``show_price`` unset) so every promo block
+    # that predates this feature renders exactly as before. ``price`` and
+    # ``discounted_price`` are ordinary block fields, filled in by the editor
+    # with the {{price}}/{{discounted_price}} merge tags — like ``code`` above,
+    # they arrive here already resolved to real dollar strings, because merge
+    # tags are applied to the whole block document before any block renders
+    # (see _merge_blocks). No discount (the two strings match) drops the
+    # strike-through rather than showing the same price crossed out against
+    # itself.
+    price_html = ""
+    if block.get("show_price"):
+        full_price = str(block.get("price") or "").strip()
+        discounted_price = str(block.get("discounted_price") or "").strip()
+        if discounted_price and full_price and full_price != discounted_price:
+            price_html = (
+                f'<p style="margin:10px 0 12px;font-family:{theme["font_family"]};font-size:15px;'
+                f'line-height:1.5;color:{_esc(theme["muted_color"])}">'
+                f'<span style="text-decoration:line-through;color:{_esc(theme["muted_color"])}">'
+                f"{_esc(full_price)}</span>&nbsp;&nbsp;"
+                f'<span style="font-size:26px;font-weight:800;letter-spacing:-.02em;'
+                f'color:{_esc(theme["text_color"])}">{_esc(discounted_price)}</span>'
+                f'<span style="color:{_esc(theme["muted_color"])};font-size:13px;"> first month</span></p>'
+            )
+        elif discounted_price:
+            price_html = (
+                f'<p style="margin:10px 0 12px;font-family:{theme["font_family"]};font-size:26px;'
+                f'font-weight:800;letter-spacing:-.02em;color:{_esc(theme["text_color"])}">'
+                f"{_esc(discounted_price)}</p>"
+            )
+
     code_html = (
         f'<div style="margin:12px 0 0;padding:14px 18px;border:2px dashed {accent};'
         f'border-radius:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;'
@@ -427,7 +469,7 @@ def _render_promo(block: Dict[str, Any], theme: Dict[str, Any]) -> str:
         f'<tr><td align="center" bgcolor="#fafafa" style="background:#fafafa;'
         f'border-radius:{_px(theme["radius"], 14)}px;padding:22px">'
         f'<p style="margin:0;font-family:{theme["font_family"]};font-size:17px;font-weight:700;'
-        f'color:{_esc(theme["text_color"])}">{headline}</p>{code_html}{terms_html}'
+        f'color:{_esc(theme["text_color"])}">{headline}</p>{price_html}{code_html}{terms_html}'
         "</td></tr></table>"
     )
 

@@ -555,10 +555,22 @@ def enroll_contacts(
 
         tz = _contact_zone(campaign, contact)
         if mode == "event":
-            # Start at whichever reminder is still ahead of this registrant. A
-            # late signup skips straight to the ones that have not passed.
-            pending = _pending_event_steps(campaign, enabled, {}, contact, set(), now)
-            due = min(pending) if pending else now
+            # Due immediately, so the very next tick looks at this row and the
+            # registration confirmation goes out at once.
+            #
+            # This deliberately does NOT try to precompute the first reminder's
+            # time. The obvious version — seed next_due_at from the earliest
+            # still-pending event step — silently drops the confirmation, whose
+            # offset is NULL ("on registration") and therefore has no due time
+            # until an enrollment row exists to anchor it. next_due_at would
+            # then land on some later reminder, the tick would skip the row
+            # until then, and a registrant who signed up three days out would
+            # get their join link two days late.
+            #
+            # `_next_event_step` re-derives the correct next step from the real
+            # enrollment on every tick, so this value only decides *when we
+            # first look*, and the answer to that is always "now".
+            due = now
         elif mode == "evergreen":
             due = now
         else:
@@ -600,6 +612,87 @@ def enroll_contacts(
     return {"enrolled": enrolled, "skipped": skipped}
 
 
+def run_chaining(campaign: Dict[str, Any], *, limit: int = 500) -> Dict[str, Any]:
+    """Hand finished contacts to the next campaign in the chain.
+
+    The lead who reached day 31 without buying is the warmest lead we have;
+    chaining is what stops them falling off the end of the sequence and being
+    forgotten. ``chained_at`` is the guard — a completed enrollment is only
+    ever handed over once, however many ticks re-read it.
+    """
+    target_id = str(campaign.get("on_complete_campaign_id") or "").strip()
+    if not target_id:
+        return {"chained": 0}
+
+    target = marketing_campaigns.get_campaign(target_id)
+    if not target:
+        _LOG.warning(
+            "marketing: campaign %s chains to a campaign that no longer exists",
+            campaign.get("key"),
+        )
+        return {"chained": 0, "error": "target campaign missing"}
+
+    statuses = [
+        s for s in (campaign.get("chain_on_statuses") or ["completed"]) if str(s).strip()
+    ] or ["completed"]
+
+    finished = mdb.safe_page_rows(
+        mdb.T_ENROLLMENTS,
+        "id, contact_id, status",
+        filters=[
+            ("eq", "campaign_id", str(campaign["id"])),
+            ("is_", "chained_at", "null"),
+            ("in_", "status", statuses),
+        ],
+        max_rows=limit,
+    )
+    if not finished:
+        return {"chained": 0}
+
+    contact_ids = [str(r["contact_id"]) for r in finished if r.get("contact_id")]
+    outcome = enroll_contacts(
+        target,
+        contact_ids,
+        source=f"chain:{campaign.get('key')}",
+        actor="scheduler",
+    )
+
+    supa = get_supabase()
+    stamped = mdb.utc_now_iso()
+    for row in finished:
+        try:
+            supa.table(mdb.T_ENROLLMENTS).update({"chained_at": stamped}).eq(
+                "id", row["id"]
+            ).execute()
+        except Exception:
+            _LOG.warning("marketing: could not stamp chained_at on %s", row.get("id"))
+
+    # Record the provenance on the newly created rows so a chained enrollment
+    # is traceable back to the campaign that produced it.
+    try:
+        for chunk in mdb.chunks(contact_ids, 100):
+            supa.table(mdb.T_ENROLLMENTS).update(
+                {"chained_from_campaign_id": str(campaign["id"])}
+            ).eq("campaign_id", target_id).in_("contact_id", list(chunk)).is_(
+                "chained_from_campaign_id", "null"
+            ).execute()
+    except Exception:
+        _LOG.debug("marketing: could not stamp chain provenance", exc_info=True)
+
+    _LOG.info(
+        "marketing: chained %s contacts from %s to %s",
+        outcome.get("enrolled", 0),
+        campaign.get("key"),
+        target.get("key"),
+    )
+    return {
+        "chained": outcome.get("enrolled", 0),
+        "skipped": outcome.get("skipped", 0),
+        "considered": len(finished),
+        "target": target.get("key"),
+    }
+
+
 def sync_and_enroll(campaign: Dict[str, Any], *, actor: Optional[str] = None) -> Dict[str, Any]:
     """Refresh a campaign's lists from their sources, then enroll new members."""
     campaign_id = str(campaign["id"])
@@ -608,6 +701,17 @@ def sync_and_enroll(campaign: Dict[str, Any], *, actor: Optional[str] = None) ->
     lists = marketing_contacts.list_lists(campaign_id=campaign_id)
     for lst in lists:
         sources = lst.get("auto_sources") or []
+        if lst.get("segment_key") and campaign.get("auto_enroll"):
+            try:
+                summary["synced"][f"{lst['key']}:segment"] = marketing_contacts.sync_segment(
+                    list_id=str(lst["id"]),
+                    segment_key=str(lst["segment_key"]),
+                    segment_spec=lst.get("segment_spec") or {},
+                    channel=str(lst.get("segment_channel") or "email"),
+                    actor=actor,
+                )
+            except Exception:
+                _LOG.exception("marketing: segment sync failed for list %s", lst.get("key"))
         if sources and campaign.get("auto_enroll"):
             summary["synced"][lst["key"]] = marketing_contacts.sync_sources(
                 list_id=str(lst["id"]),
@@ -628,17 +732,37 @@ def sync_and_enroll(campaign: Dict[str, Any], *, actor: Optional[str] = None) ->
 # Rendering
 # ---------------------------------------------------------------------------
 
-def _coach_context(campaign: Dict[str, Any]) -> Dict[str, str]:
+def _coach_context(campaign: Dict[str, Any]) -> Dict[str, Any]:
+    """Coach identity + list price for merge tags, off one query.
+
+    ``{{coach_photo}}``/``{{price}}``/``{{discounted_price}}`` piggyback on the
+    same ``coaching_coaches`` row this already read for ``{{coach_name}}``/
+    ``{{brand_name}}`` rather than costing render_email a second query.
+    """
+    # Imported lazily, like the other coaching_lead_drip call sites in this
+    # module — pulling it in at module import time risks a circular import
+    # against the drip/marketing services that in turn touch this one.
+    from app.services import coaching_lead_drip
+
     coach_id = str(campaign.get("coach_id") or "").strip()
     if not coach_id:
+        # The platform-level Jacob & Nuno 2:1 funnel has no coaching_coaches
+        # row, so there is no photo and no founder_price_cents to read here.
+        # Falls back to the same constant coaching_lead_drip uses for the same
+        # funnel — imported rather than copied so the two figures can never
+        # drift apart.
         settings = campaign.get("settings") or {}
         return {
             "coach_name": str(settings.get("coach_name") or campaign.get("name") or "your coach"),
             "brand_name": str(settings.get("brand_name") or "FitFo"),
+            "coach_photo": "",
+            "price_cents": coaching_lead_drip._DEFAULT_PRICE_CENTS,
         }
     try:
         row = mdb.fetch_one(
-            "coaching_coaches", "name, brand_name, handle", filters=[("eq", "id", coach_id)]
+            "coaching_coaches",
+            "name, brand_name, handle, photo_url, founder_price_cents",
+            filters=[("eq", "id", coach_id)],
         )
     except Exception:
         row = None
@@ -646,7 +770,23 @@ def _coach_context(campaign: Dict[str, Any]) -> Dict[str, str]:
     return {
         "coach_name": str(row.get("name") or row.get("brand_name") or "your coach"),
         "brand_name": str(row.get("brand_name") or row.get("name") or "FitFo"),
+        "coach_photo": str(row.get("photo_url") or ""),
+        # founder_price_cents is nullable even on a real coach row, so this
+        # falls back the same way the coach has no row at all.
+        "price_cents": row.get("founder_price_cents") or coaching_lead_drip._DEFAULT_PRICE_CENTS,
     }
+
+
+def _money(cents: Any) -> str:
+    """Cents -> a display price like ``$124.99``. Empty when there is nothing to show.
+
+    Never a literal "None" or an exception on bad input — a merge tag that
+    fails to resolve is a blank line in an email, not a 500 mid-send.
+    """
+    value = mdb.coerce_int(cents)
+    if not value:
+        return ""
+    return f"${value / 100:,.2f}"
 
 
 def build_context(
@@ -660,17 +800,30 @@ def build_context(
     """Merge-tag values for one rendered message."""
     coach = _coach_context(campaign)
     token = unsubscribe_token or ""
+
+    # Same offer that resolves {{discount}}/{{promo_code}} above, so
+    # {{discounted_price}} can never disagree with the step's own promo code —
+    # both come from one call to marketing_promo.describe_offer/provision.
+    discount_pct = mdb.coerce_int(offer.get("discount_percent"), 0) or 0
+    price_cents = mdb.coerce_int(coach.get("price_cents"), 0) or 0
+    discounted_cents = (
+        round(price_cents * (100 - discount_pct) / 100) if discount_pct else price_cents
+    )
+
     return {
         "first_name": contact.get("first_name") or None,
         "full_name": contact.get("full_name") or contact.get("first_name") or None,
         "email": contact.get("email") or "",
         "coach_name": coach["coach_name"],
         "brand_name": coach["brand_name"],
+        "coach_photo": coach.get("coach_photo") or "",
         "campaign_name": campaign.get("name") or "",
         "step_number": step.get("step_index"),
         "promo_code": offer.get("code") or "",
         "discount": f"{offer.get('discount_percent')}%" if offer.get("discount_percent") else "",
         "trial_days": offer.get("trial_days") or "",
+        "price": _money(price_cents),
+        "discounted_price": _money(discounted_cents),
         "cta_url": offer.get("url") or "",
         "unsubscribe_url": marketing_tracking.unsubscribe_url(token) if token else "",
         "preferences_url": marketing_tracking.preferences_url(token) if token else "",
@@ -1222,6 +1375,16 @@ def run_campaign_tick(
 
     mode = schedule_mode(campaign)
     summary["mode"] = mode
+
+    # "Activate now, but hold the first send until Tuesday 9am." Without this
+    # check, activating a campaign is the same act as sending it, and the only
+    # way to schedule anything is for a person to be at a keyboard at the right
+    # moment.
+    scheduled_at = mdb.parse_utc(campaign.get("scheduled_at"))
+    if scheduled_at is not None and now < scheduled_at:
+        summary["scheduled_for"] = scheduled_at.isoformat()
+        summary["waiting_to_start"] = True
+        return summary
     if mode == "event":
         try:
             summary["attendance_stamped"] = sync_event_attendance(campaign)
@@ -1472,6 +1635,13 @@ def run_tick(*, limit: int = 200, dry_run: bool = False) -> Dict[str, Any]:
             sync_and_enroll(campaign, actor="scheduler")
         except Exception:
             _LOG.exception("marketing: sync failed for %s", campaign.get("key"))
+        try:
+            # Hand over anybody who finished since the last tick. Runs before
+            # the send pass so a chained contact can receive their first
+            # message in the same tick they were handed over.
+            run_chaining(campaign)
+        except Exception:
+            _LOG.exception("marketing: chaining failed for %s", campaign.get("key"))
         try:
             result = run_campaign_tick(campaign, limit=budget, dry_run=dry_run)
         except Exception:

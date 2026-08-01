@@ -255,13 +255,36 @@ def upsert_country_rate(payload: Dict[str, Any], *, actor: Optional[str] = None)
     return row
 
 
+def seeded_rate_map() -> Dict[str, Dict[str, Any]]:
+    """The built-in rate table, with no database access at all.
+
+    Exists so cost maths can be exercised — in tests, and in any environment
+    without a reachable database — without a network round trip. Every unit
+    test that touches pricing should pass this in explicitly rather than let
+    :func:`_rate_map` reach for Supabase.
+    """
+    return {
+        code: {
+            "country_code": code,
+            "country_name": name,
+            "dial_prefix": prefix,
+            "sms_usd": sms,
+            "mms_usd": mms,
+            "rcs_usd": rcs,
+            "carrier_fee_usd": fee,
+            "enabled": enabled,
+        }
+        for code, name, prefix, sms, mms, rcs, fee, enabled in _SEED_RATES
+    }
+
+
 def _rate_map() -> Dict[str, Dict[str, Any]]:
     try:
         rows = get_supabase().table(mdb.T_RATES).select("*").execute().data or []
     except Exception:
         rows = []
     if not rows:
-        rows = list_country_rates()
+        return seeded_rate_map()
     return {str(r.get("country_code") or "").upper(): r for r in rows}
 
 

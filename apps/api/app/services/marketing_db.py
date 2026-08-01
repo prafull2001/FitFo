@@ -24,7 +24,10 @@ from app.services.supabase_db import get_supabase, normalize_phone_number
 
 _LOG = logging.getLogger(__name__)
 
-MIGRATION_FILE = "235_marketing_engine.sql (then 236_marketing_modes.sql)"
+MIGRATION_FILE = (
+    "235_marketing_engine.sql, then 236_marketing_modes.sql, "
+    "237_marketing_chaining.sql and 238_marketing_workspace.sql"
+)
 
 # Table names, in one place so a rename is one edit.
 T_CAMPAIGNS = "marketing_campaigns"
@@ -42,6 +45,10 @@ T_USAGE = "marketing_daily_usage"
 T_TEST_RECIPIENTS = "marketing_test_recipients"
 T_SETTINGS = "marketing_settings"
 T_AUDIT = "marketing_audit_log"
+# 238 — the workspace tables: saved contact filters and the reusable
+# template library (see marketing_segments.py / marketing_template_library.py).
+T_SAVED_SEGMENTS = "marketing_saved_segments"
+T_EMAIL_TEMPLATES = "marketing_email_templates"
 
 PAGE_SIZE = 1000
 IN_CHUNK = 100

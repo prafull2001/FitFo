@@ -5,9 +5,12 @@ header via `require_coach`. GET or POST (the SPA uses both); `?client_id=` switc
 to the single-client deep dive.
 """
 
+import asyncio
+import contextlib
+import json
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 from fastapi import (
     APIRouter,
@@ -19,10 +22,11 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
+    Request,
     UploadFile,
     status,
 )
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.services import (
@@ -33,6 +37,7 @@ from app.services import (
     coaching_creator_brain,
     coaching_marketing_batches,
     coaching_nutrition_service,
+    coaching_precall,
     coaching_program_notes,
     coaching_nurture_drafts,
     coaching_reply_suggest,
@@ -2382,6 +2387,150 @@ def me_cohort(
         raise HTTPException(
             status_code=500, detail=f"me_cohort_handler_crash: {exc}"
         ) from exc
+
+
+_SSE_HEARTBEAT_SECONDS = 10.0
+_SSE_KEEPALIVE = b": keepalive\n\n"
+
+
+def _sse(event: str, data: Dict[str, Any]) -> bytes:
+    payload = json.dumps(
+        data,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return f"event: {event}\ndata: {payload}\n\n".encode("utf-8")
+
+
+@router.get("/precall-summary/stream")
+async def precall_summary_stream(
+    request: Request,
+    coach: Dict[str, Any] = Depends(require_coach),
+    client_id: str = Query(...),
+) -> StreamingResponse:
+    """Stream a fresh pre-call summary only while the caller is connected."""
+
+    async def event_stream() -> AsyncIterator[bytes]:
+        context_task: Optional[asyncio.Task[Any]] = None
+        next_token_task: Optional[asyncio.Task[str]] = None
+        token_iterator: Optional[AsyncIterator[str]] = None
+
+        try:
+            # Begin the SSE response before performing any database or OpenAI
+            # work. This prevents gateway first-byte timeouts.
+            yield b": connected\n\n"
+
+            # get_precall_context is synchronous and performs Supabase reads.
+            # Move it off the event loop so other requests and heartbeats
+            # continue while it runs.
+            context_task = asyncio.create_task(
+                asyncio.to_thread(
+                    coaching_precall.get_precall_context,
+                    coach,
+                    client_id,
+                )
+            )
+
+            while not context_task.done():
+                done, _ = await asyncio.wait(
+                    {context_task},
+                    timeout=_SSE_HEARTBEAT_SECONDS,
+                )
+
+                if not done:
+                    yield _SSE_KEEPALIVE
+
+            context = context_task.result()
+            context_task = None
+
+            if context is None:
+                yield _sse("error", {"detail": "client_not_found"})
+                return
+
+            # Do not initiate OpenAI after the browser has already disconnected.
+            if await request.is_disconnected():
+                return
+
+            token_iterator = (
+                coaching_precall
+                .stream_precall_summary(context)
+                .__aiter__()
+            )
+
+            while True:
+                next_token_task = asyncio.create_task(anext(token_iterator))
+
+                # OpenAI may take time before the first token or while retrying.
+                # Continue sending SSE heartbeats during that period.
+                while not next_token_task.done():
+                    done, _ = await asyncio.wait(
+                        {next_token_task},
+                        timeout=_SSE_HEARTBEAT_SECONDS,
+                    )
+
+                    if not done:
+                        yield _SSE_KEEPALIVE
+
+                try:
+                    token = next_token_task.result()
+                except StopAsyncIteration:
+                    break
+                finally:
+                    next_token_task = None
+
+                if token:
+                    yield _sse("chunk", {"text": token})
+
+            yield _sse("done", {})
+
+        except asyncio.CancelledError:
+            # The client/panel disconnected. Propagate cancellation so the
+            # pending httpx/OpenAI response stream is closed immediately.
+            raise
+
+        except SupabaseNotConfiguredError:
+            _LOG.exception(
+                "precall_summary_context_unavailable client_id=%s",
+                client_id,
+            )
+            yield _sse("error", {"detail": "service_unavailable"})
+
+        except Exception:
+            _LOG.exception(
+                "precall_summary_stream_failed client_id=%s",
+                client_id,
+            )
+            yield _sse(
+                "error",
+                {"detail": "summary_generation_failed"},
+            )
+
+        finally:
+            for task in (next_token_task, context_task):
+                if task is not None and not task.done():
+                    task.cancel()
+
+                    with contextlib.suppress(
+                        asyncio.CancelledError,
+                        Exception,
+                    ):
+                        await task
+
+            if token_iterator is not None:
+                close_iterator = getattr(token_iterator, "aclose", None)
+
+                if close_iterator is not None:
+                    with contextlib.suppress(Exception):
+                        await close_iterator()
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 # ─── Program / workout assignment ───────────────────────────────────────
