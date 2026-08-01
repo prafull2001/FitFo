@@ -20,8 +20,13 @@ import type {
   Enrollment,
   InboundMessage,
   InboxSummary,
+  LeadDripEnrollResult,
+  LeadDripStatus,
+  LeadDripTestSendResult,
+  LeadDripTickResult,
   LeadList,
   MarketingSettings,
+  MarketingSystemsOverview,
   MarketingTemplate,
   MessageStats,
   Overview,
@@ -118,6 +123,9 @@ const qs = (
 export const marketingApi = {
   // ---- overview / settings ------------------------------------------------
   overview: () => get<Overview>("/overview"),
+  // Every automated sender FitFo has, and whether it is actually running —
+  // see apps/api/app/services/marketing_systems.py for the full contract.
+  systems: () => get<MarketingSystemsOverview>("/systems"),
   settings: () => get<{ settings: MarketingSettings; defaults: MarketingSettings }>("/settings"),
   updateSettings: (body: Partial<MarketingSettings>) =>
     patch<{ settings: MarketingSettings }>("/settings", body),
@@ -332,6 +340,64 @@ export const marketingApi = {
     post<{ step: Step; template_id: string }>(`/templates/${id}/apply`, { step_id: stepId }),
   saveStepAsTemplate: (stepId: string, body: Record<string, unknown>) =>
     post<{ template: MarketingTemplate }>(`/steps/${stepId}/save-as-template`, body),
+};
+
+// ---------------------------------------------------------------------------
+// 31-day coaching lead drip — /api/admin/lead-drip/* (a separate FastAPI
+// router with its own tables, proxied outside /admin/marketing/*). Its own
+// small client rather than folding it into `request`/`marketingApi` above:
+// different base path, and `GET /preview/{day}` returns raw HTML rather than
+// JSON, which the shared `request()` helper doesn't need to know about.
+// ---------------------------------------------------------------------------
+
+const LEAD_DRIP_BASE = "/api/admin/lead-drip";
+
+async function leadDripRequest<T>(
+  path: string,
+  init?: { method?: string; body?: unknown; raw?: boolean },
+): Promise<T> {
+  const response = await fetch(`${LEAD_DRIP_BASE}${path}`, {
+    method: init?.method ?? "GET",
+    cache: "no-store",
+    headers: init?.body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  const text = await response.text();
+
+  if (!response.ok) {
+    let detail = `Request failed (${response.status})`;
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (parsed && typeof parsed === "object" && "detail" in parsed) {
+        detail = String((parsed as { detail: unknown }).detail);
+      }
+    } catch {
+      if (text) detail = text;
+    }
+    throw new ApiError(detail, response.status);
+  }
+
+  // `/preview/{day}` is an HTMLResponse — the caller asks for the raw body
+  // instead of a JSON parse.
+  if (init?.raw) return text as unknown as T;
+  if (!text) return null as unknown as T;
+  return JSON.parse(text) as T;
+}
+
+export const leadDripApi = {
+  status: () => leadDripRequest<LeadDripStatus>("/status"),
+  enroll: (limit: number) => leadDripRequest<LeadDripEnrollResult>("/enroll", { method: "POST", body: { limit } }),
+  tick: (body: { limit: number; dry_run: boolean }) =>
+    leadDripRequest<LeadDripTickResult>("/tick", { method: "POST", body }),
+  previewDay: (day: number, params: { coach_handle?: string; name?: string } = {}) =>
+    leadDripRequest<string>(`/preview/${day}${qs(params)}`, { raw: true }),
+  /**
+   * Send the sequence to one address for approval. `days` omitted means all 31.
+   * Sends real email from the server, so it works without a local Resend key,
+   * and enrolls nobody.
+   */
+  testSend: (body: { to: string; coach_handle?: string; days?: number[]; name?: string }) =>
+    leadDripRequest<LeadDripTestSendResult>("/test-send", { method: "POST", body }),
 };
 
 /** Blocks the editor can insert, with the shape each one starts as. */

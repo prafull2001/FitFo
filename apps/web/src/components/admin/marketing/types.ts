@@ -42,6 +42,7 @@ export type Block = {
   headline?: string;
   terms?: string;
   code?: string;
+  show_price?: boolean;
   author?: string;
   level?: number;
   size?: number;
@@ -133,6 +134,9 @@ export type Campaign = {
   sms_gap_hours: number;
   daily_budget_usd: number;
   max_messages_per_contact: number;
+  // 237 — hand a finished contact straight to the next campaign.
+  on_complete_campaign_id?: string | null;
+  chain_on_statuses: string[];
 };
 
 export type Step = {
@@ -598,4 +602,118 @@ export type ReportsOverview = {
   days: number;
   rows: CampaignReportRow[];
   by_creator: CreatorReportRow[];
+};
+
+// ---------------------------------------------------------------------------
+// Systems panel — GET /admin/marketing/systems
+// apps/api/app/services/marketing_systems.py
+// ---------------------------------------------------------------------------
+
+/** Free-text per system ("email", "sms", "email + sms", "dm", "push", ...) —
+ * not a closed union, since declared-but-unprobed systems can add new ones
+ * without a matching frontend change. */
+export type MarketingSystemChannel = string;
+
+/**
+ * Every field here is deliberate (see marketing_systems.py's module
+ * docstring). `enabled` is the tri-state the whole panel is built around:
+ * `true` = confirmed sending, `false` = confirmed blocked (see `blocked_by`
+ * for why), `null` = declared but not probed here — its real status only
+ * lives on its own page. `stats` values are `null` rather than `0`
+ * specifically to distinguish "confirmed zero" from "unknown, tables not
+ * deployed" — a null stat must never render as 0.
+ */
+export type MarketingSystem = {
+  key: string;
+  name: string;
+  what: string;
+  channel: MarketingSystemChannel;
+  scheduler_job: string;
+  interval: string;
+  kill_switch: string;
+  migration?: string;
+  tables_deployed: boolean | null;
+  enabled: boolean | null;
+  blocked_by: string[];
+  /** Per-system shape — the drip's `enrolled_total` / `by_status` /
+   * `emails_sent`, the engine's `active_campaigns` / `sends_total`, or `{}`
+   * for a declared-but-unprobed system. Not a fixed shape across systems, so
+   * read defensively and treat `null` as "unknown", never as zero. */
+  stats: Record<string, unknown>;
+  admin_path: string | null;
+  superseded_by?: string | null;
+  note?: string | null;
+};
+
+export type MarketingSystemsOverview = {
+  systems: MarketingSystem[];
+  scheduler_running: boolean;
+  summary: { total: number; confirmed_sending: number; confirmed_blocked: number };
+  note: string;
+};
+
+// ---------------------------------------------------------------------------
+// 31-day coaching lead drip proxy — /api/admin/lead-drip/* (admin_lead_drip.py)
+// A separate FastAPI router with its own tables and provider, reached through
+// its own proxy rather than /admin/marketing/* — see marketing_systems.py's
+// `superseded_by` note on why this and the campaigns engine must not both run
+// unattended against the same leads.
+// ---------------------------------------------------------------------------
+
+/** GET /status with no `email` — per-status counts across every enrolled lead. */
+export type LeadDripStatus = {
+  total: number;
+  by_status: Record<string, number>;
+  /** False when migration 232 has not been applied, so nothing can run yet. */
+  deployed?: boolean;
+  /** Human-readable reason when `deployed` is false. */
+  detail?: string | null;
+};
+
+/** POST /enroll — a scan of the lead tables for new, qualifying addresses. */
+export type LeadDripEnrollResult = {
+  candidates: number;
+  enrolled: number;
+  skipped_existing: number;
+  skipped_suppressed: number;
+  skipped_purchased: number;
+  skipped_invalid: number;
+  errors: number;
+};
+
+/** POST /tick — `dry_run: true` resolves what would send without writing or
+ * sending anything; `dry_run: false` is a real send. */
+/**
+ * Result of sending the drip to one address for approval.
+ *
+ * Not a dry run: these are real emails, just all aimed at one inbox and with
+ * nobody enrolled. It is how the sequence gets read end to end before any lead
+ * receives it, and it runs on the server, so it needs no local Resend key.
+ */
+export type LeadDripTestSendResult = {
+  to: string;
+  days: number[];
+  sent: number;
+  failed: number;
+  results: {
+    day: number;
+    status: "sent" | "failed";
+    provider_message_id?: string | null;
+    error?: string | null;
+  }[];
+};
+
+export type LeadDripTickResult = {
+  considered: number;
+  sent: number;
+  failed: number;
+  would_send: number;
+  skipped_not_due: number;
+  skipped_claimed_elsewhere: number;
+  unsubscribed: number;
+  converted: number;
+  completed: number;
+  state_failed: number;
+  errors: number;
+  dry_run: boolean;
 };

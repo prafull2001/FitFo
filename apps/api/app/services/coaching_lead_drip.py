@@ -304,6 +304,34 @@ def active_customer_emails() -> Set[str]:
     return _active_entitlement_emails(get_coaching_supabase())
 
 
+def funnels_owned_by_the_engine() -> Set[str]:
+    """Funnel keys already covered by an ACTIVE marketing-engine campaign.
+
+    This drip and the campaigns engine read the same two lead tables. If both
+    are live at once the same person is enrolled twice and receives two
+    different 31-day sequences from the same brand, which is the single worst
+    failure this system can produce and is invisible until someone complains.
+
+    So the engine wins wherever it is switched on: a funnel it actively owns is
+    skipped here. Draft and paused campaigns do not count, because they are not
+    sending, and treating them as owners would silently stop the drip while
+    nothing replaced it. Best-effort: if the engine's tables cannot be read we
+    return an empty set and the drip proceeds, since a missing engine is not a
+    reason to stop mailing.
+    """
+    try:
+        from app.services import marketing_campaigns
+
+        return {
+            str(c.get("funnel_key")).strip()
+            for c in marketing_campaigns.list_campaigns()
+            if str(c.get("status") or "") == "active" and str(c.get("funnel_key") or "").strip()
+        }
+    except Exception:
+        _LOG.info("coaching_lead_drip: could not read engine campaigns; not deferring")
+        return set()
+
+
 def _existing_funnel_keys(supa) -> Set[Tuple[str, str]]:
     rows = fetch_all_rows(lambda: supa.table(_STATE_TABLE).select("email, funnel_key"))
     out: Set[Tuple[str, str]] = set()
@@ -346,15 +374,20 @@ def enroll_pending_leads(*, limit: int = 500) -> Dict[str, Any]:
     a first-month discount reads as though we have no idea who they are. The
     narrow active-access test still runs before every individual send, to catch
     anyone who converts partway through the sequence.
+
+    Any funnel already owned by an active campaigns-engine campaign is skipped
+    outright — see :func:`funnels_owned_by_the_engine`.
     """
     supa = get_coaching_supabase()
     opted_out = _opted_out_emails(supa)
     purchased = _ever_customer_emails(supa)
     existing = _existing_funnel_keys(supa)
+    engine_funnels = funnels_owned_by_the_engine()
 
     summary: Dict[str, Any] = {
         "candidates": 0,
         "enrolled": 0,
+        "skipped_engine_owns_funnel": 0,
         "skipped_existing": 0,
         "skipped_suppressed": 0,
         "skipped_purchased": 0,
@@ -370,6 +403,9 @@ def enroll_pending_leads(*, limit: int = 500) -> Dict[str, Any]:
             summary["skipped_invalid"] += 1
             return
         funnel_key = _funnel_key(coach_id)
+        if funnel_key in engine_funnels:
+            summary["skipped_engine_owns_funnel"] += 1
+            return
         key = (email, funnel_key)
         if key in existing:
             summary["skipped_existing"] += 1
@@ -927,10 +963,26 @@ def drip_status(*, email: Optional[str] = None) -> Dict[str, Any]:
         return {"email": address, "found": bool(rows), "funnels": rows}
 
     counts: Dict[str, int] = {}
-    for row in fetch_all_rows(lambda: supa.table(_STATE_TABLE).select("status")):
-        status = str(row.get("status") or "unknown")
-        counts[status] = counts.get(status, 0) + 1
-    return {"total": sum(counts.values()), "by_status": counts}
+    try:
+        for row in fetch_all_rows(lambda: supa.table(_STATE_TABLE).select("status")):
+            status = str(row.get("status") or "unknown")
+            counts[status] = counts.get(status, 0) + 1
+    except Exception as exc:
+        # Almost always "migration 232 has not been applied yet". Report that as
+        # a state rather than a 500: the admin Systems tab exists precisely to
+        # answer "is this running?", and an error toast answers it far worse
+        # than an explicit "not deployed" does.
+        _LOG.info("coaching_lead_drip: state table unreadable (%s)", exc)
+        return {
+            "total": 0,
+            "by_status": {},
+            "deployed": False,
+            "detail": (
+                "coaching_lead_drip_state is missing. Apply migration "
+                "232_coaching_lead_drip.sql, then reload."
+            ),
+        }
+    return {"total": sum(counts.values()), "by_status": counts, "deployed": True, "detail": None}
 
 
 # ---------------------------------------------------------------------------

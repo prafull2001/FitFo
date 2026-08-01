@@ -248,6 +248,24 @@ Only a clean **completion** chains. Somebody who converted, unsubscribed, or har
 
 ---
 
+## 12a. "Is anything actually sending?" — the Systems tab
+
+Open **Campaigns → Systems**. It lists every automated sender FitFo has and gives each a hard verdict: **Sending**, **Blocked**, or **Not probed** — with the specific reasons spelled out.
+
+This tab exists because of a real failure. The 31-day coaching lead drip was built, its scheduler job was registered, and everyone believed it had been emailing 459 leads for weeks. It had sent nothing. Three things stopped it silently:
+
+1. Its migration (`232_coaching_lead_drip.sql`) was never applied, so its tables did not exist.
+2. The job returns immediately when `RESEND_API_KEY` is unset.
+3. **It had no UI at all** — the backend endpoints existed but no web proxy did, so `/api/admin/lead-drip/status` 404'd. "Is the drip running?" was unanswerable without SSH.
+
+Zero opt-outs across 459 leads was the giveaway: send fourteen thousand emails and somebody unsubscribes. Nobody had.
+
+The single loudest thing on that tab is `scheduler_running`. Only one replica runs the scheduler behind HAProxy, so a "no" can be normal — but it is also the most common reason an operator swears a campaign is on and nothing arrives.
+
+**Never trust "the campaign says active".** Active means configured. Sending means this tab says Sending.
+
+---
+
 ## 12b. Deploying this — the runbook
 
 Do these in order. Steps 1–3 change nothing a customer can see; nothing sends until step 6.

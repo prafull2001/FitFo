@@ -48,6 +48,7 @@ import { ReportsPanel } from "@/components/admin/marketing/ReportsPanel";
 import { SmsHealthPanel } from "@/components/admin/marketing/SmsHealthPanel";
 import { StepEditor } from "@/components/admin/marketing/StepEditor";
 import { SuppressionPanel } from "@/components/admin/marketing/SuppressionPanel";
+import { SystemsPanel } from "@/components/admin/marketing/SystemsPanel";
 import { TemplateGallery } from "@/components/admin/marketing/TemplateGallery";
 import { marketingApi } from "@/components/admin/marketing/api";
 import type {
@@ -84,6 +85,7 @@ type TabKey =
   | "suppression"
   | "sms"
   | "pricing"
+  | "systems"
   | "settings";
 
 const TABS: { key: TabKey; label: string; icon: typeof Megaphone }[] = [
@@ -97,6 +99,7 @@ const TABS: { key: TabKey; label: string; icon: typeof Megaphone }[] = [
   { key: "suppression", label: "Suppression", icon: ShieldBan },
   { key: "sms", label: "SMS health", icon: MessageSquareText },
   { key: "pricing", label: "Pricing", icon: DollarSign },
+  { key: "systems", label: "Systems", icon: Activity },
   { key: "settings", label: "Settings", icon: Settings2 },
 ];
 
@@ -554,6 +557,7 @@ function CampaignsDashboard() {
         ) : null}
         {tab === "sms" ? <SmsHealthPanel onError={pushError} onNotice={pushOk} /> : null}
         {tab === "pricing" ? <PricingPanel onError={pushError} onNotice={pushOk} /> : null}
+        {tab === "systems" ? <SystemsPanel onError={pushError} onNotice={pushOk} /> : null}
         {tab === "settings" ? (
           overview ? (
             <EngineSettingsPanel

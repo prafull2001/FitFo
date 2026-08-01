@@ -36,6 +36,34 @@ import { RefreshCw } from "lucide-react";
 
 type MarketingOptions = Awaited<ReturnType<typeof marketingApi.options>>;
 
+/** The four `CHAINABLE_STATUSES` marketing_campaigns.py accepts for
+ * `chain_on_statuses` — kept in sync with that list by hand, since the
+ * backend does not expose it as an /options entry. */
+const CHAIN_STATUS_OPTIONS: { value: string; label: string; hint: string }[] = [
+  {
+    value: "completed",
+    label: "Completed",
+    hint: "Finished every step in this campaign normally. The default, and almost always what you want checked.",
+  },
+  {
+    value: "converted",
+    label: "Converted",
+    hint: "Became a paying customer mid-sequence. Usually leave this off — a brand-new customer chained into a nurture rotation gets pitched what they just bought.",
+  },
+  {
+    value: "unsubscribed",
+    label: "Unsubscribed",
+    hint: "Opted out of this campaign.",
+  },
+  {
+    value: "failed",
+    label: "Failed",
+    hint: "Every send in this campaign bounced or errored.",
+  },
+];
+
+const CHAIN_RISK_STATUSES = new Set(["unsubscribed", "failed"]);
+
 const SCHEDULE_MODE_OPTIONS: { value: ScheduleMode; label: string; hint: string }[] = [
   {
     value: "sequence",
@@ -110,6 +138,9 @@ type Draft = {
   sms_gap_hours: number;
   daily_budget_usd: number;
   max_messages_per_contact: number;
+  // 237 — hand-off to the next campaign on completion.
+  on_complete_campaign_id: string;
+  chain_on_statuses: string[];
 };
 
 function toDraft(campaign: Campaign): Draft {
@@ -142,14 +173,20 @@ function toDraft(campaign: Campaign): Draft {
     sms_gap_hours: campaign.sms_gap_hours,
     daily_budget_usd: campaign.daily_budget_usd,
     max_messages_per_contact: campaign.max_messages_per_contact,
+    on_complete_campaign_id: campaign.on_complete_campaign_id ?? "",
+    chain_on_statuses:
+      campaign.chain_on_statuses && campaign.chain_on_statuses.length
+        ? [...campaign.chain_on_statuses]
+        : ["completed"],
   };
 }
 
 /**
- * `coach_id` and `event_session_id` are uuid foreign keys — an empty string
- * is not a valid uuid, so "no creator" / "no linked session" must go over the
- * wire as null rather than "". `event_at` needs the datetime-local -> UTC
- * conversion the draft's local-format string deferred until save.
+ * `coach_id`, `event_session_id` and `on_complete_campaign_id` are uuid
+ * foreign keys — an empty string is not a valid uuid, so "no creator" / "no
+ * linked session" / "nothing, just stop" must go over the wire as null
+ * rather than "". `event_at` needs the datetime-local -> UTC conversion the
+ * draft's local-format string deferred until save.
  */
 function buildCampaignPayload(draft: Draft): Record<string, unknown> {
   return {
@@ -157,6 +194,7 @@ function buildCampaignPayload(draft: Draft): Record<string, unknown> {
     coach_id: draft.coach_id || null,
     event_at: fromLocalInputValue(draft.event_at),
     event_session_id: draft.event_session_id || null,
+    on_complete_campaign_id: draft.on_complete_campaign_id || null,
   };
 }
 
@@ -195,6 +233,9 @@ export function CampaignSettingsPanel(props: {
   const [options, setOptions] = useState<MarketingOptions | null>(null);
   const [optionsError, setOptionsError] = useState(false);
 
+  const [chainTargets, setChainTargets] = useState<Campaign[] | null>(null);
+  const [chainTargetsError, setChainTargetsError] = useState(false);
+
   const [runBusy, setRunBusy] = useState<"dry" | "send" | "sync" | null>(null);
   const [dryRunResult, setDryRunResult] = useState<Record<string, unknown> | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
@@ -231,7 +272,41 @@ export function CampaignSettingsPanel(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Every other campaign, for the "when this finishes" picker — fetched once,
+  // same degrade-gracefully pattern as the creators/lead-sources fetch above.
+  // `includeArchived: true` so a campaign already chained to one that has
+  // since been archived still shows up correctly rather than looking blank.
+  useEffect(() => {
+    let cancelled = false;
+    marketingApi
+      .campaigns(true)
+      .then((res) => {
+        if (!cancelled) setChainTargets(res.campaigns);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setChainTargetsError(true);
+          onError(errorMessage(err, "Could not load campaigns to chain into."));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const leadSources = options?.lead_sources ?? [];
+
+  // Exclude the current campaign — chaining a campaign into itself would
+  // enroll every finisher right back in, forever.
+  const chainableCampaigns = useMemo(
+    () => (chainTargets ?? []).filter((c) => c.id !== campaign.id),
+    [chainTargets, campaign.id],
+  );
+  const chainTarget = useMemo(
+    () => chainableCampaigns.find((c) => c.id === draft.on_complete_campaign_id) ?? null,
+    [chainableCampaigns, draft.on_complete_campaign_id],
+  );
 
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(initial), [draft, initial]);
 
@@ -312,6 +387,15 @@ export function CampaignSettingsPanel(props: {
       auto_enroll_sources: d.auto_enroll_sources.includes(key)
         ? d.auto_enroll_sources.filter((k) => k !== key)
         : [...d.auto_enroll_sources, key],
+    }));
+  };
+
+  const toggleChainStatus = (value: string) => {
+    setDraft((d) => ({
+      ...d,
+      chain_on_statuses: d.chain_on_statuses.includes(value)
+        ? d.chain_on_statuses.filter((v) => v !== value)
+        : [...d.chain_on_statuses, value],
     }));
   };
 
@@ -885,6 +969,83 @@ export function CampaignSettingsPanel(props: {
             label="Stop on conversion"
             hint="Stop the sequence for anyone who becomes a paying customer mid-way."
           />
+        </div>
+      </Card>
+
+      {/* Chaining */}
+      <Card title="When this campaign finishes">
+        <div className="flex flex-col gap-3">
+          <Field
+            label="Then enroll them in"
+            hint="Hands a finished contact straight to another campaign — the standard case is a drip ending into the evergreen rotation, so nobody has to notice and move them by hand."
+          >
+            <Select
+              value={draft.on_complete_campaign_id}
+              onChange={(e) =>
+                setDraft((d) => ({ ...d, on_complete_campaign_id: e.target.value }))
+              }
+              disabled={chainTargetsError}
+            >
+              <option value="">Nothing, just stop</option>
+              {chainTargetsError ? (
+                <option value="" disabled>
+                  Could not load campaigns
+                </option>
+              ) : (
+                chainableCampaigns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} — {c.status}
+                  </option>
+                ))
+              )}
+            </Select>
+          </Field>
+
+          {chainTarget && (chainTarget.status === "draft" || chainTarget.status === "paused") ? (
+            <WarnNote>
+              {chainTarget.name} is currently {chainTarget.status}. Contacts will still be
+              enrolled into it when they chain over, but nothing will send until it is activated.
+            </WarnNote>
+          ) : null}
+
+          {draft.on_complete_campaign_id ? (
+            <div className="rounded-xl border border-border-soft px-3 py-2.5">
+              <span className={labelClass}>Chain on these outcomes</span>
+              <div className="mt-2 flex flex-col gap-1.5">
+                {CHAIN_STATUS_OPTIONS.map((opt) => (
+                  <label key={opt.value} className="flex items-start gap-2 text-sm text-text-secondary">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={draft.chain_on_statuses.includes(opt.value)}
+                      onChange={() => toggleChainStatus(opt.value)}
+                    />
+                    <span>
+                      <span className="block text-text-primary">{opt.label}</span>
+                      <span className="block text-[11px] leading-snug text-text-muted">
+                        {opt.hint}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {draft.chain_on_statuses.length === 0 ? (
+                <p className="mt-1.5 text-[11px] text-text-muted">
+                  Nothing checked — saving falls back to Completed only.
+                </p>
+              ) : null}
+              {draft.chain_on_statuses.some((s) => CHAIN_RISK_STATUSES.has(s)) ? (
+                <div className="mt-2">
+                  <WarnNote>
+                    Chaining on Unsubscribed or Failed enrolls people who opted out or whose
+                    messages bounced into another campaign — that is a real deliverability and
+                    trust problem, not just an edge case. Leave these off unless you have a
+                    specific reason to re-approach them.
+                  </WarnNote>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </Card>
 

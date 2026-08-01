@@ -545,6 +545,14 @@ def build_email_blocks(entry: Dict[str, Any], *, include_offer: bool) -> List[Di
                 "headline": "{{discount}} off your first month",
                 "code": "{{promo_code}}",
                 "terms": "First month only. Applied automatically with the link below.",
+                # Show the full price struck through next to the discounted one,
+                # the way the old drip's offer card did. The two price fields are
+                # authored as merge tags for the same reason `code` is: the block
+                # is per-campaign but the numbers are per-coach, so they have to
+                # resolve at send time rather than be baked in at seed time.
+                "show_price": True,
+                "price": "{{price}}",
+                "discounted_price": "{{discounted_price}}",
             }
         )
     blocks.append({"type": "button", "label": entry.get("cta") or "See coaching", "url": "{{cta_url}}"})
@@ -552,9 +560,19 @@ def build_email_blocks(entry: Dict[str, Any], *, include_offer: bool) -> List[Di
 
 
 def email_steps() -> List[Dict[str, Any]]:
-    """The 31 email steps, ready to insert."""
+    """The 31 email steps, ready to insert.
+
+    Content comes from :mod:`app.services.drip_arc`, which is the reviewed and
+    approved copy ported out of the old ``services/drip_days/`` modules.
+    ``EMAIL_ARC`` below is the earlier draft arc; it is kept only because the
+    SMS template and the existing tests still reference it, and it is no longer
+    what gets seeded. Having two 31-email sets seeded from one function is
+    exactly the confusion this indirection exists to prevent.
+    """
+    from app.services.drip_arc import DRIP_ARC
+
     steps: List[Dict[str, Any]] = []
-    for entry in EMAIL_ARC:
+    for entry in DRIP_ARC:
         day = int(entry["day"])
         discount, trial = offer_for_day(day)
         steps.append(

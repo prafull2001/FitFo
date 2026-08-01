@@ -35,6 +35,7 @@ from app.services import (
     marketing_pricing,
     marketing_promo,
     marketing_seed,
+    marketing_systems,
     marketing_segments,
     marketing_template_library,
     telnyx_sms,
@@ -328,6 +329,17 @@ def get_options(_: None = Depends(require_admin_users_access)) -> Dict[str, Any]
         "communities": communities,
         "lead_sources": marketing_contacts.source_options(),
     }
+
+
+@router.get("/systems")
+def systems(_: None = Depends(require_admin_users_access)) -> Dict[str, Any]:
+    """Every automated sender and whether it is actually on.
+
+    Deliberately does NOT require the marketing tables: the most useful moment
+    for this endpoint is a fresh environment where nothing is deployed and
+    somebody needs to know why nothing is sending.
+    """
+    return marketing_systems.list_systems()
 
 
 @router.get("/blocks/meta")

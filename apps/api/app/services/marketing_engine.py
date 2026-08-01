@@ -732,17 +732,37 @@ def sync_and_enroll(campaign: Dict[str, Any], *, actor: Optional[str] = None) ->
 # Rendering
 # ---------------------------------------------------------------------------
 
-def _coach_context(campaign: Dict[str, Any]) -> Dict[str, str]:
+def _coach_context(campaign: Dict[str, Any]) -> Dict[str, Any]:
+    """Coach identity + list price for merge tags, off one query.
+
+    ``{{coach_photo}}``/``{{price}}``/``{{discounted_price}}`` piggyback on the
+    same ``coaching_coaches`` row this already read for ``{{coach_name}}``/
+    ``{{brand_name}}`` rather than costing render_email a second query.
+    """
+    # Imported lazily, like the other coaching_lead_drip call sites in this
+    # module — pulling it in at module import time risks a circular import
+    # against the drip/marketing services that in turn touch this one.
+    from app.services import coaching_lead_drip
+
     coach_id = str(campaign.get("coach_id") or "").strip()
     if not coach_id:
+        # The platform-level Jacob & Nuno 2:1 funnel has no coaching_coaches
+        # row, so there is no photo and no founder_price_cents to read here.
+        # Falls back to the same constant coaching_lead_drip uses for the same
+        # funnel — imported rather than copied so the two figures can never
+        # drift apart.
         settings = campaign.get("settings") or {}
         return {
             "coach_name": str(settings.get("coach_name") or campaign.get("name") or "your coach"),
             "brand_name": str(settings.get("brand_name") or "FitFo"),
+            "coach_photo": "",
+            "price_cents": coaching_lead_drip._DEFAULT_PRICE_CENTS,
         }
     try:
         row = mdb.fetch_one(
-            "coaching_coaches", "name, brand_name, handle", filters=[("eq", "id", coach_id)]
+            "coaching_coaches",
+            "name, brand_name, handle, photo_url, founder_price_cents",
+            filters=[("eq", "id", coach_id)],
         )
     except Exception:
         row = None
@@ -750,7 +770,23 @@ def _coach_context(campaign: Dict[str, Any]) -> Dict[str, str]:
     return {
         "coach_name": str(row.get("name") or row.get("brand_name") or "your coach"),
         "brand_name": str(row.get("brand_name") or row.get("name") or "FitFo"),
+        "coach_photo": str(row.get("photo_url") or ""),
+        # founder_price_cents is nullable even on a real coach row, so this
+        # falls back the same way the coach has no row at all.
+        "price_cents": row.get("founder_price_cents") or coaching_lead_drip._DEFAULT_PRICE_CENTS,
     }
+
+
+def _money(cents: Any) -> str:
+    """Cents -> a display price like ``$124.99``. Empty when there is nothing to show.
+
+    Never a literal "None" or an exception on bad input — a merge tag that
+    fails to resolve is a blank line in an email, not a 500 mid-send.
+    """
+    value = mdb.coerce_int(cents)
+    if not value:
+        return ""
+    return f"${value / 100:,.2f}"
 
 
 def build_context(
@@ -764,17 +800,30 @@ def build_context(
     """Merge-tag values for one rendered message."""
     coach = _coach_context(campaign)
     token = unsubscribe_token or ""
+
+    # Same offer that resolves {{discount}}/{{promo_code}} above, so
+    # {{discounted_price}} can never disagree with the step's own promo code —
+    # both come from one call to marketing_promo.describe_offer/provision.
+    discount_pct = mdb.coerce_int(offer.get("discount_percent"), 0) or 0
+    price_cents = mdb.coerce_int(coach.get("price_cents"), 0) or 0
+    discounted_cents = (
+        round(price_cents * (100 - discount_pct) / 100) if discount_pct else price_cents
+    )
+
     return {
         "first_name": contact.get("first_name") or None,
         "full_name": contact.get("full_name") or contact.get("first_name") or None,
         "email": contact.get("email") or "",
         "coach_name": coach["coach_name"],
         "brand_name": coach["brand_name"],
+        "coach_photo": coach.get("coach_photo") or "",
         "campaign_name": campaign.get("name") or "",
         "step_number": step.get("step_index"),
         "promo_code": offer.get("code") or "",
         "discount": f"{offer.get('discount_percent')}%" if offer.get("discount_percent") else "",
         "trial_days": offer.get("trial_days") or "",
+        "price": _money(price_cents),
+        "discounted_price": _money(discounted_cents),
         "cta_url": offer.get("url") or "",
         "unsubscribe_url": marketing_tracking.unsubscribe_url(token) if token else "",
         "preferences_url": marketing_tracking.preferences_url(token) if token else "",

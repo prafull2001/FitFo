@@ -285,7 +285,9 @@ def plan() -> Dict[str, Any]:
                 "coach_handle": (coach or {}).get("handle"),
                 "funnel_key": community.get("funnel_key")
                 or (f"coach:{coach['id']}" if coach else f"community:{community['slug']}"),
-                "steps": len(marketing_templates.EMAIL_ARC),
+                # Count what will actually be created, not the legacy draft arc
+                # that email_steps() no longer reads.
+                "steps": len(marketing_templates.email_steps()),
                 "note": (
                     None
                     if coach or not community.get("attach_coach")
@@ -383,10 +385,18 @@ def _create_campaign_for(
             "timezone": "America/New_York",
             # 2pm ET sits inside the 8am-9pm quiet-hours rule for every US time
             # zone including Hawaii, and afternoons read better than mornings.
+            # Only used as the quiet-hours reference while send_anchor is
+            # "enrollment"; it becomes the actual send time if that is switched.
             "send_hour_local": 14,
             "send_minute_local": 0,
             "default_delay_days": 1,
-            "send_anchor": "local_time",
+            # Anchor each lead's daily email to the hour they signed up, rather
+            # than firing the whole list at one wall-clock time. Someone who
+            # asked about coaching at 11pm is awake and thinking about it at
+            # 11pm, and it spreads the send load across the day instead of
+            # stacking 400 messages into one minute. Quiet hours still apply, so
+            # a 3am signup is nudged forward rather than emailed at 3am.
+            "send_anchor": "enrollment",
             "auto_enroll": True,
             "auto_enroll_sources": community["sources"],
             "exclude_customers": True,
