@@ -705,3 +705,155 @@ def test_plan_lists_lifecycle_campaigns_under_their_own_key() -> None:
     # Kept out of `communities` deliberately — these are FitFo-the-product
     # campaigns, not per-creator nurture, and should read as an optional extra.
     assert "app_lifecycle" in source
+
+
+# ---------------------------------------------------------------------------
+# Seed resync — the escape hatch for campaigns created from an older arc
+# ---------------------------------------------------------------------------
+def test_resync_email_steps_replaces_stale_copy_but_keeps_scheduling(monkeypatch):
+    """Re-push template copy onto an already-seeded campaign.
+
+    /seed is skip-if-exists, so a campaign created before the template changed
+    keeps its old emails and a re-seed just says "already exists". Resync is the
+    only way to pull the current copy through, and it must not clobber the
+    operational fields (delay, send hour, enabled/disabled) while doing it.
+    """
+    from app.services import marketing_campaigns as campaigns
+    from app.services import marketing_seed
+
+    campaign = {"id": "camp-1", "key": "nurture-jesse"}
+    # Step 1 is stale, step 2 already matches the template, step 3 is missing.
+    template = marketing_seed.marketing_templates.email_steps()
+    stale = {
+        "id": "step-1",
+        "step_index": 1,
+        "subject": "an older subject",
+        "preheader": "old",
+        "blocks": [{"type": "text", "text": "old copy"}],
+        "cta_label": "Old CTA",
+        "promo_mode": "none",
+        "discount_percent": None,
+        "trial_days": None,
+        "discount_scope": "first_month",
+        "name": "Day 1",
+        "delay_days": 4,
+        "status": "disabled",
+    }
+    fresh = {"id": "step-2", **{k: template[1].get(k) for k in (
+        "step_index", "subject", "preheader", "blocks", "cta_label", "promo_mode",
+        "discount_percent", "trial_days", "discount_scope", "name")}}
+
+    patches: list = []
+    created: list = []
+    monkeypatch.setattr(campaigns, "get_campaign_by_key", lambda key: campaign)
+    monkeypatch.setattr(campaigns, "list_steps", lambda cid: [stale, fresh])
+    monkeypatch.setattr(
+        campaigns, "update_step",
+        lambda sid, patch, actor=None: patches.append((sid, patch)) or {"id": sid},
+    )
+    monkeypatch.setattr(
+        campaigns, "create_step",
+        lambda cid, step, actor=None: created.append(step["step_index"]) or {"id": "new"},
+    )
+
+    result = marketing_seed.resync_email_steps(campaign_keys=["nurture-jesse"], actor="test")
+
+    row = result["campaigns"][0]
+    assert row["status"] == "resynced"
+    assert row["steps_updated"] == 1, "the stale step should be rewritten"
+    assert row["steps_unchanged"] == 1, "a step already matching must not be touched"
+    assert row["steps_created"] == len(template) - 2, "missing steps get created"
+
+    # The one update carried the template copy, and left scheduling alone.
+    step_id, patch = patches[0]
+    assert step_id == "step-1"
+    assert patch["subject"] == template[0]["subject"]
+    assert "delay_days" not in patch, "scheduling is an operational choice, not copy"
+    assert "status" not in patch, "a disabled step must stay disabled"
+
+
+def test_resync_reports_missing_campaigns_instead_of_raising(monkeypatch):
+    from app.services import marketing_campaigns as campaigns
+    from app.services import marketing_seed
+
+    monkeypatch.setattr(campaigns, "get_campaign_by_key", lambda key: None)
+    result = marketing_seed.resync_email_steps(campaign_keys=["nope"])
+    assert result["campaigns"] == [{"campaign_key": "nope", "status": "missing"}]
+
+
+def test_create_list_does_not_use_on_conflict_against_an_expression_index(monkeypatch):
+    """marketing_lists uniqueness is a functional index, so upsert cannot work.
+
+    235_marketing_engine.sql declares `unique index ... on marketing_lists
+    (lower(key))`. Postgres cannot infer an expression index from
+    `ON CONFLICT (key)`, so the old upsert raised 42P10 and every seed run
+    failed with zero campaigns created. This pins the read-then-write path.
+    """
+    from app.services import marketing_contacts
+
+    calls = {"insert": 0, "update": 0, "upsert": 0}
+
+    class _Q:
+        def __init__(self, store):
+            self.store = store
+
+        def upsert(self, *a, **k):
+            calls["upsert"] += 1
+            raise AssertionError("create_list must not use upsert on marketing_lists")
+
+        def insert(self, row):
+            calls["insert"] += 1
+            self.store.append(dict(row, id="list-1"))
+            return self
+
+        def update(self, patch):
+            calls["update"] += 1
+            self.patch = patch
+            return self
+
+        def eq(self, *a, **k):
+            return self
+
+        def execute(self):
+            return type("R", (), {"data": list(self.store)})()
+
+    store: list = []
+    monkeypatch.setattr(marketing_contacts, "get_supabase", lambda: type("S", (), {"table": staticmethod(lambda _n: _Q(store))})())
+    monkeypatch.setattr(marketing_contacts, "get_list_by_key", lambda key: None)
+    monkeypatch.setattr(marketing_contacts.mdb, "record_audit", lambda **k: None)
+
+    result = marketing_contacts.create_list(key="Leads-Jesse", name="Jesse leads", actor="test")
+
+    assert calls["upsert"] == 0
+    assert calls["insert"] == 1
+    assert result["key"] == "leads-jesse", "keys are normalised to lowercase"
+
+
+def test_create_list_updates_an_existing_key_instead_of_duplicating(monkeypatch):
+    from app.services import marketing_contacts
+
+    seen = {}
+
+    class _Q:
+        def update(self, patch):
+            seen["patch"] = patch
+            return self
+
+        def eq(self, *a, **k):
+            return self
+
+        def execute(self):
+            return type("R", (), {"data": [{"id": "list-1", "key": "leads-jesse"}]})()
+
+        def insert(self, row):
+            raise AssertionError("must not insert when the key already exists")
+
+    monkeypatch.setattr(marketing_contacts, "get_supabase", lambda: type("S", (), {"table": staticmethod(lambda _n: _Q())})())
+    monkeypatch.setattr(marketing_contacts, "get_list_by_key", lambda key: {"id": "list-1", "key": key})
+    monkeypatch.setattr(marketing_contacts.mdb, "record_audit", lambda **k: None)
+
+    result = marketing_contacts.create_list(key="leads-jesse", name="Renamed", actor="test")
+
+    assert result["id"] == "list-1"
+    assert seen["patch"]["name"] == "Renamed"
+    assert "key" not in seen["patch"], "the key itself is the identity and must not be rewritten"

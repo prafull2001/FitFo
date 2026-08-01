@@ -633,8 +633,35 @@ def create_list(
         "segment_channel": segment_channel if segment_channel in ("email", "sms") else "email",
         "created_by": actor,
     }
-    created = get_supabase().table(mdb.T_LISTS).upsert(row, on_conflict="key").execute().data or []
-    result = created[0] if created else row
+    # Deliberately not an upsert. marketing_lists' uniqueness is a FUNCTIONAL
+    # index on lower(key) (235_marketing_engine.sql), and Postgres cannot infer
+    # an expression index from `on_conflict="key"` — it raises 42P10, "no unique
+    # or exclusion constraint matching the ON CONFLICT specification". That made
+    # every seed run fail outright, which is why no campaign ever got created.
+    #
+    # Read-then-write instead, so this needs no migration. The race window is a
+    # concurrent create of the same key, which the functional index still
+    # rejects; we treat that as "someone else just made it" and re-read.
+    supa = get_supabase()
+    existing = get_list_by_key(slug)
+    if existing:
+        result = (
+            supa.table(mdb.T_LISTS)
+            .update({k: v for k, v in row.items() if k not in ("key", "created_by")})
+            .eq("id", existing["id"])
+            .execute()
+            .data
+            or [existing]
+        )[0]
+    else:
+        try:
+            created = supa.table(mdb.T_LISTS).insert(row).execute().data or []
+            result = created[0] if created else row
+        except Exception:
+            re_read = get_list_by_key(slug)
+            if not re_read:
+                raise
+            result = re_read
     mdb.record_audit(
         actor=actor, action="list.create", entity_type="list", entity_id=result.get("id"), summary=name
     )
