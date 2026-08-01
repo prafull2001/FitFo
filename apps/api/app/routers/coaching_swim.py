@@ -34,7 +34,8 @@ class SwimIntakeRequest(BaseModel):
     strokes: Optional[List[str]] = None
     sessions_per_week: Optional[int] = Field(default=None, ge=1, le=6)
     session_minutes: Optional[int] = Field(default=None, ge=20, le=120)
-    environment: Optional[str] = None
+    # List preferred (pool + open water). Legacy clients may still send a string.
+    environment: Optional[Any] = None
     equipment: Optional[List[str]] = None
     strength_opt_in: Optional[bool] = None
     completed: Optional[bool] = None

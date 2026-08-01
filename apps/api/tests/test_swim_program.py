@@ -17,7 +17,7 @@ def _intake(**over):
         "session_minutes": 60,
         "goal": "Faster swim splits",
         "equipment": ["fins", "pull_buoy"],
-        "environment": "pool",
+        "environment": ["pool"],
     }
     base.update(over)
     return base

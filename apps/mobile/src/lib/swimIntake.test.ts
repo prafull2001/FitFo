@@ -3,6 +3,7 @@ import {
   canAdvanceSwimIntake,
   goalImpliesRace,
   isSwimIntakeComplete,
+  normalizeEnvironments,
   shouldAskTimes,
   swimIntakeFromPayload,
   swimIntakeRecap,
@@ -21,6 +22,7 @@ const answered = form({
   ability: "intermediate",
   goal: "General fitness",
   sessions_per_week: 3,
+  environment: ["pool"],
 });
 
 describe("visibleSwimIntakeSteps", () => {
@@ -62,6 +64,16 @@ describe("canAdvanceSwimIntake", () => {
     expect(canAdvanceSwimIntake(stepById("equipment"), form())).toBe(true);
     expect(canAdvanceSwimIntake(stepById("weakness"), form())).toBe(true);
   });
+
+  it("requires at least one swim environment", () => {
+    expect(canAdvanceSwimIntake(stepById("environment"), form())).toBe(false);
+    expect(
+      canAdvanceSwimIntake(
+        stepById("environment"),
+        form({ environment: ["pool", "open_water"] }),
+      ),
+    ).toBe(true);
+  });
 });
 
 describe("isSwimIntakeComplete", () => {
@@ -76,6 +88,26 @@ describe("toggleInList", () => {
   it("adds then removes", () => {
     expect(toggleInList([], "fins")).toEqual(["fins"]);
     expect(toggleInList(["fins", "paddles"], "fins")).toEqual(["paddles"]);
+  });
+
+  it("does not spread a legacy string into characters", () => {
+    expect(toggleInList("pool" as never, "open_water")).toEqual([
+      "pool",
+      "open_water",
+    ]);
+  });
+});
+
+describe("normalizeEnvironments", () => {
+  it("accepts string or list and drops character debris", () => {
+    expect(normalizeEnvironments("pool")).toEqual(["pool"]);
+    expect(normalizeEnvironments(["pool", "open_water"])).toEqual([
+      "pool",
+      "open_water",
+    ]);
+    expect(
+      normalizeEnvironments(["p", "o", "o", "l", "open_water", "pool"]),
+    ).toEqual(["open_water", "pool"]);
   });
 });
 
@@ -103,12 +135,19 @@ describe("swimIntakeFromPayload", () => {
       unit: "m",
       pool_length: 50,
       equipment: ["fins", "paddles"],
-      strength_opt_in: true,
+      strength_opt_in: false,
       race_week: 12,
       goal: "Ironman / 70.3",
     });
     const restored = swimIntakeFromPayload(swimIntakeToSubmission(original));
     expect(restored).toEqual(original);
+  });
+
+  it("never opts into dryland from intake", () => {
+    const submission = swimIntakeToSubmission(
+      form({ ...answered, strength_opt_in: true }),
+    );
+    expect(submission.strength_opt_in).toBe(false);
   });
 
   it("falls back safely on a missing or malformed payload", () => {
@@ -120,7 +159,8 @@ describe("swimIntakeFromPayload", () => {
     });
     expect(restored.unit).toBe("yd");
     expect(restored.sessions_per_week).toBe(3);
-    expect(restored.equipment).toEqual([]);
+    // Legacy string values become a one-item list (never character-spread).
+    expect(restored.equipment).toEqual(["not-an-array"]);
   });
 });
 

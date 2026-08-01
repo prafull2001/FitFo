@@ -16,7 +16,8 @@ export interface SwimIntakeSubmission {
   strokes?: string[];
   sessions_per_week?: number;
   session_minutes?: number;
-  environment?: "pool" | "open_water";
+  /** One or both of pool / open_water. Legacy clients may still send a string. */
+  environment?: Array<"pool" | "open_water"> | "pool" | "open_water";
   equipment?: string[];
   strength_opt_in?: boolean;
   completed?: boolean;

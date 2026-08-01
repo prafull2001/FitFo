@@ -97,6 +97,32 @@ def get_swim_intake(client_id: str) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
+def _normalize_environments(raw: Any) -> List[str]:
+    """Accept a legacy string or a list; return unique pool/open_water values."""
+    if isinstance(raw, str):
+        values = [raw] if raw.strip() else []
+    elif isinstance(raw, (list, tuple)):
+        values = [str(v) for v in raw]
+    else:
+        values = []
+    out: List[str] = []
+    for value in values:
+        clean = value.strip().lower().replace(" ", "_").replace("-", "_")
+        if clean in ("openwater",):
+            clean = "open_water"
+        if clean in ("pool", "open_water") and clean not in out:
+            out.append(clean)
+    return out or ["pool"]
+
+
+def primary_environment(intake: Mapping[str, Any]) -> str:
+    """Session builder uses one label; prefer pool when both are selected."""
+    envs = _normalize_environments(intake.get("environment"))
+    if envs == ["open_water"]:
+        return "open_water"
+    return "pool"
+
+
 def normalize_intake_payload(body: Mapping[str, Any]) -> Dict[str, Any]:
     """Coerce the tap-driven answers into the stored shape.
 
@@ -122,8 +148,7 @@ def normalize_intake_payload(body: Mapping[str, Any]) -> Dict[str, Any]:
     except (TypeError, ValueError):
         payload["session_minutes"] = 45
 
-    env = str(body.get("environment") or "pool").lower()
-    payload["environment"] = "open_water" if env == "open_water" else "pool"
+    payload["environment"] = _normalize_environments(body.get("environment"))
 
     for key in ("strokes", "equipment", "weakness"):
         raw = body.get(key)
