@@ -3,18 +3,21 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Nirv Coaching | 1-on-1 Swim Coaching</title>
-  <meta name="description" content="1-on-1 swim coaching with Nirv. Technique, swim training for any race distance, and the nutrition to back it up. From your first lengths to your next triathlon." />
+  <title>Nirv Coaching | Swim-First 1-on-1 Coaching</title>
+  <meta name="description" content="Swim-first 1-on-1 coaching with Nirv. Stroke technique, structured training for any race distance, with strength and nutrition built into the plan." />
   <meta name="theme-color" content="#0D0D0D" />
 
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
-  <!-- Open Graph -->
-  <meta property="og:title" content="Nirv Coaching | 1-on-1 Swim Coaching" />
-  <meta property="og:description" content="From first lengths to race day. Swim training, technique, and nutrition." />
+  <!-- Open Graph: the link gets shared almost exclusively in IG DMs/stories,
+       so the preview card matters. -->
+  <meta property="og:title" content="Nirv Coaching | Swim-First 1-on-1 Coaching" />
+  <meta property="og:description" content="From first lengths to race day. Technique, training, strength, and nutrition — handled." />
   <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://fitfo.app/nirv" />
+  <meta property="og:image" content="https://fitfo.app/nirv/pool.jpg" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -109,6 +112,10 @@
       font-family:"Instrument Serif",Georgia,serif; font-style:italic;
       font-size:clamp(20px,2.6vw,28px); color:rgba(255,255,255,.92); margin:0;
     }
+    .hero-cta{ display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
+    .hero-note{
+      font-size:12.5px; color:rgba(255,255,255,.6); margin:0; letter-spacing:.02em;
+    }
     .hero-stats{
       margin-top:38px; padding-top:22px; border-top:1px solid rgba(255,255,255,.22);
       display:flex; gap:12px 42px; flex-wrap:wrap;
@@ -155,6 +162,14 @@
     .about-text p + p{ color:var(--mute); }
     .chandle{ font-size:14px; color:var(--mute); margin-top:8px; }
     .chandle a:hover{ text-decoration:underline; }
+    .cred-strip{
+      margin-top:26px; padding-top:18px; border-top:1px solid var(--hairline);
+      display:flex; gap:10px 34px; flex-wrap:wrap;
+    }
+    .cred-strip span{
+      font-family:"Archivo",sans-serif; font-weight:600; font-size:11.5px;
+      letter-spacing:.14em; text-transform:uppercase; color:var(--mute);
+    }
     .about-photo{ margin:0; }
     .about-photo .ph{ aspect-ratio:4/5; overflow:hidden; background:var(--bone-deep); }
     .about-photo .ph img{ width:100%; height:100%; object-fit:cover; display:block; }
@@ -176,13 +191,24 @@
       font-size:clamp(32px,4.4vw,54px); line-height:1.08; margin:0 0 18px;
     }
     .results .sub{ color:var(--mute); margin:0 0 64px; font-size:16px; }
+
+    /* ================= FAQ ================= */
+    .faq h2{
+      font-family:"Instrument Serif",Georgia,serif; font-weight:400;
+      font-size:clamp(32px,4.4vw,54px); line-height:1.08; margin:0 0 64px; max-width:20ch;
+    }
+    .faq h2 em{ font-style:italic; }
+
     /* ================= CLOSING CTA ================= */
     .cta{ background:var(--black); color:var(--white); text-align:center; }
     .cta h2{
       font-family:"Instrument Serif",Georgia,serif; font-weight:400;
-      font-size:clamp(32px,4.6vw,56px); line-height:1.08; margin:0 0 34px;
+      font-size:clamp(32px,4.6vw,56px); line-height:1.08; margin:0 0 20px;
     }
     .cta h2 em{ font-style:italic; }
+    .cta .roster-line{
+      font-size:15px; color:rgba(255,255,255,.55); margin:0 auto 34px; max-width:56ch;
+    }
 
     /* ================= APPLICATION QUIZ (popout) ================= */
     .overlay{
@@ -262,63 +288,20 @@
     .choice input:focus-visible + span{ outline:2px solid var(--white); outline-offset:2px; }
     .row2{ display:grid; grid-template-columns:1fr 1fr; gap:36px; }
     .consent{ font-size:12px; color:rgba(255,255,255,.4); line-height:1.6; margin:22px 0 0; max-width:52ch; }
+    .nudge{
+      display:none; font-size:13px; color:#E0B36A; margin:14px 0 0;
+    }
+    .nudge.show{ display:block; }
 
     .form-done{ display:none; padding:8px 0; }
     .form-done h3{
       font-family:"Instrument Serif",Georgia,serif; font-weight:400; font-style:italic;
       font-size:34px; margin:0 0 14px;
     }
-    .form-done p{ color:rgba(255,255,255,.65); margin:0; font-size:16px; }
-
-    /* Plan picker (monthly vs 3-month prepaid).
-       Only `.plan-card` is the bordered face — never style nested spans, or
-       name/price each grow their own boxes. */
-    .plans{ display:flex; flex-direction:column; gap:10px; margin-top:4px; }
-    .plan{ position:relative; cursor:pointer; display:block; }
-    .plan input{ position:absolute; opacity:0; pointer-events:none; }
-    .plan .plan-card{
-      display:flex; align-items:center; justify-content:space-between; gap:16px;
-      padding:18px 18px; border:1px solid rgba(255,255,255,.28);
-      background:rgba(255,255,255,.04);
-      transition:background .18s ease, color .18s ease, border-color .18s ease;
-    }
-    .plan:hover .plan-card{ border-color:rgba(255,255,255,.5); background:rgba(255,255,255,.07); }
-    .plan input:checked + .plan-card{
-      background:var(--white); color:var(--black); border-color:var(--white);
-    }
-    .plan input:focus-visible + .plan-card{ outline:2px solid var(--white); outline-offset:2px; }
-    .plan .plan-copy{ min-width:0; flex:1; }
-    .plan .plan-name{
-      display:block; font-family:"Archivo",sans-serif; font-weight:600;
-      font-size:16px; letter-spacing:.01em; line-height:1.25; color:inherit;
-    }
-    .plan .plan-price{
-      display:block; font-family:"Inter",sans-serif; font-size:13.5px;
-      line-height:1.35; margin-top:5px; color:rgba(255,255,255,.55);
-    }
-    .plan input:checked + .plan-card .plan-price{ color:rgba(13,13,13,.58); }
-    .plan .plan-mark{
-      flex-shrink:0; width:20px; height:20px; border-radius:999px;
-      border:1.5px solid rgba(255,255,255,.35);
-      display:flex; align-items:center; justify-content:center;
-      transition:border-color .18s ease, background .18s ease;
-    }
-    .plan .plan-mark::after{
-      content:""; width:8px; height:8px; border-radius:999px;
-      background:transparent; transition:background .18s ease;
-    }
-    .plan input:checked + .plan-card .plan-mark{
-      border-color:var(--black); background:var(--black);
-    }
-    .plan input:checked + .plan-card .plan-mark::after{ background:var(--white); }
-
-    .form-checkout{ display:none; padding:0; text-align:left; }
-    .form-checkout .checkout-sub{
-      font-size:14px; line-height:1.55; color:rgba(255,255,255,.55); margin:0 0 22px;
-    }
-    .form-checkout .checkout-sub strong{ color:var(--white); font-weight:600; }
-    #stripeCheckout{ min-height:420px; overflow:hidden; background:#fff; }
-    .form-checkout .m-back{ margin-top:18px; }
+    .form-done p{ color:rgba(255,255,255,.65); margin:0 0 12px; font-size:16px; }
+    .form-done .done-actions{ margin-top:24px; display:flex; flex-direction:column; gap:12px; align-items:flex-start; }
+    .form-done .done-actions .btn{ width:auto; }
+    .form-done .done-sub{ font-size:13px; color:rgba(255,255,255,.45); }
 
     /* ================= FOOTER ================= */
     footer{ background:var(--black); color:var(--white); border-top:1px solid var(--hairline-inv); padding:30px 0 38px; }
@@ -341,6 +324,7 @@
       .wrap{ padding:0 20px; }
       .hero-in{ padding-bottom:36px; }
       .hero-foot{ flex-direction:column; align-items:flex-start; gap:22px; }
+      .hero-foot .hero-cta{ width:100%; }
       .hero-foot .btn{ width:100%; }
       .hero-stats{ gap:10px 24px; margin-top:30px; }
       .tf-grid{ grid-template-columns:1fr 1fr; gap:10px; }
@@ -349,6 +333,7 @@
       .m-head{ margin-bottom:22px; }
       .m-nav{ margin-top:26px; }
       .m-nav .btn{ flex:1; }
+      .form-done .done-actions .btn{ width:100%; }
     }
   </style>
 </head>
@@ -366,16 +351,19 @@
     <video src="/assets/nirv.mp4" autoplay muted loop playsinline webkit-playsinline disableremoteplayback disablepictureinpicture preload="auto" onerror="this.style.display='none'"></video>
     <div class="shade"></div>
     <div class="wrap hero-in">
-      <span class="label hero-kicker">1-on-1 Swim Coaching</span>
+      <span class="label hero-kicker">Swim-First 1-on-1 Coaching</span>
       <h1 class="headline">Swim faster.<br />Race stronger.</h1>
       <div class="hero-foot">
-        <p class="hero-line">From your first lengths to your next race. Technique, training, and nutrition, handled.</p>
-        <a class="btn open-apply" href="#apply">Apply for coaching</a>
+        <p class="hero-line">From your first lengths to your next race. Technique, training, strength, and nutrition — handled.</p>
+        <div class="hero-cta">
+          <a class="btn open-apply" href="#apply">Apply for coaching</a>
+          <p class="hero-note">Takes two minutes. No payment, no commitment.</p>
+        </div>
       </div>
       <div class="hero-stats">
         <span>Ironman triathlete</span>
-        <span>Any distance, any level</span>
-        <span>Nutrition included</span>
+        <span>Small private roster</span>
+        <span>Strength &amp; nutrition built in</span>
       </div>
     </div>
   </section>
@@ -388,8 +376,13 @@
         <div class="about-text">
           <h2>Swim coach. <em>Ironman swimmer.</em></h2>
           <p>I'm Nirvaan. Swim coach and Ironman triathlete based in New York City. The swim is where my races begin, it's the discipline I love coaching most, and I share the whole journey with 44K+ athletes online.</p>
-          <p>Coaching with me covers the water and everything that feeds it: stroke technique, swim training for any race distance, and nutrition built into the plan. Complete beginners are welcome. It's not a PDF and a goodbye, it's a plan reviewed and adjusted around your life every week.</p>
+          <p>Coaching with me covers the water and everything that feeds it: stroke technique, structured swim training for any race distance, and the strength and nutrition work that carry it — programmed, not guessed. Complete beginners are welcome. It's not a PDF and a goodbye, it's a plan reviewed and adjusted around your life every week.</p>
           <div class="chandle"><a href="https://www.instagram.com/nirvdoesfitness/" target="_blank" rel="noopener">@nirvdoesfitness</a></div>
+          <div class="cred-strip">
+            <span>Ironman finisher</span>
+            <span>Swimmer first, coach always</span>
+            <span>44K athletes follow the journey</span>
+          </div>
         </div>
         <figure class="about-photo">
           <div class="ph"><img src="/nirv/coach.jpg" alt="Nirvaan after an open water swim" /></div>
@@ -411,12 +404,12 @@
       <div class="prow">
         <span class="num">02</span>
         <h3>We talk</h3>
-        <p>I read every application personally and reach out, usually within a day. If it's a fit, we map out where you're going.</p>
+        <p>I read every application personally, and if it looks like a fit you get a call from my team — usually the same day. We map out where you're going before anything else.</p>
       </div>
       <div class="prow">
         <span class="num">03</span>
         <h3>Train and progress</h3>
-        <p>You get a swim plan built around your goal, your schedule, and your pool, with nutrition folded in. I stay with you the whole way.</p>
+        <p>You get a plan built around your goal, your schedule, and your pool — swim first, with strength and nutrition folded in. I stay with you the whole way.</p>
       </div>
     </div>
   </section>
@@ -426,7 +419,7 @@
     <div class="wrap">
       <span class="label sec-label">Inside the training</span>
       <h2>The standard <em>you're coached to.</em></h2>
-      <p class="sub">Pool sessions before sunrise. Open water when it counts. Race-day execution. This is the work, and you're not doing it alone.</p>
+      <p class="sub">Pool sessions before sunrise. Open water when it counts. The gym work that holds it together. This is the work, and you're not doing it alone.</p>
       <div class="tf-grid">
         <figure class="tf"><img src="/nirv/pool.jpg" alt="Freestyle in the pool" loading="lazy" /></figure>
         <figure class="tf"><img src="/nirv/g3.jpg" alt="Swim training in the pool" loading="lazy" /></figure>
@@ -438,10 +431,44 @@
     </div>
   </section>
 
+  <!-- ================= FAQ ================= -->
+  <section class="faq">
+    <div class="wrap">
+      <span class="label sec-label">Straight answers</span>
+      <h2>The questions <em>everyone asks first.</em></h2>
+      <div class="prow">
+        <span class="num">Q</span>
+        <h3>"I'm a complete beginner."</h3>
+        <p>Good. Beginners are the fastest progress I coach. The plan starts wherever you actually are — including if you can't swim a full length yet.</p>
+      </div>
+      <div class="prow">
+        <span class="num">Q</span>
+        <h3>How does swim coaching work remotely?</h3>
+        <p>You film your stroke on your phone. I break it down frame by frame and rebuild it drill by drill. Athletes fix in weeks what they've grooved wrong for years.</p>
+      </div>
+      <div class="prow">
+        <span class="num">Q</span>
+        <h3>What about the gym and food?</h3>
+        <p>Built in, not bolted on. Your strength work and nutrition are programmed around the same goal as your swim — they carry the training instead of competing with it.</p>
+      </div>
+      <div class="prow">
+        <span class="num">Q</span>
+        <h3>What does it cost?</h3>
+        <p>It depends on the level of access you need — that's what the application and the call figure out. This is 1-on-1 coaching, not an app subscription. It's an investment, and I'll be straight with you about whether it's the right one.</p>
+      </div>
+      <div class="prow">
+        <span class="num">Q</span>
+        <h3>What happens after I apply?</h3>
+        <p>I read it personally. If it's a fit, my team reaches out — usually the same day — and we talk before any decisions get made.</p>
+      </div>
+    </div>
+  </section>
+
   <!-- ================= CLOSING CTA ================= -->
   <section class="cta" id="apply">
     <div class="wrap">
       <h2>Ready to get in? <em>Tell me where you're trying to go.</em></h2>
+      <p class="roster-line">I coach a small roster so every athlete gets my eyes every week. When it's full, applications close.</p>
       <button class="btn open-apply" type="button">Apply for coaching</button>
     </div>
   </section>
@@ -452,29 +479,13 @@
       <button class="close" id="closeApply" aria-label="Close">✕</button>
       <div class="m-head">
         <span class="label">The application</span>
-        <span class="m-progress" id="mProgress">1 of 8</span>
+        <span class="m-progress" id="mProgress">About 2 minutes</span>
       </div>
 
       <form class="apply" id="applyForm" novalidate>
-        <div class="qstep active" data-step="basics">
-          <h3 class="m-q">First, the basics.</h3>
-          <div class="row2">
-            <div class="field">
-              <label for="f-name">Name</label>
-              <input id="f-name" name="name" type="text" placeholder="Your name" required />
-            </div>
-            <div class="field">
-              <label for="f-phone">Phone</label>
-              <input id="f-phone" name="phone" type="tel" placeholder="(555) 555-5555" required />
-            </div>
-          </div>
-          <div class="field">
-            <label for="f-email">Email</label>
-            <input id="f-email" name="email" type="email" placeholder="you@example.com" required />
-          </div>
-        </div>
-
-        <div class="qstep" data-step="goal">
+        <!-- Goal comes FIRST (easy, self-interested opener lifts starts);
+             contact info second, framed as momentum rather than a toll. -->
+        <div class="qstep active" data-step="goal">
           <h3 class="m-q">What are you training for?</h3>
           <div class="choices">
             <label class="choice"><input type="radio" name="goal" value="First triathlon" /><span>First triathlon</span></label>
@@ -482,6 +493,25 @@
             <label class="choice"><input type="radio" name="goal" value="Faster swim splits" /><span>Faster swim splits</span></label>
             <label class="choice"><input type="radio" name="goal" value="Open water confidence" /><span>Open water confidence</span></label>
             <label class="choice"><input type="radio" name="goal" value="Learning to swim" /><span>Learning to swim</span></label>
+            <label class="choice"><input type="radio" name="goal" value="Stronger, leaner, fitter" /><span>Stronger, leaner, fitter</span></label>
+          </div>
+        </div>
+
+        <div class="qstep" data-step="basics">
+          <h3 class="m-q">Good. Where do I reach you when I've read your application?</h3>
+          <div class="row2">
+            <div class="field">
+              <label for="f-name">Name</label>
+              <input id="f-name" name="name" type="text" placeholder="Your name" autocomplete="name" required />
+            </div>
+            <div class="field">
+              <label for="f-phone">Phone</label>
+              <input id="f-phone" name="phone" type="tel" placeholder="(555) 555-5555" autocomplete="tel" inputmode="tel" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="f-email">Email</label>
+            <input id="f-email" name="email" type="email" placeholder="you@example.com" autocomplete="email" required />
           </div>
         </div>
 
@@ -492,15 +522,6 @@
             <label class="choice"><input type="radio" name="deadline" value="Yes, 4 to 9 months out" /><span>Yes, 4 to 9 months out</span></label>
             <label class="choice"><input type="radio" name="deadline" value="Picking one now" /><span>Picking one now</span></label>
             <label class="choice"><input type="radio" name="deadline" value="No deadline yet" /><span>No deadline yet</span></label>
-          </div>
-        </div>
-        <div class="qstep" data-step="invest">
-          <h3 class="m-q">Coaching is $50 a month. If we're a fit, where are you at?</h3>
-          <div class="choices">
-            <label class="choice"><input type="radio" name="invest" value="Ready to invest now" /><span>Ready to start now</span></label>
-            <label class="choice"><input type="radio" name="invest" value="Ready, if there is a payment plan" /><span>Ready, but I have questions first</span></label>
-            <label class="choice"><input type="radio" name="invest" value="I would need to move some things around" /><span>I would need to move some things around</span></label>
-            <label class="choice"><input type="radio" name="invest" value="Just exploring for now" /><span>Just exploring for now</span></label>
           </div>
         </div>
 
@@ -530,6 +551,7 @@
             <label class="choice"><input type="radio" name="struggle" value="Technique" /><span>Technique</span></label>
             <label class="choice"><input type="radio" name="struggle" value="Structuring my training" /><span>Structuring my training</span></label>
             <label class="choice"><input type="radio" name="struggle" value="Open water nerves" /><span>Open water nerves</span></label>
+            <label class="choice"><input type="radio" name="struggle" value="Nutrition" /><span>Nutrition</span></label>
             <label class="choice"><input type="radio" name="struggle" value="Finding the time" /><span>Finding the time</span></label>
           </div>
         </div>
@@ -540,37 +562,30 @@
             <label for="f-why">Why does this matter to you right now?</label>
             <textarea id="f-why" name="why" placeholder="Tell me in your own words." required></textarea>
           </div>
-        </div>
-
-
-        <div class="qstep" data-step="plan">
-          <h3 class="m-q">Pick your plan.</h3>
-          <div class="plans">
-            <label class="plan">
-              <input type="radio" name="plan" value="monthly" checked />
-              <span class="plan-card">
-                <span class="plan-copy">
-                  <span class="plan-name">Monthly</span>
-                  <span class="plan-price">$50 per month · cancel anytime</span>
-                </span>
-                <span class="plan-mark" aria-hidden="true"></span>
-              </span>
-            </label>
-            <label class="plan">
-              <input type="radio" name="plan" value="quarterly" />
-              <span class="plan-card">
-                <span class="plan-copy">
-                  <span class="plan-name">3 months up front</span>
-                  <span class="plan-price">$135 every 3 months · $45 / mo</span>
-                </span>
-                <span class="plan-mark" aria-hidden="true"></span>
-              </span>
-            </label>
+          <div class="field">
+            <label for="f-work">What do you do for work?</label>
+            <input id="f-work" name="work" type="text" placeholder="Your work" autocomplete="organization-title" required />
           </div>
         </div>
 
+        <!-- Money question LAST (max sunk cost), no dollar figures in either
+             direction. "Serious investment" anchors seriousness; the options
+             map straight to the call-card scoring. -->
+        <div class="qstep" data-step="invest">
+          <h3 class="m-q">Coaching is a serious investment in yourself. If we're a fit, where are you at?</h3>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="invest" value="Ready to invest now" /><span>Ready to invest now</span></label>
+            <label class="choice"><input type="radio" name="invest" value="Ready, if there is a payment plan" /><span>Ready, if there is a payment plan</span></label>
+            <label class="choice"><input type="radio" name="invest" value="I would need to move some things around" /><span>I would need to move some things around</span></label>
+            <label class="choice"><input type="radio" name="invest" value="Just exploring for now" /><span>Just exploring for now</span></label>
+          </div>
+        </div>
+
+        <p class="nudge" id="stepNudge">Pick the closest one to keep going.</p>
+
         <p class="consent" id="formError" style="display:none; color:#E07B6A;">
-          Something went wrong sending your application. Please try again, or DM me on Instagram.
+          Something went wrong sending your application. Please try again, or DM
+          <a href="https://www.instagram.com/nirvdoesfitness/" target="_blank" rel="noopener" style="text-decoration:underline;">@nirvdoesfitness</a> on Instagram.
         </p>
 
         <div class="m-nav">
@@ -584,23 +599,13 @@
         </p>
       </form>
 
+      <!-- Post-submit panel: content is filled per segment (call-ready /
+           standard / exploring) by the script, so a hot lead books a call
+           while an explorer gets pointed at the self-serve program. -->
       <div class="form-done" id="formDone">
-        <h3>Application received.</h3>
-        <p>A confirmation email is on its way. You'll hear back personally, usually within a day.</p>
-      </div>
-
-      <div class="form-checkout" id="formCheckout">
-        <div class="m-head" style="margin-top:0;">
-          <span class="label">The application</span>
-          <span class="m-progress">Checkout</span>
-        </div>
-        <h3 class="m-q">Complete your signup</h3>
-        <p class="checkout-sub" id="checkoutSub">
-          <strong>$50 per month.</strong> Your swim intake and week 1 unlock in the FitFo app
-          as soon as you're in. Cancel anytime.
-        </p>
-        <div id="stripeCheckout"></div>
-        <button class="m-back" type="button" id="checkoutBackBtn">Back</button>
+        <h3 id="doneTitle">Application received.</h3>
+        <p id="doneBody">You'll hear back personally, usually within a day.</p>
+        <div class="done-actions" id="doneActions"></div>
       </div>
     </div>
   </div>
@@ -613,7 +618,6 @@
     </div>
   </footer>
 
-  <script src="https://js.stripe.com/v3/"></script>
   <script>
     // Missing photos (asset folder not filled in yet) collapse to their clean
     // bone-colored placeholder tiles instead of showing broken-image icons.
@@ -635,17 +639,25 @@
       window.addEventListener(ev, playHero, { once:true, passive:true });
     });
 
-    // Applications POST to /api/nirv/apply → Nirv's coaching dashboard leads
-    // (coaching_presale_leads), same rail as Jesse and Jacob & Nuno. "Ready to
-    // start now" continues into embedded Stripe Checkout in place; everyone else
-    // lands on the application-received panel and gets a reply.
+    // ---- Config ----
+    // Applications dual-fire:
+    //  1. POST /api/nirv/apply → the coach dashboard lead (coaching_presale_leads),
+    //     same rail as before. Never lost, shows in FitFo admin.
+    //  2. POST FormSubmit → the scored CALL CARD email to the closer's inbox
+    //     (Ethan sets and closes; Nirv reviews). NOTE: the very FIRST FormSubmit
+    //     submission triggers a one-time activation email to this inbox — the
+    //     confirm link must be clicked once or call cards silently don't deliver.
+    var CALL_CARD_INBOX = "ethanwolk04@gmail.com";
+    // Self-booking link for call-ready applicants (Cal.com/Calendly). Leave ""
+    // to show the "keep your phone close" copy without a booking button.
+    var BOOKING_URL = "";
+    // Self-serve program checkout (the floor offer). Uses the existing seeded
+    // FitFo offers: swim-monthly $50 / swim-3month $135.
     var CREATOR_SLUG = "nirv";
-    var PLAN_COPY = {
-      monthly: "<strong>$50 per month.</strong> Your swim intake and week 1 unlock in the FitFo " +
-               "app as soon as you're in. Cancel anytime.",
-      quarterly: "<strong>$135 every 3 months</strong> — that's $45 a month. Your swim intake and " +
-                 "week 1 unlock in the FitFo app as soon as you're in."
-    };
+
+    // Vercel Web Analytics custom events (queue shim; script tag is above).
+    window.va = window.va || function(){ (window.vaq = window.vaq || []).push(arguments); };
+    function track(name, data){ try{ window.va("event", { name: name, data: data || {} }); }catch(e){} }
 
     // ---- Popout quiz ----
     var overlay = document.getElementById("overlay");
@@ -653,42 +665,38 @@
     Array.prototype.forEach.call(document.querySelectorAll(".qstep"), function(el){
       stepByKey[el.getAttribute("data-step")] = el;
     });
-    // The flow branches at the money question. Someone answering "ready to
-    // start now" sprints straight to plan + payment while the impulse is hot;
-    // everyone else gets the full qualification questions and lands on
-    // "send my application" (they never see checkout). The skipped questions
-    // are covered by the in-app intake after payment.
-    var PATH_START = ["basics", "goal", "deadline", "invest"];
-    var PATH_READY = ["plan"];
-    var PATH_APPLY = ["hours", "coached", "struggle", "why"];
-    function currentPath(){
-      return PATH_START.concat(wantsPayment() ? PATH_READY : PATH_APPLY);
-    }
+    // One path, application-first: no prices anywhere in the quiz. The money
+    // question is last and feeds the call-card scoring.
+    var PATH = ["goal", "basics", "deadline", "hours", "coached", "struggle", "why", "invest"];
+    var BASICS_INDEX = PATH.indexOf("basics");
     var current = 0;
     var backBtn = document.getElementById("backBtn");
     var nextBtn = document.getElementById("nextBtn");
     var sendBtnEl = document.getElementById("sendBtn");
     var progressEl = document.getElementById("mProgress");
+    var nudgeEl = document.getElementById("stepNudge");
 
     function showStep(i){
-      var path = currentPath();
-      if (i > path.length - 1) i = path.length - 1;
       current = i;
       Object.keys(stepByKey).forEach(function(k){
-        stepByKey[k].classList.toggle("active", k === path[i]);
+        stepByKey[k].classList.toggle("active", k === PATH[i]);
       });
-      progressEl.textContent = (i + 1) + " of " + path.length;
+      progressEl.textContent = i === 0 ? "About 2 minutes" : (i + 1) + " of " + PATH.length;
       backBtn.disabled = i === 0;
-      var last = i === path.length - 1;
+      var last = i === PATH.length - 1;
       nextBtn.style.display = last ? "none" : "inline-flex";
       sendBtnEl.style.display = last ? "inline-flex" : "none";
-      syncSendButtonLabel();
+      nudgeEl.classList.remove("show");
+    }
+    function phoneLooksReal(value){
+      return (value.replace(/\D/g, "").length >= 7);
     }
     function stepValid(i){
-      var el = stepByKey[currentPath()[i]];
+      var el = stepByKey[PATH[i]];
       var fields = el.querySelectorAll("input[type=text],input[type=tel],input[type=email],textarea");
       for (var n = 0; n < fields.length; n++){
         if (!fields[n].value.trim() || !fields[n].checkValidity()){ fields[n].focus(); return false; }
+        if (fields[n].type === "tel" && !phoneLooksReal(fields[n].value)){ fields[n].focus(); return false; }
       }
       var radios = el.querySelectorAll("input[type=radio]");
       if (radios.length && !el.querySelector("input[type=radio]:checked")) return false;
@@ -702,77 +710,16 @@
       form.style.display = "flex";
       document.getElementById("formDone").style.display = "none";
       document.getElementById("formError").style.display = "none";
-      hideCheckoutPanel();
       sendBtnEl.disabled = false;
-      syncSendButtonLabel();
+      sendBtnEl.textContent = "Send my application";
       overlay.classList.add("open");
       document.body.style.overflow = "hidden";
       showStep(0);
+      track("apply_open");
     }
     function closeApply(){
       overlay.classList.remove("open");
       document.body.style.overflow = "";
-      destroyStripeCheckout();
-    }
-
-    // ---- Plan + checkout panel ----
-    function picked(name){
-      return (document.querySelector('input[name="' + name + '"]:checked') || {}).value || "";
-    }
-    function selectedPlan(){
-      return picked("plan") === "quarterly" ? "quarterly" : "monthly";
-    }
-    // Only "Ready to start now" continues straight into payment.
-    function wantsPayment(){
-      return picked("invest") === "Ready to invest now";
-    }
-    function syncSendButtonLabel(){
-      sendBtnEl.textContent = wantsPayment()
-        ? "Continue to payment"
-        : "Send my application";
-    }
-
-    var stripeCheckoutInstance = null;
-    function destroyStripeCheckout(){
-      if (stripeCheckoutInstance && typeof stripeCheckoutInstance.destroy === "function") {
-        try { stripeCheckoutInstance.destroy(); } catch (ex) {}
-      }
-      stripeCheckoutInstance = null;
-      var mount = document.getElementById("stripeCheckout");
-      if (mount) mount.innerHTML = "";
-    }
-    function showCheckoutPanel(){
-      document.getElementById("checkoutSub").innerHTML = PLAN_COPY[selectedPlan()];
-      document.getElementById("applyForm").style.display = "none";
-      document.getElementById("formDone").style.display = "none";
-      document.getElementById("formCheckout").style.display = "block";
-    }
-    function hideCheckoutPanel(){
-      document.getElementById("formCheckout").style.display = "none";
-      destroyStripeCheckout();
-    }
-    document.getElementById("checkoutBackBtn").addEventListener("click", function(){
-      hideCheckoutPanel();
-      document.getElementById("applyForm").style.display = "flex";
-      sendBtnEl.disabled = false;
-      syncSendButtonLabel();
-      showStep(currentPath().length - 1);
-    });
-
-    function loadStripeJs(){
-      if (window.Stripe) return Promise.resolve(window.Stripe);
-      return new Promise(function (resolve, reject) {
-        var existing = document.querySelector('script[src*="js.stripe.com/v3"]');
-        if (existing && window.Stripe) { resolve(window.Stripe); return; }
-        var s = document.createElement("script");
-        s.src = "https://js.stripe.com/v3/";
-        s.onload = function () {
-          if (window.Stripe) resolve(window.Stripe);
-          else reject(new Error("stripe_unavailable"));
-        };
-        s.onerror = function () { reject(new Error("stripe_unavailable")); };
-        document.head.appendChild(s);
-      });
     }
     Array.prototype.forEach.call(document.querySelectorAll(".open-apply"), function(el){
       el.addEventListener("click", openApply);
@@ -782,45 +729,110 @@
     document.addEventListener("keydown", function(e){ if (e.key === "Escape") closeApply(); });
     backBtn.addEventListener("click", function(){ if (current > 0) showStep(current - 1); });
 
-    // The moment step 1 (name/email/phone) validates, quietly send a partial
-    // lead so an abandoned application is still reachable. Fire-and-forget:
-    // never block the quiz on it, send at most once. The full application below
-    // upserts the same lead with the quiz answers.
+    function picked(name){
+      return (document.querySelector('input[name="' + name + '"]:checked') || {}).value || "";
+    }
+
+    // The moment the contact step validates, quietly send a partial lead so an
+    // abandoned application is still reachable. Fire-and-forget: never block
+    // the quiz on it, send at most once. The full application below upserts
+    // the same lead with the quiz answers.
     var leadSent = false;
     function captureLead(){
       if (leadSent) return;
       leadSent = true;
+      track("lead_captured");
+      var name = document.getElementById("f-name").value;
+      var phone = document.getElementById("f-phone").value;
+      var email = document.getElementById("f-email").value;
       fetch("/api/nirv/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ name: name, phone: phone, email: email, invest: "partial" })
+      }).catch(function(){});
+      fetch("https://formsubmit.co/ajax/" + CALL_CARD_INBOX, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
         body: JSON.stringify({
-          name: document.getElementById("f-name").value,
-          phone: document.getElementById("f-phone").value,
-          email: document.getElementById("f-email").value,
-          invest: "partial"
+          name: name, phone: phone, email: email,
+          "Status": "Started the application, has not finished. If no call card follows, re-engage within 48h (Engine invite, no sales call).",
+          _subject: "Lead (incomplete application): " + name,
+          _template: "table",
+          _captcha: "false"
         })
       }).catch(function(){});
     }
     nextBtn.addEventListener("click", function(){
-      if (!stepValid(current)) return;
-      if (current === 0) captureLead();
+      if (!stepValid(current)){ nudgeEl.classList.add("show"); return; }
+      if (current === BASICS_INDEX) captureLead();
+      track("step_completed", { step: PATH[current] });
       showStep(current + 1);
     });
     // Choice pills auto-advance, quiz style
     Array.prototype.forEach.call(document.querySelectorAll('.choice input'), function(r){
       r.addEventListener("change", function(){
-        syncSendButtonLabel();
-        if (current < currentPath().length - 1) setTimeout(function(){ showStep(current + 1); }, 250);
+        if (current < PATH.length - 1) setTimeout(function(){
+          track("step_completed", { step: PATH[current] });
+          showStep(current + 1);
+        }, 250);
       });
     });
-    // The plan step is last — picking a plan must not auto-advance past it.
-    Array.prototype.forEach.call(document.querySelectorAll('.plan input'), function(r){
-      r.addEventListener("change", syncSendButtonLabel);
-    });
+
+    // ---- Segmented post-submit panel ----
+    function engineCheckoutPath(answers){
+      var params = new URLSearchParams({
+        from_apply: "1",
+        email: answers.email,
+        name: answers.name,
+        phone: answers.phone,
+        plan: "monthly"
+      });
+      return "/" + CREATOR_SLUG + "/checkout?" + params.toString();
+    }
+    function showDone(variant, answers){
+      var title = document.getElementById("doneTitle");
+      var body = document.getElementById("doneBody");
+      var actions = document.getElementById("doneActions");
+      actions.innerHTML = "";
+      if (variant === "call-ready"){
+        title.textContent = "Application received. Don't put your phone down.";
+        body.textContent = "Applications get read the day they land, and the strong ones get a call fast — often within the hour. If a New York number rings, that's us." + (BOOKING_URL ? " Prefer to lock in a time instead?" : "");
+        if (BOOKING_URL){
+          var a = document.createElement("a");
+          a.className = "btn"; a.href = BOOKING_URL; a.target = "_blank"; a.rel = "noopener";
+          a.textContent = "Book your call";
+          actions.appendChild(a);
+        }
+      } else if (variant === "exploring"){
+        title.textContent = "Got it. No hard sell coming.";
+        body.textContent = "You said you're exploring — so explore. If you want structure while you decide, the self-serve program is the honest starting point: Nirv's programming engine, built on the same system his private athletes train on. And the best free coaching he gives is on Instagram.";
+        var buy = document.createElement("a");
+        buy.className = "btn"; buy.href = engineCheckoutPath(answers);
+        buy.textContent = "Start on the program";
+        buy.addEventListener("click", function(){ track("engine_click"); });
+        var ig = document.createElement("a");
+        ig.className = "m-back"; ig.style.padding = "6px 0";
+        ig.href = "https://www.instagram.com/nirvdoesfitness/"; ig.target = "_blank"; ig.rel = "noopener";
+        ig.textContent = "Follow @nirvdoesfitness";
+        actions.appendChild(buy);
+        actions.appendChild(ig);
+      } else {
+        title.textContent = "Application received.";
+        body.textContent = "Every application gets read personally. You'll hear back within a day — keep an eye on your phone and your inbox (and check spam, replies sometimes land there).";
+      }
+      var sub = document.createElement("p");
+      sub.className = "done-sub";
+      sub.textContent = "— Nirv";
+      actions.appendChild(sub);
+      document.getElementById("applyForm").style.display = "none";
+      var done = document.getElementById("formDone");
+      done.style.display = "block";
+      done.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
 
     document.getElementById("applyForm").addEventListener("submit", function (e) {
       e.preventDefault();
-      if (!stepValid(current)) return;
+      if (!stepValid(current)){ nudgeEl.classList.add("show"); return; }
       var form = this;
       var btn = sendBtnEl;
       var err = document.getElementById("formError");
@@ -828,7 +840,6 @@
       btn.disabled = true;
       btn.textContent = "Sending...";
 
-      var goPay = wantsPayment();
       var answers = {
         name: document.getElementById("f-name").value,
         phone: document.getElementById("f-phone").value,
@@ -839,90 +850,101 @@
         coached: picked("coached"),
         struggle: picked("struggle"),
         why: document.getElementById("f-why").value,
-        invest: picked("invest"),
-        plan: selectedPlan()
+        work: document.getElementById("f-work").value,
+        invest: picked("invest")
       };
 
-      function succeedApplied() {
-        form.style.display = "none";
-        hideCheckoutPanel();
-        var done = document.getElementById("formDone");
-        done.style.display = "block";
-        done.scrollIntoView({ behavior: "smooth", block: "center" });
+      // ---- Auto game plan (mirrors the offer cheat sheet; everyone opens weekly) ----
+      var money = answers.invest === "Ready to invest now" ? "HIGH"
+                : answers.invest === "Ready, if there is a payment plan" ? "MID"
+                : answers.invest === "I would need to move some things around" ? "LOW"
+                : "EXPLORING";
+      var urgency = answers.deadline === "Yes, inside 4 months" ? "HIGH"
+                  : answers.deadline === "No deadline yet" ? "LOW" : "MID";
+      // Swim-first site; this flag marks technique/beginner leads (stroke-analysis
+      // pitch) vs race-outcome leads.
+      var swimLead = answers.goal === "Faster swim splits" ||
+                     answers.goal === "Open water confidence" ||
+                     answers.goal === "Learning to swim" ||
+                     answers.struggle === "Technique" ||
+                     answers.struggle === "Open water nerves";
+      var style = swimLead ? "C: Swim specialist (lead with stroke analysis)"
+                : answers.struggle === "Staying consistent" ? "B: Accountability (sell the system, not the plan)"
+                : "A: Outcome (sell the race day)";
+      var opening, downsell;
+      if (money === "HIGH" && urgency === "HIGH"){
+        opening = "KONA 6-mo: $4,200 PIF (anchor 6 x $800 = $4,800 first)";
+        downsell = "KONA 3-mo: $2,250 PIF (3 x $850)";
+      } else if (money === "HIGH"){
+        opening = "KONA 3-mo: $2,250 PIF (anchor 3 x $850 first)";
+        downsell = "RACE 3-mo: $1,275 PIF (3 x $475)";
+      } else if (money === "MID"){
+        opening = "KONA 3-mo: lead with installments 3 x $850, PIF $2,250 as the reward";
+        downsell = "RACE 3-mo: 3 x $475";
+      } else if (money === "LOW"){
+        opening = "KONA 3-mo installments, soft anchor. Expect to downsell.";
+        downsell = "BUILD 3 x $325, floor ENGINE (self-serve program)";
+      } else {
+        opening = "NO hard pitch. No sales call. Engine self-serve link already offered on-screen.";
+        downsell = "ENGINE self-serve program";
       }
-      function fail() {
-        err.style.display = "block";
-        btn.disabled = false;
-        syncSendButtonLabel();
-      }
-      function checkoutFallbackPath(){
-        var params = new URLSearchParams({
-          from_apply: "1",
-          email: answers.email,
-          name: answers.name,
-          phone: answers.phone,
-          plan: answers.plan
-        });
-        return "/" + CREATOR_SLUG + "/checkout?" + params.toString();
-      }
+      var notes = [];
+      if (swimLead) notes.push("SWIM LEAD: best-fit athlete, open confident, pitch one level up.");
+      if (answers.hours === "0 to 3") notes.push("Low training base: start conservative, do not oversell volume.");
+      if (answers.coached === "Yes, 1-on-1 coaching") notes.push("Has paid for 1-on-1 before: knows the value, anchor high.");
+      if (answers.coached === "No, this is my first time") notes.push("First-time buyer: sell safety and the system, payment plan framing helps.");
+      if (answers.struggle === "Nutrition") notes.push("NUTRITION LEAD: the strength+nutrition layer is the headline, not the swim.");
+      notes.push('Their words: "' + answers.why + '"');
 
-      function openEmbeddedCheckout(data) {
-        var secret = data && data.client_secret;
-        var pk = data && data.publishable_key;
-        var fallbackPath = (data && data.checkout_path) || checkoutFallbackPath();
-        if (!secret || !pk || !window.Stripe) {
-          window.location.href = fallbackPath;
-          return Promise.resolve();
-        }
-        showCheckoutPanel();
-        destroyStripeCheckout();
-        var stripe = window.Stripe(pk);
-        return stripe
-          .initEmbeddedCheckout({ clientSecret: secret })
-          .then(function (checkout) {
-            stripeCheckoutInstance = checkout;
-            checkout.mount("#stripeCheckout");
-            btn.disabled = false;
-            syncSendButtonLabel();
-          })
-          .catch(function () {
-            window.location.href = fallbackPath;
-          });
-      }
+      var variant = (money === "EXPLORING") ? "exploring"
+                  : (money === "HIGH" || money === "MID" || urgency === "HIGH") ? "call-ready"
+                  : "standard";
 
-      fetch("/api/nirv/apply", {
+      track("application_submitted", { money: money, urgency: urgency, swim: swimLead ? "yes" : "no" });
+
+      // Dual-fire: dashboard lead + call-card email. Succeed if EITHER lands,
+      // so a FormSubmit hiccup or an ad-blocker can't kill a captured lead.
+      var apiPost = fetch("/api/nirv/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
         body: JSON.stringify(answers)
-      })
-      .then(function (r) {
-        return r.json().then(function (data) {
-          if (!r.ok) throw new Error((data && data.error) || "apply_failed");
-          return data;
-        });
-      })
-      .then(function (data) {
-        if (!(goPay || (data && data.pay))) {
-          succeedApplied();
-          return null;
+      }).then(function(r){ if (!r.ok) throw new Error("api_failed"); return true; });
+
+      var cardPost = fetch("https://formsubmit.co/ajax/" + CALL_CARD_INBOX, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({
+          name: answers.name,
+          phone: answers.phone,
+          email: answers.email,
+          "Training for": answers.goal,
+          "Race / deadline": answers.deadline,
+          "Hours trained per week last month": answers.hours,
+          "Coached before": answers.coached,
+          "Biggest thing holding them back": answers.struggle,
+          "Why this matters to them": answers.why,
+          "Work": answers.work,
+          "Investment readiness": answers.invest,
+          "CALL PLAN 1 - open with": opening,
+          "CALL PLAN 2 - downsell": downsell,
+          "CALL PLAN 3 - pitch style": style,
+          "CALL PLAN 4 - notes": notes.join(" | "),
+          _subject: "CALL CARD: " + answers.name + " (" + money + " money, " + urgency + " urgency" + (swimLead ? ", SWIM LEAD" : "") + ")",
+          _template: "table",
+          _captcha: "false"
+        })
+      }).then(function(r){ if (!r.ok) throw new Error("card_failed"); return true; });
+
+      Promise.allSettled([apiPost, cardPost]).then(function(results){
+        var anyOk = results.some(function(res){ return res.status === "fulfilled"; });
+        if (anyOk){
+          showDone(variant, answers);
+        } else {
+          track("submit_error");
+          err.style.display = "block";
+          btn.disabled = false;
+          btn.textContent = "Send my application";
         }
-        return loadStripeJs().then(function () {
-          return openEmbeddedCheckout(data);
-        });
-      })
-      .catch(function (errObj) {
-        if (goPay) {
-          // Still try to land them on payment if lead/checkout partially failed.
-          loadStripeJs()
-            .then(function () {
-              return openEmbeddedCheckout({ checkout_path: checkoutFallbackPath() });
-            })
-            .catch(function () {
-              window.location.href = checkoutFallbackPath();
-            });
-          return;
-        }
-        fail(errObj);
       });
     });
   </script>

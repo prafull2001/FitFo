@@ -754,6 +754,88 @@ def _create_lifecycle_campaigns(*, actor: Optional[str]) -> Dict[str, Any]:
     return {"created": created, "skipped": skipped, "errors": errors}
 
 
+def resync_email_steps(
+    *, campaign_keys: Optional[List[str]] = None, actor: Optional[str] = None
+) -> Dict[str, Any]:
+    """Re-push the current template copy onto already-seeded nurture campaigns.
+
+    Seeding is skip-if-exists, which is right for a re-run but wrong after the
+    template itself changes: a campaign seeded from an older arc keeps that copy
+    forever, and a second seed reports "already exists" and quietly leaves the
+    stale version in place. That is the failure mode this exists to fix, e.g.
+    campaigns created before the reviewed 31-day arc landed.
+
+    **This overwrites step content**, so it is deliberately explicit and never
+    runs as part of ``seed_all``. Subject, preheader, blocks, CTA label and the
+    offer fields are replaced from the template; anything the operator changed
+    in the dashboard on those fields is lost. Per-step scheduling
+    (``delay_days``, send hour) and ``status`` are left alone, since those are
+    operational choices rather than copy, and a disabled step should stay
+    disabled. Steps beyond the template's length are left untouched rather than
+    deleted: removing somebody's hand-added step 32 is not this function's call.
+    """
+    template = {int(step["step_index"]): step for step in marketing_templates.email_steps()}
+    keys = campaign_keys or [c["campaign_key"] for c in COMMUNITIES]
+    results: List[Dict[str, Any]] = []
+
+    for key in keys:
+        campaign = marketing_campaigns.get_campaign_by_key(key)
+        if not campaign:
+            results.append({"campaign_key": key, "status": "missing"})
+            continue
+
+        updated = 0
+        created = 0
+        unchanged = 0
+        existing_by_index = {
+            int(s["step_index"]): s for s in marketing_campaigns.list_steps(str(campaign["id"]))
+        }
+        for index, step in sorted(template.items()):
+            current = existing_by_index.get(index)
+            if current is None:
+                try:
+                    marketing_campaigns.create_step(str(campaign["id"]), step, actor=actor)
+                    created += 1
+                except Exception:
+                    _LOG.warning("resync: could not create step %s on %s", index, key, exc_info=True)
+                continue
+            patch = {
+                field: step.get(field)
+                for field in (
+                    "subject",
+                    "preheader",
+                    "blocks",
+                    "cta_label",
+                    "promo_mode",
+                    "discount_percent",
+                    "trial_days",
+                    "discount_scope",
+                    "name",
+                )
+            }
+            if all(current.get(f) == v for f, v in patch.items()):
+                unchanged += 1
+                continue
+            try:
+                marketing_campaigns.update_step(str(current["id"]), patch, actor=actor)
+                updated += 1
+            except Exception:
+                _LOG.warning("resync: could not update step %s on %s", index, key, exc_info=True)
+
+        results.append(
+            {
+                "campaign_key": key,
+                "campaign_id": str(campaign["id"]),
+                "status": "resynced",
+                "steps_updated": updated,
+                "steps_created": created,
+                "steps_unchanged": unchanged,
+            }
+        )
+
+    return {"campaigns": results, "template_steps": len(template)}
+
+
 def _wire_chain_to_evergreen(
     created: List[Dict[str, Any]], *, actor: Optional[str]
 ) -> List[str]:

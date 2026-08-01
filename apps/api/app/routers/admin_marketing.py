@@ -217,6 +217,13 @@ class SeedRequest(BaseModel):
     activate_nurture: bool = False
 
 
+class SeedResyncRequest(BaseModel):
+    """Re-push template copy onto campaigns that were seeded from an older arc."""
+
+    # None means "every community nurture campaign".
+    campaign_keys: Optional[List[str]] = None
+
+
 class SegmentCreate(BaseModel):
     key: Optional[str] = Field(default=None, max_length=60)
     name: str = Field(min_length=1, max_length=200)
@@ -1274,6 +1281,25 @@ def seed_plan(_: None = Depends(require_admin_users_access)) -> Dict[str, Any]:
     """What the seeder would create, before it creates anything."""
     _require_tables()
     return marketing_seed.plan()
+
+
+@router.post("/seed/resync")
+def run_seed_resync(
+    body: SeedResyncRequest, request: Request, _: None = Depends(require_admin_users_access)
+) -> Dict[str, Any]:
+    """Overwrite step copy on existing nurture campaigns from the template.
+
+    Needed because /seed skips campaigns that already exist: without this, a
+    campaign seeded before the template changed keeps the old emails forever and
+    a re-seed silently reports "already exists". Destructive to hand edits on
+    the copy fields, so it is a separate, explicit call.
+    """
+    _require_tables()
+    return _guard(
+        marketing_seed.resync_email_steps,
+        campaign_keys=body.campaign_keys,
+        actor=_actor(request),
+    )
 
 
 @router.post("/seed")
