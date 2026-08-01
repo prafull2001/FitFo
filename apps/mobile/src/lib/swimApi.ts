@@ -16,7 +16,8 @@ export interface SwimIntakeSubmission {
   strokes?: string[];
   sessions_per_week?: number;
   session_minutes?: number;
-  environment?: "pool" | "open_water";
+  /** One or both of pool / open_water. Legacy clients may still send a string. */
+  environment?: Array<"pool" | "open_water"> | "pool" | "open_water";
   equipment?: string[];
   strength_opt_in?: boolean;
   completed?: boolean;
@@ -34,6 +35,8 @@ export interface SwimSessionLog {
   program_id?: string | null;
   week: number;
   day: number;
+  /** completed | modified | partial | skipped. Absent reads as completed. */
+  status?: string | null;
   session_name?: string | null;
   recommended_rpe?: number | null;
   actual_rpe?: number | null;
@@ -71,6 +74,7 @@ export async function logSwimSession(
   body: {
     week: number;
     day: number;
+    status?: string;
     session_name?: string;
     recommended_rpe?: number;
     actual_rpe?: number;

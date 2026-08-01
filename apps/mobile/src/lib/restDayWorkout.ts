@@ -18,13 +18,13 @@ export function isRealCompletedWorkout(workout: CompletedWorkoutRecord): boolean
 
 export function shouldShowLogRestDayButton(args: {
   isViewingToday: boolean;
-  streakDays: number;
+  /** Kept for callers; no longer required (rest day can start or continue a streak). */
+  streakDays?: number;
   hasCompletedToday: boolean;
   hasActiveWorkout: boolean;
 }): boolean {
   return (
     args.isViewingToday &&
-    args.streakDays > 0 &&
     !args.hasCompletedToday &&
     !args.hasActiveWorkout
   );

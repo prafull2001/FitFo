@@ -34,7 +34,8 @@ class SwimIntakeRequest(BaseModel):
     strokes: Optional[List[str]] = None
     sessions_per_week: Optional[int] = Field(default=None, ge=1, le=6)
     session_minutes: Optional[int] = Field(default=None, ge=20, le=120)
-    environment: Optional[str] = None
+    # List preferred (pool + open water). Legacy clients may still send a string.
+    environment: Optional[Any] = None
     equipment: Optional[List[str]] = None
     strength_opt_in: Optional[bool] = None
     completed: Optional[bool] = None
@@ -43,6 +44,9 @@ class SwimIntakeRequest(BaseModel):
 class SwimSessionLogRequest(BaseModel):
     week: int = Field(ge=1)
     day: int = Field(ge=1)
+    #: completed | modified | partial | skipped. Absent reads as completed so
+    #: older app builds keep logging exactly as they did.
+    status: Optional[str] = None
     session_name: Optional[str] = None
     recommended_rpe: Optional[float] = Field(default=None, ge=1, le=10)
     actual_rpe: Optional[float] = Field(default=None, ge=1, le=10)

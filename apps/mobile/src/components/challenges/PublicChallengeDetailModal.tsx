@@ -527,7 +527,10 @@ export function PublicChallengeDetailModal({
                 style={styles.chatRoot}
               >
                 <FlatList
-                  contentContainerStyle={styles.chatList}
+                  contentContainerStyle={[
+                    styles.chatList,
+                    detail.messages.length === 0 ? styles.chatListEmpty : null,
+                  ]}
                   data={detail.messages}
                   keyExtractor={(m) => m.id}
                   ListEmptyComponent={
@@ -537,7 +540,7 @@ export function PublicChallengeDetailModal({
                   showsVerticalScrollIndicator={false}
                 />
                 {detail.joined ? (
-                  <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+                  <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
                     <TextInput
                       multiline
                       onChangeText={setDraft}
@@ -585,7 +588,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "space-between",
       paddingHorizontal: 16,
-      paddingBottom: 10,
+      paddingBottom: 6,
       gap: 8,
     },
     headerTitleRow: {
@@ -722,12 +725,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: `${theme.colors.primary}1F`,
       borderRadius: 999,
       paddingHorizontal: 8,
-      paddingVertical: 2,
+      paddingVertical: 3,
+      alignSelf: "center",
     },
     officialBadgeText: {
       color: theme.colors.primary,
       fontFamily: F.bold,
       fontSize: 10,
+      lineHeight: 12,
       letterSpacing: 0.4,
       textTransform: "uppercase",
     },
@@ -749,7 +754,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     progressCardLabel: {
       color: theme.colors.textSecondary,
       fontFamily: F.bold,
-      fontSize: 12,
+      fontSize: 11,
       letterSpacing: 0.6,
       textTransform: "uppercase",
     },
@@ -782,6 +787,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
           ? "rgba(255, 255, 255, 0.12)"
           : "rgba(20, 32, 85, 0.10)",
       overflow: "hidden",
+      marginTop: 2,
+    },
+    progressFill: {
+      height: 8,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
     },
     progressFill: {
       height: 10,
@@ -790,7 +801,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     joinBigButton: {
       marginHorizontal: 16,
-      marginBottom: 14,
+      marginBottom: 18,
       backgroundColor: theme.colors.primary,
       borderRadius: 16,
       paddingVertical: 15,
@@ -802,7 +813,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     tabBar: {
       flexDirection: "row",
       marginHorizontal: 16,
-      marginBottom: 8,
+      marginBottom: 4,
       backgroundColor: theme.colors.surfaceMuted,
       borderRadius: 12,
       padding: 3,
@@ -810,19 +821,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     tabButton: {
       flex: 1,
-      paddingVertical: 8,
+      paddingVertical: 9,
       borderRadius: 9,
       alignItems: "center",
     },
     tabButtonActive: { backgroundColor: theme.colors.surface },
-    tabButtonText: { color: theme.colors.textSecondary, fontFamily: F.semiBold, fontSize: 13 },
+    tabButtonText: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.semiBold,
+      fontSize: 13,
+    },
     tabButtonTextActive: { color: theme.colors.textPrimary },
-    leaderList: { paddingHorizontal: 16, paddingTop: 4, gap: 4 },
+    leaderList: { paddingHorizontal: 16, paddingTop: 8, gap: 4 },
     leaderRow: {
       flexDirection: "row",
       alignItems: "center",
       gap: 10,
-      paddingVertical: 10,
+      paddingVertical: 12,
       paddingHorizontal: 10,
       borderRadius: 14,
       borderWidth: 1,
@@ -832,14 +847,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: `${theme.colors.primary}14`,
       borderColor: `${theme.colors.primary}44`,
     },
-    leaderRank: { width: 26, color: theme.colors.textMuted, fontFamily: F.bold, fontSize: 13 },
+    leaderRank: {
+      width: 26,
+      color: theme.colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 13,
+    },
     leaderAvatar: { width: 34, height: 34, borderRadius: 17 },
     leaderAvatarFallback: {
       backgroundColor: `${theme.colors.primary}22`,
       alignItems: "center",
       justifyContent: "center",
     },
-    leaderAvatarInitial: { color: theme.colors.primary, fontFamily: F.bold, fontSize: 12 },
+    leaderAvatarInitial: {
+      color: theme.colors.primary,
+      fontFamily: F.bold,
+      fontSize: 12,
+    },
     leaderInfo: { flex: 1, gap: 1 },
     leaderName: { color: theme.colors.textPrimary, fontFamily: F.semiBold, fontSize: 14 },
     leaderSub: { color: theme.colors.textMuted, fontFamily: F.regular, fontSize: 11 },
@@ -847,12 +871,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     emptyLine: {
       color: theme.colors.textMuted,
       fontFamily: F.regular,
-      fontSize: 13,
+      fontSize: 14,
+      lineHeight: 20,
       textAlign: "center",
-      paddingVertical: 24,
+      paddingHorizontal: 28,
     },
     chatRoot: { flex: 1 },
-    chatList: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 10, gap: 10, flexGrow: 1 },
+    chatList: {
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      paddingBottom: 12,
+      gap: 10,
+      flexGrow: 1,
+    },
+    chatListEmpty: {
+      justifyContent: "center",
+      paddingBottom: 40,
+    },
     msgRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
     msgRowMine: { flexDirection: "row-reverse" },
     msgAvatar: { width: 28, height: 28, borderRadius: 14 },
@@ -862,16 +897,41 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
     },
-    msgAvatarInitial: { color: theme.colors.primary, fontFamily: F.bold, fontSize: 10 },
+    msgAvatarInitial: {
+      color: theme.colors.primary,
+      fontFamily: F.bold,
+      fontSize: 10,
+    },
     msgBubbleCol: { maxWidth: "78%", gap: 3 },
     msgBubbleColMine: { alignItems: "flex-end" },
-    msgAuthor: { color: theme.colors.textSecondary, fontFamily: F.medium, fontSize: 12, marginLeft: 4 },
+    msgAuthor: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 12,
+      marginLeft: 4,
+    },
     msgBubble: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 },
-    msgBubbleTheirs: { backgroundColor: theme.colors.surfaceMuted, borderBottomLeftRadius: 6 },
-    msgBubbleMine: { backgroundColor: theme.colors.primary, borderBottomRightRadius: 6 },
-    msgBody: { color: theme.colors.textPrimary, fontFamily: F.regular, fontSize: 15, lineHeight: 20 },
+    msgBubbleTheirs: {
+      backgroundColor: theme.colors.surfaceMuted,
+      borderBottomLeftRadius: 6,
+    },
+    msgBubbleMine: {
+      backgroundColor: theme.colors.primary,
+      borderBottomRightRadius: 6,
+    },
+    msgBody: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.regular,
+      fontSize: 15,
+      lineHeight: 20,
+    },
     msgBodyMine: { color: "#000000" },
-    msgTime: { color: theme.colors.textMuted, fontFamily: F.regular, fontSize: 11, marginLeft: 4 },
+    msgTime: {
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
+      fontSize: 11,
+      marginLeft: 4,
+    },
     msgTimeMine: { marginLeft: 0, marginRight: 4 },
     joinToChat: {
       color: theme.colors.textMuted,
@@ -879,39 +939,48 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       textAlign: "center",
       paddingHorizontal: 24,
-      paddingTop: 8,
+      paddingTop: 10,
     },
     composer: {
       flexDirection: "row",
       alignItems: "flex-end",
-      gap: 8,
-      paddingHorizontal: 12,
-      paddingTop: 8,
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingTop: 10,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.borderSoft,
     },
     composerInput: {
       flex: 1,
-      minHeight: 40,
+      minHeight: 42,
       maxHeight: 120,
-      borderRadius: 20,
-      paddingHorizontal: 14,
-      paddingTop: Platform.OS === "ios" ? 10 : 8,
-      paddingBottom: Platform.OS === "ios" ? 10 : 8,
+      borderRadius: 21,
+      paddingHorizontal: 16,
+      paddingTop: Platform.OS === "ios" ? 11 : 9,
+      paddingBottom: Platform.OS === "ios" ? 11 : 9,
       fontFamily: F.regular,
       fontSize: 15,
       color: theme.colors.textPrimary,
       backgroundColor: theme.colors.surfaceMuted,
     },
     composerSend: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: 42,
+      height: 42,
+      borderRadius: 21,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.primary,
     },
     composerSendDisabled: { opacity: 0.4 },
-    errorText: { color: theme.colors.error, fontFamily: F.regular, fontSize: 14, textAlign: "center" },
-    retryText: { color: theme.colors.textSecondary, fontFamily: F.semiBold, fontSize: 12 },
+    errorText: {
+      color: theme.colors.error,
+      fontFamily: F.regular,
+      fontSize: 14,
+      textAlign: "center",
+    },
+    retryText: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.semiBold,
+      fontSize: 12,
+    },
   });

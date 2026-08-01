@@ -14,17 +14,26 @@ import type {
   Campaign,
   CampaignSummary,
   Contact,
+  ContactFilters,
   CostEstimate,
   CountryRate,
   Enrollment,
   InboundMessage,
   InboxSummary,
+  LeadDripEnrollResult,
+  LeadDripStatus,
+  LeadDripTestSendResult,
+  LeadDripTickResult,
   LeadList,
   MarketingSettings,
+  MarketingSystemsOverview,
+  MarketingTemplate,
   MessageStats,
   Overview,
   PreviewResult,
   Readiness,
+  ReportsOverview,
+  SavedSegment,
   Step,
   TestRecipient,
 } from "./types";
@@ -68,6 +77,18 @@ async function request<T>(
         : typeof payload === "string" && payload
           ? payload
           : null) ?? `Request failed (${response.status})`;
+    // A bare 404 here means the API server does not have the marketing routes
+    // at all — it is running a build from before the engine shipped. The raw
+    // "Not Found" tells an operator nothing and sends them hunting for a bug
+    // in the dashboard, so name the actual cause.
+    if (response.status === 404) {
+      throw new ApiError(
+        "The API server does not have the campaigns engine yet — it is running an " +
+          "older build. Redeploy apps/api (the droplet), then reload this page. " +
+          "Broadcast, SMS health and Suppression keep working in the meantime.",
+        404,
+      );
+    }
     throw new ApiError(detail, response.status);
   }
   return payload as T;
@@ -78,9 +99,19 @@ const post = <T,>(path: string, body?: unknown) => request<T>(path, { method: "P
 const patch = <T,>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body });
 const del = <T,>(path: string) => request<T>(path, { method: "DELETE" });
 
-const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
+const qs = (
+  params: Record<string, string | number | boolean | string[] | undefined | null>,
+) => {
   const search = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => {
+    if (Array.isArray(value)) {
+      // Repeated keys (`tags=a&tags=b`), for a FastAPI `Query(default=None): List[str]`
+      // param — `URLSearchParams.set` would keep only the last one.
+      value
+        .filter((entry) => entry !== undefined && entry !== null && entry !== "")
+        .forEach((entry) => search.append(key, String(entry)));
+      return;
+    }
     if (value !== undefined && value !== null && value !== "") {
       search.set(key, String(value));
     }
@@ -92,6 +123,9 @@ const qs = (params: Record<string, string | number | boolean | undefined | null>
 export const marketingApi = {
   // ---- overview / settings ------------------------------------------------
   overview: () => get<Overview>("/overview"),
+  // Every automated sender FitFo has, and whether it is actually running —
+  // see apps/api/app/services/marketing_systems.py for the full contract.
+  systems: () => get<MarketingSystemsOverview>("/systems"),
   settings: () => get<{ settings: MarketingSettings; defaults: MarketingSettings }>("/settings"),
   updateSettings: (body: Partial<MarketingSettings>) =>
     patch<{ settings: MarketingSettings }>("/settings", body),
@@ -153,6 +187,13 @@ export const marketingApi = {
   analytics: (campaignId: string) => get<Analytics>(`/campaigns/${campaignId}/analytics`),
   exportUrl: (campaignId: string) => `${BASE}/campaigns/${campaignId}/export.csv`,
 
+  // ---- reports (§6-G2 — cross-campaign, cross-creator rollup) -------------
+  // One request feeds both the Home per-creator rollup and the Reports
+  // screen's creator-comparison table — never one analytics() call per
+  // campaign, which would be an N+1 on every page load.
+  reports: (params: { days?: number; coach_id?: string | null } = {}) =>
+    get<ReportsOverview>(`/reports${qs({ days: params.days, coach_id: params.coach_id })}`),
+
   // ---- lists / contacts ---------------------------------------------------
   lists: (campaignId?: string) =>
     get<{ lists: LeadList[]; sources: { key: string; label: string }[] }>(
@@ -187,6 +228,17 @@ export const marketingApi = {
       search?: string;
       email_status?: string;
       sms_status?: string;
+      // Filters the Audience workspace's Filter rail added on top of the
+      // original four (§2.6 / §6-G3's since-shipped half): tags is
+      // match-any, attribute_key/value is a single exact merge-tag match —
+      // `list_contacts` only supports one attribute pair per call, not an
+      // arbitrary map.
+      tags?: string[];
+      country?: string;
+      source?: string;
+      coach_id?: string;
+      attribute_key?: string;
+      attribute_value?: string;
       limit?: number;
       offset?: number;
     } = {},
@@ -200,6 +252,26 @@ export const marketingApi = {
     ),
   unsubscribeContact: (id: string, channel: "email" | "sms", reason?: string) =>
     post<{ ok: boolean }>(`/contacts/${id}/unsubscribe`, { channel, reason }),
+
+  // ---- saved segments (§6-G3, since shipped) -------------------------------
+  // A named, reusable ContactFilters — "build a filter, save it, re-run it"
+  // for the Audience workspace's SegmentBuilder. `filters` is forwarded
+  // as-is to list_contacts() by the backend, so any key list_contacts adds
+  // in the future needs no change here.
+  segments: () => get<{ segments: SavedSegment[] }>("/segments"),
+  createSegment: (body: { key?: string; name: string; description?: string; filters?: ContactFilters }) =>
+    post<{ segment: SavedSegment }>("/segments", body),
+  updateSegment: (
+    id: string,
+    body: Partial<{ name: string; description: string | null; filters: ContactFilters }>,
+  ) => patch<{ segment: SavedSegment }>(`/segments/${id}`, body),
+  deleteSegment: (id: string) => del<{ deleted: boolean; id: string }>(`/segments/${id}`),
+  // Applies the segment's stored filters right now and refreshes its cached
+  // last_count/last_run_at — a snapshot refresh, not a live subscription.
+  runSegment: (id: string, params: { limit?: number; offset?: number } = {}) =>
+    post<{ segment: SavedSegment; contacts: { total: number; rows: Contact[] } }>(
+      `/segments/${id}/run${qs(params)}`,
+    ),
 
   // ---- inbox --------------------------------------------------------------
   inbox: (
@@ -252,6 +324,80 @@ export const marketingApi = {
   seedPlan: () => get<Record<string, unknown>>("/seed/plan"),
   seed: (body: { dry_run: boolean; include_sms_template?: boolean }) =>
     post<Record<string, unknown>>("/seed", body),
+
+  // ---- template library (§6-G4) --------------------------------------------
+  templates: (params: { channel?: string; coach_id?: string } = {}) =>
+    get<{ templates: MarketingTemplate[] }>(`/templates${qs(params)}`),
+  template: (id: string) => get<{ template: MarketingTemplate }>(`/templates/${id}`),
+  createTemplate: (body: Record<string, unknown>) =>
+    post<{ template: MarketingTemplate }>("/templates", body),
+  updateTemplate: (id: string, body: Record<string, unknown>) =>
+    patch<{ template: MarketingTemplate }>(`/templates/${id}`, body),
+  // A 'builtin' template cannot be deleted — the API refuses with a 422; the
+  // gallery must not offer this action for one (see MarketingTemplate.source).
+  deleteTemplate: (id: string) => del<{ deleted?: boolean; id?: string }>(`/templates/${id}`),
+  applyTemplate: (id: string, stepId: string) =>
+    post<{ step: Step; template_id: string }>(`/templates/${id}/apply`, { step_id: stepId }),
+  saveStepAsTemplate: (stepId: string, body: Record<string, unknown>) =>
+    post<{ template: MarketingTemplate }>(`/steps/${stepId}/save-as-template`, body),
+};
+
+// ---------------------------------------------------------------------------
+// 31-day coaching lead drip — /api/admin/lead-drip/* (a separate FastAPI
+// router with its own tables, proxied outside /admin/marketing/*). Its own
+// small client rather than folding it into `request`/`marketingApi` above:
+// different base path, and `GET /preview/{day}` returns raw HTML rather than
+// JSON, which the shared `request()` helper doesn't need to know about.
+// ---------------------------------------------------------------------------
+
+const LEAD_DRIP_BASE = "/api/admin/lead-drip";
+
+async function leadDripRequest<T>(
+  path: string,
+  init?: { method?: string; body?: unknown; raw?: boolean },
+): Promise<T> {
+  const response = await fetch(`${LEAD_DRIP_BASE}${path}`, {
+    method: init?.method ?? "GET",
+    cache: "no-store",
+    headers: init?.body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  const text = await response.text();
+
+  if (!response.ok) {
+    let detail = `Request failed (${response.status})`;
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (parsed && typeof parsed === "object" && "detail" in parsed) {
+        detail = String((parsed as { detail: unknown }).detail);
+      }
+    } catch {
+      if (text) detail = text;
+    }
+    throw new ApiError(detail, response.status);
+  }
+
+  // `/preview/{day}` is an HTMLResponse — the caller asks for the raw body
+  // instead of a JSON parse.
+  if (init?.raw) return text as unknown as T;
+  if (!text) return null as unknown as T;
+  return JSON.parse(text) as T;
+}
+
+export const leadDripApi = {
+  status: () => leadDripRequest<LeadDripStatus>("/status"),
+  enroll: (limit: number) => leadDripRequest<LeadDripEnrollResult>("/enroll", { method: "POST", body: { limit } }),
+  tick: (body: { limit: number; dry_run: boolean }) =>
+    leadDripRequest<LeadDripTickResult>("/tick", { method: "POST", body }),
+  previewDay: (day: number, params: { coach_handle?: string; name?: string } = {}) =>
+    leadDripRequest<string>(`/preview/${day}${qs(params)}`, { raw: true }),
+  /**
+   * Send the sequence to one address for approval. `days` omitted means all 31.
+   * Sends real email from the server, so it works without a local Resend key,
+   * and enrolls nobody.
+   */
+  testSend: (body: { to: string; coach_handle?: string; days?: number[]; name?: string }) =>
+    leadDripRequest<LeadDripTestSendResult>("/test-send", { method: "POST", body }),
 };
 
 /** Blocks the editor can insert, with the shape each one starts as. */

@@ -25,6 +25,8 @@ import {
   MessageSquareText,
   Settings2,
   ShieldBan,
+  Users,
+  LayoutTemplate,
 } from "lucide-react";
 
 import {
@@ -33,15 +35,21 @@ import {
 } from "@/components/admin/AdminPageHeader";
 import { AnalyticsPanel } from "@/components/admin/marketing/AnalyticsPanel";
 import { AudiencePanel } from "@/components/admin/marketing/AudiencePanel";
+import { AudienceWorkspace } from "@/components/admin/marketing/AudienceWorkspace";
 import { BroadcastPanel } from "@/components/admin/marketing/BroadcastPanel";
-import { CampaignList } from "@/components/admin/marketing/CampaignList";
+import { CampaignTable } from "@/components/admin/marketing/CampaignTable";
+import { CreateCampaignWizard } from "@/components/admin/marketing/CreateCampaignWizard";
+import { HomeDashboard } from "@/components/admin/marketing/HomeDashboard";
 import { CampaignSettingsPanel } from "@/components/admin/marketing/CampaignSettingsPanel";
 import { EngineSettingsPanel } from "@/components/admin/marketing/EngineSettingsPanel";
 import { InboxPanel } from "@/components/admin/marketing/InboxPanel";
 import { PricingPanel } from "@/components/admin/marketing/PricingPanel";
+import { ReportsPanel } from "@/components/admin/marketing/ReportsPanel";
 import { SmsHealthPanel } from "@/components/admin/marketing/SmsHealthPanel";
 import { StepEditor } from "@/components/admin/marketing/StepEditor";
 import { SuppressionPanel } from "@/components/admin/marketing/SuppressionPanel";
+import { SystemsPanel } from "@/components/admin/marketing/SystemsPanel";
+import { TemplateGallery } from "@/components/admin/marketing/TemplateGallery";
 import { marketingApi } from "@/components/admin/marketing/api";
 import type {
   BlocksMeta,
@@ -57,12 +65,10 @@ import {
   EmptyState,
   ErrorNote,
   InfoNote,
-  Metric,
   StatusPill,
   ToastStack,
   WarnNote,
   cardTitleClass,
-  formatUsd,
   ghostButtonClass,
   primaryButtonClass,
   useToasts,
@@ -71,21 +77,29 @@ import {
 type TabKey =
   | "overview"
   | "campaigns"
+  | "audience"
+  | "templates"
+  | "reports"
   | "broadcast"
   | "inbox"
   | "suppression"
   | "sms"
   | "pricing"
+  | "systems"
   | "settings";
 
 const TABS: { key: TabKey; label: string; icon: typeof Megaphone }[] = [
-  { key: "overview", label: "Overview", icon: Activity },
+  { key: "overview", label: "Home", icon: Activity },
   { key: "campaigns", label: "Campaigns", icon: LayoutList },
+  { key: "audience", label: "Audience", icon: Users },
+  { key: "templates", label: "Templates", icon: LayoutTemplate },
+  { key: "reports", label: "Reports", icon: BarChart3 },
   { key: "broadcast", label: "Broadcast", icon: Megaphone },
   { key: "inbox", label: "Inbox", icon: Inbox },
   { key: "suppression", label: "Suppression", icon: ShieldBan },
   { key: "sms", label: "SMS health", icon: MessageSquareText },
   { key: "pricing", label: "Pricing", icon: DollarSign },
+  { key: "systems", label: "Systems", icon: Activity },
   { key: "settings", label: "Settings", icon: Settings2 },
 ];
 
@@ -120,12 +134,16 @@ function CampaignsDashboard() {
   const [testRecipients, setTestRecipients] = useState<TestRecipient[]>([]);
 
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [campaignsLoading, setCampaignsLoading] = useState(true);
+  const [, setCampaignsLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<CampaignSummary | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [campaignTab, setCampaignTab] = useState<CampaignTabKey>("steps");
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardCoachId, setWizardCoachId] = useState<string | null>(null);
+  const [coaches, setCoaches] = useState<{ id: string; name: string; handle?: string | null }[]>([]);
 
   const [seedPlan, setSeedPlan] = useState<Record<string, unknown> | null>(null);
   const [seedBusy, setSeedBusy] = useState(false);
@@ -210,6 +228,10 @@ function CampaignsDashboard() {
       .blocksMeta()
       .then(setMeta)
       .catch(() => setMeta(null));
+    marketingApi
+      .options()
+      .then((data) => setCoaches(data.coaches))
+      .catch(() => setCoaches([]));
   }, [overview?.tables_ready, loadCampaigns, loadTestRecipients]);
 
   useEffect(() => {
@@ -311,16 +333,25 @@ function CampaignsDashboard() {
 
       <div className="mt-6">
         {tab === "overview" ? (
-          <OverviewTab
-            overview={overview}
-            campaigns={campaigns}
-            onSeed={() => void openSeedPlan()}
-            onGoToCampaigns={() => selectTab("campaigns")}
-            onRefresh={() => {
-              void loadOverview();
-              if (tablesReady) void loadCampaigns();
-            }}
-          />
+          <div className="space-y-5">
+            <HomeDashboard
+              overview={overview}
+              onOpenCampaign={(campaignId) => {
+                setSelectedId(campaignId);
+                selectTab("campaigns");
+              }}
+              onCreate={(coachId) => {
+                setWizardCoachId(coachId ?? null);
+                setWizardOpen(true);
+              }}
+              onError={pushError}
+            />
+            <SeedCard
+              hasCampaigns={campaigns.length > 0}
+              tablesReady={tablesReady}
+              onSeed={() => void openSeedPlan()}
+            />
+          </div>
         ) : null}
 
         {tab === "campaigns" ? (
@@ -330,18 +361,29 @@ function CampaignsDashboard() {
               hint="Run the migration named in the banner above, then reload this page."
             />
           ) : (
-            <div className="grid gap-5 xl:grid-cols-[330px_minmax(0,1fr)]">
-              <CampaignList
-                campaigns={campaigns}
-                selectedId={selectedId}
-                loading={campaignsLoading}
-                onSelect={setSelectedId}
-                onRefresh={() => void loadCampaigns()}
-                onError={pushError}
-                onNotice={pushOk}
-              />
+            <div className="space-y-5">
+              {!selectedId ? (
+                <CampaignTable
+                  onRowClick={(campaign) => setSelectedId(campaign.id)}
+                  onCreate={(coachId) => {
+                    setWizardCoachId(coachId ?? null);
+                    setWizardOpen(true);
+                  }}
+                  onError={pushError}
+                  onNotice={pushOk}
+                />
+              ) : null}
 
               <div className="min-w-0">
+                {selectedId ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(null)}
+                    className={`${ghostButtonClass} mb-3`}
+                  >
+                    ← All campaigns
+                  </button>
+                ) : null}
                 {!detail ? (
                   <EmptyState
                     title={detailLoading ? "Loading campaign…" : "Pick a campaign"}
@@ -488,6 +530,26 @@ function CampaignsDashboard() {
           )
         ) : null}
 
+        {tab === "audience" ? <AudienceWorkspace /> : null}
+        {tab === "templates" ? (
+          <TemplateGallery
+            onError={pushError}
+            onNotice={pushOk}
+            onOpenCampaign={(campaignId) => {
+              setSelectedId(campaignId);
+              selectTab("campaigns");
+            }}
+          />
+        ) : null}
+        {tab === "reports" ? (
+          <ReportsPanel
+            onCampaignClick={(campaignId) => {
+              setSelectedId(campaignId);
+              selectTab("campaigns");
+            }}
+            onError={pushError}
+          />
+        ) : null}
         {tab === "broadcast" ? <BroadcastPanel onError={pushError} onNotice={pushOk} /> : null}
         {tab === "inbox" ? <InboxPanel onError={pushError} onNotice={pushOk} /> : null}
         {tab === "suppression" ? (
@@ -495,6 +557,7 @@ function CampaignsDashboard() {
         ) : null}
         {tab === "sms" ? <SmsHealthPanel onError={pushError} onNotice={pushOk} /> : null}
         {tab === "pricing" ? <PricingPanel onError={pushError} onNotice={pushOk} /> : null}
+        {tab === "systems" ? <SystemsPanel onError={pushError} onNotice={pushOk} /> : null}
         {tab === "settings" ? (
           overview ? (
             <EngineSettingsPanel
@@ -527,6 +590,21 @@ function CampaignsDashboard() {
         </p>
         {seedPlan ? <SeedPlanSummary plan={seedPlan} /> : null}
       </ConfirmModal>
+
+      <CreateCampaignWizard
+        open={wizardOpen}
+        coaches={coaches}
+        initialCoachId={wizardCoachId}
+        onClose={() => setWizardOpen(false)}
+        onCreated={(campaign) => {
+          setWizardOpen(false);
+          void loadCampaigns();
+          setSelectedId(campaign.id);
+          selectTab("campaigns");
+        }}
+        onError={pushError}
+        onNotice={pushOk}
+      />
 
       <ToastStack toasts={toasts} />
     </main>
@@ -561,160 +639,37 @@ function SeedPlanSummary({ plan }: { plan: Record<string, unknown> }) {
   );
 }
 
-function OverviewTab({
-  overview,
-  campaigns,
+function SeedCard({
+  hasCampaigns,
+  tablesReady,
   onSeed,
-  onGoToCampaigns,
-  onRefresh,
 }: {
-  overview: Overview | null;
-  campaigns: Campaign[];
+  hasCampaigns: boolean;
+  tablesReady: boolean;
   onSeed: () => void;
-  onGoToCampaigns: () => void;
-  onRefresh: () => void;
 }) {
-  if (!overview) return <EmptyState title="Loading…" />;
-
-  const { caps, summary, channels, settings } = overview;
-  const activeCount = campaigns.filter((campaign) => campaign.status === "active").length;
-
+  if (!tablesReady) return null;
   return (
-    <div className="space-y-5">
-      {!settings.engine_enabled ? (
-        <WarnNote>
-          The marketing engine master switch is <strong>off</strong>. Campaigns can be edited and
-          activated, but nothing actually sends until you turn it on under Settings. This is the
-          emergency brake — leave it off until you have sent yourself a test.
-        </WarnNote>
-      ) : null}
-
-      <Card
-        title="Today"
-        actions={
-          <button type="button" onClick={onRefresh} className={ghostButtonClass}>
-            Refresh
-          </button>
-        }
-      >
-        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <Metric label="Sends" value={summary?.today.sends ?? 0} />
-          <Metric label="Email" value={summary?.today.email ?? 0} />
-          <Metric label="SMS" value={summary?.today.sms ?? 0} />
-          <Metric label="Segments" value={summary?.today.segments ?? 0} />
-          <Metric label="Spend" value={formatUsd(summary?.today.cost_usd ?? 0)} />
-          <Metric
-            label="Failed"
-            value={summary?.today.failed ?? 0}
-            tone={(summary?.today.failed ?? 0) > 0 ? "bad" : "default"}
-          />
-        </div>
-      </Card>
-
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card title="Daily carrier cap">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Metric
-              label="SMS segments"
-              value={caps.sms.cap ? `${caps.sms.used} / ${caps.sms.cap}` : String(caps.sms.used)}
-              tone={caps.sms.exhausted ? "bad" : "default"}
-              sub={caps.sms.cap ? `${caps.sms.remaining ?? 0} left today` : "No cap set"}
-            />
-            <Metric
-              label="Emails"
-              value={
-                caps.email.cap ? `${caps.email.used} / ${caps.email.cap}` : String(caps.email.used)
-              }
-              sub={caps.email.cap ? `${caps.email.remaining ?? 0} left today` : "No cap set"}
-            />
-          </div>
-          {!caps.sms.carrier_verified ? (
-            <div className="mt-3">
-              <InfoNote>
-                Carrier verification is pending, so T-Mobile caps the brand at{" "}
-                {caps.sms.cap ?? 2000} segments a day and silently drops anything past it. The
-                engine stops at the cap rather than trusting the carrier to tell us.
-              </InfoNote>
-            </div>
-          ) : null}
-        </Card>
-
-        <Card title="Channels">
-          <div className="space-y-2">
-            <HealthRow label="Email (Resend)" ok={channels.email.configured} />
-            <HealthRow label="SMS (Telnyx)" ok={channels.sms.configured} />
-            <HealthRow label="Marketing tables" ok={overview.tables_ready} />
-            <HealthRow label="Engine enabled" ok={settings.engine_enabled} />
-          </div>
-          <p className="mt-3 text-[11px] text-text-muted">
-            Live SMS is limited to {overview.allowed_prefixes.join(", ")} numbers.
-          </p>
-        </Card>
-      </div>
-
-      <Card
-        title="Community campaigns"
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={onSeed} className={ghostButtonClass}>
-              Seed community campaigns
-            </button>
-            <button type="button" onClick={onGoToCampaigns} className={primaryButtonClass}>
-              Open campaigns
-            </button>
-          </div>
-        }
-      >
-        {campaigns.length ? (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {campaigns.slice(0, 8).map((campaign) => (
-                <button
-                  key={campaign.id}
-                  type="button"
-                  onClick={onGoToCampaigns}
-                  className="rounded-xl border border-border-soft px-3 py-2.5 text-left hover:border-border"
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm font-medium text-text-primary">
-                      {campaign.name}
-                    </span>
-                    <StatusPill status={campaign.status} />
-                  </span>
-                  <span className="mt-1 block text-[11px] text-text-muted">
-                    {campaign.step_count ?? 0} messages ·{" "}
-                    {campaign.enrollment_counts?.active ?? 0} active
-                  </span>
-                </button>
-              ))}
-            </div>
-            {activeCount ? (
-              <p className="mt-3 text-xs text-text-secondary">
-                {activeCount} campaign{activeCount === 1 ? " is" : "s are"} active.
-              </p>
-            ) : null}
-          </>
-        ) : (
-          <EmptyState
-            title="No campaigns yet"
-            hint="Seed the four community campaigns to get the 31-day sequences as editable drafts."
-          />
-        )}
-      </Card>
-    </div>
-  );
-}
-
-function HealthRow({ label, ok }: { label: string; ok: boolean }) {
-  return (
-    <p className="flex items-center gap-2 text-sm text-text-secondary">
-      <span
-        aria-hidden
-        className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-emerald-400" : "bg-red-500"}`}
-      />
-      {label}
-      <span className="ml-auto text-xs text-text-muted">{ok ? "Ready" : "Not set up"}</span>
-    </p>
+    <Card
+      title={hasCampaigns ? "Seeded campaigns" : "Get started"}
+      actions={
+        <button type="button" onClick={onSeed} className={hasCampaigns ? ghostButtonClass : primaryButtonClass}>
+          Seed community campaigns
+        </button>
+      }
+    >
+      {hasCampaigns ? (
+        <InfoNote>
+          Re-running the seed is safe: it skips anything that already exists and never
+          overwrites copy you have edited.
+        </InfoNote>
+      ) : (
+        <EmptyState
+          title="No campaigns yet"
+          hint="Seed the per-creator 31-day sequences, the evergreen rotation and the webinar funnel as editable drafts. Nothing sends until you activate a campaign and turn the engine on."
+        />
+      )}
+    </Card>
   );
 }
 

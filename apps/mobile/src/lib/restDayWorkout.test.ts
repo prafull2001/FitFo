@@ -91,19 +91,19 @@ describe("shouldShowLogRestDayButton", () => {
     hasActiveWorkout: false,
   };
 
-  it("shows when viewing today with an active streak and empty day", () => {
+  it("shows when viewing today with an empty day", () => {
     expect(shouldShowLogRestDayButton(visibleArgs)).toBe(true);
+  });
+
+  it("shows even when streak is zero", () => {
+    expect(
+      shouldShowLogRestDayButton({ ...visibleArgs, streakDays: 0 }),
+    ).toBe(true);
   });
 
   it("hides when not viewing today", () => {
     expect(
       shouldShowLogRestDayButton({ ...visibleArgs, isViewingToday: false }),
-    ).toBe(false);
-  });
-
-  it("hides when streak is zero", () => {
-    expect(
-      shouldShowLogRestDayButton({ ...visibleArgs, streakDays: 0 }),
     ).toBe(false);
   });
 

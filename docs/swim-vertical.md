@@ -105,6 +105,37 @@ Both default to lift when the discriminator is absent or unrecognised.
 
 Everything else is new files.
 
+## 4b. Post-session logging flow
+
+Logging is reachable in one tap from the session list (a `Log` pill on each row)
+as well as from inside an expanded session. It opens a full-screen, one-question-
+per-screen flow that mirrors the intake's shape:
+
+```
+status ──▶ effort (RPE) ──▶ volume ──▶ notes ──▶ recap ──▶ save
+   └── "Missed it" ────────────────────▶ notes ──▶ recap ──▶ save
+```
+
+* **Status** (`completed | modified | partial | skipped`) is asked first because
+  it changes what the rest of the flow means: RPE 8 on a finished session and
+  RPE 8 on one that was cut short are opposite signals for the weekly rebuild.
+  It lives in `coaching_swim_session_logs.status`
+  (`236_swim_session_log_status.sql`); NULL/unknown reads as `completed`, which
+  is what logging a session used to imply.
+* **Effort** marks the prescribed RPE on the scale with a dashed outline and
+  reports the gap ("Harder than planned"). ±1 counts as on target — RPE isn't
+  precise enough to act on a single point.
+* **Volume** prefills the prescribed distance for a finished session (one tap)
+  but starts blank for a shortened one, and offers all/¾/half quick picks.
+  Optional — nobody is blocked from logging.
+* **Missed** sessions skip effort and volume entirely and ask what got in the
+  way. The service nulls `actual_rpe` / `completed_distance` on write so
+  re-logging over an earlier entry can't leave stale numbers behind.
+
+Branching lives in `mobile/src/lib/swimSessionLog.ts` (pure, covered by
+`swimSessionLog.test.ts`); `SwimSessionLogFlow.tsx` only renders. Re-opening a
+logged session rehydrates the flow for editing rather than restarting it.
+
 ## 5. Deliberately NOT touched
 
 `program_agent_v2_*`, `coaching_spec_program.py`, `coaching_dynamic_program.py`,
@@ -143,5 +174,7 @@ and is called from the shared check-in trigger.
 2. Redeem the access code in the app → Coach hub shows Nirv.
 3. Training Plan shows the swim intake, not the lift intake.
 4. Complete intake → week 1 appears with plain-text sessions and rationales; weeks 2–4 read as locked.
-5. Log a session (RPE + notes) → the day badge turns to a check.
-6. Submit the weekly check-in → week 2 fills in with ~12 % more volume.
+5. Tap `Log` on a session row → status → RPE → distance → notes → recap → save. The row badge turns to a check and the subtitle becomes the logged summary.
+6. Tap `Edit` on that row → the flow reopens with the saved answers, not a blank form.
+7. Log another session as "Missed it" → effort and volume steps are skipped, the badge shows a dash.
+8. Submit the weekly check-in → week 2 fills in with ~12 % more volume.

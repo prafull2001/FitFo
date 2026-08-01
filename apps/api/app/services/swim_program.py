@@ -60,6 +60,17 @@ BLOCK_KINDS = (
 BLOCK_LENGTH_WEEKS = rules.BLOCK_LENGTH_WEEKS
 
 
+def _session_environment(intake: Mapping[str, Any]) -> str:
+    """Primary environment for a generated session. Both → pool."""
+    raw = intake.get("environment")
+    if isinstance(raw, (list, tuple)):
+        values = [str(v).strip().lower() for v in raw if str(v or "").strip()]
+        if values and all(v == "open_water" for v in values):
+            return "open_water"
+        return "pool"
+    return "open_water" if str(raw or "").lower() == "open_water" else "pool"
+
+
 # ── Type guards ───────────────────────────────────────────────────────────
 
 
@@ -392,7 +403,7 @@ def _build_session(
                 "version": SWIM_SCHEMA_VERSION,
                 "unit": unit,
                 "pool_length": rules.pool_length(intake),
-                "environment": str(intake.get("environment") or "pool"),
+                "environment": _session_environment(intake),
                 "total_distance": actual_total,
                 "estimated_minutes": rules.session_minutes(intake),
                 "target_rpe": TARGET_RPE.get(focus, 5),
@@ -453,7 +464,7 @@ def _build_css_test_session(day: int, intake: Mapping[str, Any]) -> Dict[str, An
                 "version": SWIM_SCHEMA_VERSION,
                 "unit": unit,
                 "pool_length": rules.pool_length(intake),
-                "environment": str(intake.get("environment") or "pool"),
+                "environment": _session_environment(intake),
                 "total_distance": sum(b["distance"] for b in blocks),
                 "estimated_minutes": rules.session_minutes(intake),
                 "target_rpe": TARGET_RPE["css_test"],

@@ -42,6 +42,7 @@ export type Block = {
   headline?: string;
   terms?: string;
   code?: string;
+  show_price?: boolean;
   author?: string;
   level?: number;
   size?: number;
@@ -133,6 +134,9 @@ export type Campaign = {
   sms_gap_hours: number;
   daily_budget_usd: number;
   max_messages_per_contact: number;
+  // 237 — hand a finished contact straight to the next campaign.
+  on_complete_campaign_id?: string | null;
+  chain_on_statuses: string[];
 };
 
 export type Step = {
@@ -207,6 +211,12 @@ export type Contact = {
   timezone?: string | null;
   source: string;
   source_detail?: string | null;
+  // 238 — a nullable creator reference denormalized onto the contact itself
+  // (previously coach-scoping only existed transiently, via list membership).
+  // Null is a real value here, not "unknown": it means FitFo-wide (an app
+  // signup, or a non-coach-scoped lead source), not "missing attribution."
+  coach_id?: string | null;
+  coach_source?: string | null;
   attributes: Record<string, unknown>;
   tags: string[];
   email_status: "subscribed" | "unsubscribed" | "bounced" | "complained" | "invalid";
@@ -225,6 +235,46 @@ export type LeadList = {
   auto_sources: string[];
   member_count?: number;
   created_at: string;
+  // 238 — a list can instead be backed by a legacy blast-service segment
+  // (paid, power_users, coach_clients, ...), materialised into real contact
+  // rows on sync. This is a snapshot, refreshed on a tick, never a live view
+  // — segment_synced_at / segment_last_count are what let the UI say so
+  // honestly rather than imply the count is current.
+  segment_key?: string | null;
+  segment_spec?: Record<string, unknown>;
+  segment_channel?: "email" | "sms";
+  segment_synced_at?: string | null;
+  segment_last_count?: number | null;
+};
+
+/** The keyword arguments `list_contacts` / `GET /contacts` actually understand — see marketing_segments.py's `_FILTER_KEYS`. */
+export type ContactFilters = {
+  list_id?: string;
+  campaign_id?: string;
+  search?: string;
+  email_status?: string;
+  sms_status?: string;
+  tags?: string[];
+  country?: string;
+  source?: string;
+  coach_id?: string;
+  attributes?: Record<string, string>;
+};
+
+/** A named, reusable `ContactFilters` (migration 238, `marketing_saved_segments`). */
+export type SavedSegment = {
+  id: string;
+  key: string;
+  name: string;
+  description?: string | null;
+  filters: ContactFilters;
+  // Cached from the last `runSegment` call — stale-but-labelled, same trade
+  // as LeadList.segment_last_count.
+  last_count?: number | null;
+  last_run_at?: string | null;
+  created_by?: string | null;
+  created_at: string;
+  updated_at?: string;
 };
 
 export type Enrollment = {
@@ -474,4 +524,196 @@ export type BlocksMeta = {
   merge_tags: MergeTag[];
   default_theme: Theme;
   lead_sources: { key: string; label: string }[];
+};
+
+// ---------------------------------------------------------------------------
+// Template library (§6-G4) — apps/api/app/services/marketing_template_library.py
+// ---------------------------------------------------------------------------
+
+export type TemplateSource = "builtin" | "custom";
+
+export type MarketingTemplate = {
+  id: string;
+  key: string;
+  name: string;
+  description?: string | null;
+  channel: Channel;
+  blocks: Block[];
+  theme?: Theme | null;
+  subject?: string | null;
+  preheader?: string | null;
+  sms_body?: string | null;
+  // A 'builtin' template ships with the product and cannot be deleted — the
+  // API refuses (marketing_template_library._assert_deletable); the gallery
+  // must not offer a delete action for one.
+  source: TemplateSource;
+  category?: string | null;
+  coach_id?: string | null;
+  usage_count: number;
+  created_by?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+};
+
+// ---------------------------------------------------------------------------
+// Cross-campaign, cross-creator reports (§6-G2) — GET /admin/marketing/reports
+// ---------------------------------------------------------------------------
+
+export type CampaignReportRow = {
+  campaign_id: string;
+  key: string;
+  name: string;
+  channel: CampaignChannel;
+  schedule_mode: ScheduleMode;
+  coach_id: string | null;
+  status: CampaignStatus;
+  sent: number;
+  delivered: number;
+  opens: number;
+  human_opens: number;
+  clicks: number;
+  unsubscribes: number;
+  open_pct: number;
+  human_open_pct: number;
+  click_pct: number;
+  unsubscribe_pct: number;
+  cost_usd: number;
+};
+
+/** One row per coach_id (null = the FitFo platform-wide bucket) — same shape as
+ * CampaignReportRow's rate columns, summed across that creator's campaigns. */
+export type CreatorReportRow = {
+  coach_id: string | null;
+  campaigns: number;
+  sent: number;
+  delivered: number;
+  opens: number;
+  human_opens: number;
+  clicks: number;
+  unsubscribes: number;
+  cost_usd: number;
+  open_pct: number;
+  human_open_pct: number;
+  click_pct: number;
+  unsubscribe_pct: number;
+};
+
+export type ReportsOverview = {
+  days: number;
+  rows: CampaignReportRow[];
+  by_creator: CreatorReportRow[];
+};
+
+// ---------------------------------------------------------------------------
+// Systems panel — GET /admin/marketing/systems
+// apps/api/app/services/marketing_systems.py
+// ---------------------------------------------------------------------------
+
+/** Free-text per system ("email", "sms", "email + sms", "dm", "push", ...) —
+ * not a closed union, since declared-but-unprobed systems can add new ones
+ * without a matching frontend change. */
+export type MarketingSystemChannel = string;
+
+/**
+ * Every field here is deliberate (see marketing_systems.py's module
+ * docstring). `enabled` is the tri-state the whole panel is built around:
+ * `true` = confirmed sending, `false` = confirmed blocked (see `blocked_by`
+ * for why), `null` = declared but not probed here — its real status only
+ * lives on its own page. `stats` values are `null` rather than `0`
+ * specifically to distinguish "confirmed zero" from "unknown, tables not
+ * deployed" — a null stat must never render as 0.
+ */
+export type MarketingSystem = {
+  key: string;
+  name: string;
+  what: string;
+  channel: MarketingSystemChannel;
+  scheduler_job: string;
+  interval: string;
+  kill_switch: string;
+  migration?: string;
+  tables_deployed: boolean | null;
+  enabled: boolean | null;
+  blocked_by: string[];
+  /** Per-system shape — the drip's `enrolled_total` / `by_status` /
+   * `emails_sent`, the engine's `active_campaigns` / `sends_total`, or `{}`
+   * for a declared-but-unprobed system. Not a fixed shape across systems, so
+   * read defensively and treat `null` as "unknown", never as zero. */
+  stats: Record<string, unknown>;
+  admin_path: string | null;
+  superseded_by?: string | null;
+  note?: string | null;
+};
+
+export type MarketingSystemsOverview = {
+  systems: MarketingSystem[];
+  scheduler_running: boolean;
+  summary: { total: number; confirmed_sending: number; confirmed_blocked: number };
+  note: string;
+};
+
+// ---------------------------------------------------------------------------
+// 31-day coaching lead drip proxy — /api/admin/lead-drip/* (admin_lead_drip.py)
+// A separate FastAPI router with its own tables and provider, reached through
+// its own proxy rather than /admin/marketing/* — see marketing_systems.py's
+// `superseded_by` note on why this and the campaigns engine must not both run
+// unattended against the same leads.
+// ---------------------------------------------------------------------------
+
+/** GET /status with no `email` — per-status counts across every enrolled lead. */
+export type LeadDripStatus = {
+  total: number;
+  by_status: Record<string, number>;
+  /** False when migration 232 has not been applied, so nothing can run yet. */
+  deployed?: boolean;
+  /** Human-readable reason when `deployed` is false. */
+  detail?: string | null;
+};
+
+/** POST /enroll — a scan of the lead tables for new, qualifying addresses. */
+export type LeadDripEnrollResult = {
+  candidates: number;
+  enrolled: number;
+  skipped_existing: number;
+  skipped_suppressed: number;
+  skipped_purchased: number;
+  skipped_invalid: number;
+  errors: number;
+};
+
+/** POST /tick — `dry_run: true` resolves what would send without writing or
+ * sending anything; `dry_run: false` is a real send. */
+/**
+ * Result of sending the drip to one address for approval.
+ *
+ * Not a dry run: these are real emails, just all aimed at one inbox and with
+ * nobody enrolled. It is how the sequence gets read end to end before any lead
+ * receives it, and it runs on the server, so it needs no local Resend key.
+ */
+export type LeadDripTestSendResult = {
+  to: string;
+  days: number[];
+  sent: number;
+  failed: number;
+  results: {
+    day: number;
+    status: "sent" | "failed";
+    provider_message_id?: string | null;
+    error?: string | null;
+  }[];
+};
+
+export type LeadDripTickResult = {
+  considered: number;
+  sent: number;
+  failed: number;
+  would_send: number;
+  skipped_not_due: number;
+  skipped_claimed_elsewhere: number;
+  unsubscribed: number;
+  converted: number;
+  completed: number;
+  state_failed: number;
+  errors: number;
+  dry_run: boolean;
 };

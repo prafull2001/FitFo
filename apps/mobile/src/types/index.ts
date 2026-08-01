@@ -263,6 +263,8 @@ export interface SwimSession {
 }
 export interface CoachingProgramWorkout {
   day?: number;
+  /** Calendar weekday when assigned (0=Mon … 6=Sun). */
+  weekday?: number | null;
   name: string;
   /**
    * Swim sessions keep `exercises` empty and carry their content in `swim`, so

@@ -34,9 +34,9 @@ _LOG = logging.getLogger(__name__)
 
 _CONTACT_FIELDS = (
     "id, email, phone, first_name, last_name, full_name, profile_id, country, region, "
-    "city, timezone, source, source_detail, attributes, tags, email_status, sms_status, "
-    "email_status_reason, sms_status_reason, converted_at, conversion_source, "
-    "created_at, updated_at"
+    "city, timezone, source, source_detail, coach_id, coach_source, attributes, tags, "
+    "email_status, sms_status, email_status_reason, sms_status_reason, converted_at, "
+    "conversion_source, created_at, updated_at"
 )
 
 # Lead tables the engine knows how to pull from, and how to read them.
@@ -139,6 +139,8 @@ def upsert_contact(
     timezone_name: Optional[str] = None,
     attributes: Optional[Dict[str, Any]] = None,
     tags: Optional[List[str]] = None,
+    coach_id: Optional[str] = None,
+    coach_source: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create or enrich a contact. Existing values win over blank new ones.
 
@@ -169,6 +171,11 @@ def upsert_contact(
             ("country", (country or "").upper() or None),
             ("timezone", timezone_name),
             ("source_detail", source_detail),
+            # First attribution wins. A lead who turns up through two creators
+            # keeps the one who actually found them, rather than flip-flopping
+            # every sync and taking their campaign membership with it.
+            ("coach_id", coach_id),
+            ("coach_source", coach_source),
         ):
             if value and not existing.get(column):
                 patch[column] = value
@@ -195,6 +202,8 @@ def upsert_contact(
         "timezone": timezone_name,
         "source": source,
         "source_detail": mdb.truncate(source_detail, 200),
+        "coach_id": coach_id,
+        "coach_source": coach_source,
         "attributes": attributes or {},
         "tags": tags or [],
         "email_status": "unsubscribed" if (address and mdb.is_email_suppressed(address)) else "subscribed",
@@ -247,6 +256,68 @@ def update_contact(contact_id: str, patch: Dict[str, Any], *, actor: Optional[st
     return rows[0] if rows else {}
 
 
+def _normalize_tags(tags: Optional[Sequence[str]]) -> List[str]:
+    """Trim and drop blanks. Order doesn't matter — this only ever feeds an
+    'any of these' match, never a display list."""
+    return [str(t).strip() for t in (tags or []) if str(t).strip()]
+
+
+def _normalize_attributes(attributes: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Drop blank keys/values so an empty form field doesn't become a filter
+    that matches nothing."""
+    return {
+        str(k): v
+        for k, v in (attributes or {}).items()
+        if k not in (None, "") and v not in (None, "")
+    }
+
+
+def _matches_contact_filters(
+    row: Dict[str, Any],
+    *,
+    search: Optional[str] = None,
+    email_status: Optional[str] = None,
+    sms_status: Optional[str] = None,
+    tags: Optional[Sequence[str]] = None,
+    country: Optional[str] = None,
+    source: Optional[str] = None,
+    coach_id: Optional[str] = None,
+    attributes: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """The in-Python equivalent of the Postgres filter chain below, used for
+    the >300-id scope where a single ``in_`` query would exceed PostgREST's
+    URL length limit. Kept as one function so the two code paths (query
+    builder vs. Python list comprehension) cannot silently diverge on what a
+    filter means.
+    """
+    if email_status and row.get("email_status") != email_status:
+        return False
+    if sms_status and row.get("sms_status") != sms_status:
+        return False
+    tag_set = {str(t) for t in (tags or [])}
+    if tag_set and not tag_set.intersection(row.get("tags") or []):
+        return False
+    if country and str(row.get("country") or "").upper() != str(country).upper():
+        return False
+    if source and row.get("source") != source:
+        return False
+    if coach_id and str(row.get("coach_id") or "") != str(coach_id):
+        return False
+    row_attrs = row.get("attributes") or {}
+    if any(str(row_attrs.get(k)) != str(v) for k, v in (attributes or {}).items()):
+        return False
+    term = (search or "").strip().lower()
+    if term:
+        haystacks = (
+            str(row.get("email") or ""),
+            str(row.get("phone") or ""),
+            str(row.get("full_name") or ""),
+        )
+        if not any(term in h.lower() for h in haystacks):
+            return False
+    return True
+
+
 def list_contacts(
     *,
     list_id: Optional[str] = None,
@@ -254,12 +325,27 @@ def list_contacts(
     search: Optional[str] = None,
     email_status: Optional[str] = None,
     sms_status: Optional[str] = None,
+    tags: Optional[Sequence[str]] = None,
+    country: Optional[str] = None,
+    source: Optional[str] = None,
+    coach_id: Optional[str] = None,
+    attributes: Optional[Dict[str, Any]] = None,
     limit: int = 50,
     offset: int = 0,
 ) -> Dict[str, Any]:
-    """Paged contact browser. ``list_id``/``campaign_id`` scope it to an audience."""
+    """Paged contact browser. ``list_id``/``campaign_id`` scope it to an audience.
+
+    ``tags`` is match-any (a Postgres array overlap, not "has every tag") —
+    the Audience workspace's Filter rail (§2.6 of the campaigns spec) reads as
+    "any of these tags", the same way an email client's label filter does.
+    ``attributes`` is an exact key/value match against the contact's merge-tag
+    data, e.g. ``{"plan": "annual"}``.
+    """
     supa = get_supabase()
     scoped_ids: Optional[List[str]] = None
+    tag_list = _normalize_tags(tags)
+    attrs = _normalize_attributes(attributes)
+    country_norm = (country or "").strip().upper() or None
 
     if list_id:
         member_rows = mdb.page_rows(
@@ -288,6 +374,11 @@ def list_contacts(
                 search=search,
                 email_status=email_status,
                 sms_status=sms_status,
+                tags=tag_list,
+                country=country_norm,
+                source=source,
+                coach_id=coach_id,
+                attributes=attrs,
                 limit=limit,
                 offset=offset,
             )
@@ -307,6 +398,16 @@ def list_contacts(
         query = query.eq("email_status", email_status)
     if sms_status:
         query = query.eq("sms_status", sms_status)
+    if tag_list:
+        query = query.overlaps("tags", tag_list)
+    if country_norm:
+        query = query.eq("country", country_norm)
+    if source:
+        query = query.eq("source", source)
+    if coach_id:
+        query = query.eq("coach_id", coach_id)
+    for key, value in attrs.items():
+        query = query.eq(f"attributes->>{key}", str(value))
 
     result = (
         query.order("created_at", desc=True).range(offset, offset + limit - 1).execute()
@@ -320,6 +421,11 @@ def _filter_large_scope(
     search: Optional[str],
     email_status: Optional[str],
     sms_status: Optional[str],
+    tags: Optional[Sequence[str]] = None,
+    country: Optional[str] = None,
+    source: Optional[str] = None,
+    coach_id: Optional[str] = None,
+    attributes: Optional[Dict[str, Any]] = None,
     limit: int,
     offset: int,
 ) -> Dict[str, Any]:
@@ -336,18 +442,20 @@ def _filter_large_scope(
             or []
         )
         rows.extend(found)
-    term = (search or "").strip().lower()
     filtered = [
         r
         for r in rows
         if str(r.get("id")) in wanted
-        and (not email_status or r.get("email_status") == email_status)
-        and (not sms_status or r.get("sms_status") == sms_status)
-        and (
-            not term
-            or term in str(r.get("email") or "").lower()
-            or term in str(r.get("phone") or "").lower()
-            or term in str(r.get("full_name") or "").lower()
+        and _matches_contact_filters(
+            r,
+            search=search,
+            email_status=email_status,
+            sms_status=sms_status,
+            tags=tags,
+            country=country,
+            source=source,
+            coach_id=coach_id,
+            attributes=attributes,
         )
     ]
     filtered.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
@@ -505,6 +613,9 @@ def create_list(
     campaign_id: Optional[str] = None,
     funnel_key: Optional[str] = None,
     auto_sources: Optional[List[str]] = None,
+    segment_key: Optional[str] = None,
+    segment_spec: Optional[Dict[str, Any]] = None,
+    segment_channel: str = "email",
     actor: Optional[str] = None,
 ) -> Dict[str, Any]:
     slug = str(key or "").strip().lower()
@@ -517,10 +628,40 @@ def create_list(
         "campaign_id": campaign_id,
         "funnel_key": funnel_key,
         "auto_sources": [s for s in (auto_sources or []) if s in LEAD_SOURCES],
+        "segment_key": (segment_key or "").strip() or None,
+        "segment_spec": segment_spec or {},
+        "segment_channel": segment_channel if segment_channel in ("email", "sms") else "email",
         "created_by": actor,
     }
-    created = get_supabase().table(mdb.T_LISTS).upsert(row, on_conflict="key").execute().data or []
-    result = created[0] if created else row
+    # Deliberately not an upsert. marketing_lists' uniqueness is a FUNCTIONAL
+    # index on lower(key) (235_marketing_engine.sql), and Postgres cannot infer
+    # an expression index from `on_conflict="key"` — it raises 42P10, "no unique
+    # or exclusion constraint matching the ON CONFLICT specification". That made
+    # every seed run fail outright, which is why no campaign ever got created.
+    #
+    # Read-then-write instead, so this needs no migration. The race window is a
+    # concurrent create of the same key, which the functional index still
+    # rejects; we treat that as "someone else just made it" and re-read.
+    supa = get_supabase()
+    existing = get_list_by_key(slug)
+    if existing:
+        result = (
+            supa.table(mdb.T_LISTS)
+            .update({k: v for k, v in row.items() if k not in ("key", "created_by")})
+            .eq("id", existing["id"])
+            .execute()
+            .data
+            or [existing]
+        )[0]
+    else:
+        try:
+            created = supa.table(mdb.T_LISTS).insert(row).execute().data or []
+            result = created[0] if created else row
+        except Exception:
+            re_read = get_list_by_key(slug)
+            if not re_read:
+                raise
+            result = re_read
     mdb.record_audit(
         actor=actor, action="list.create", entity_type="list", entity_id=result.get("id"), summary=name
     )
@@ -528,10 +669,17 @@ def create_list(
 
 
 def update_list(list_id: str, patch: Dict[str, Any], *, actor: Optional[str] = None) -> Dict[str, Any]:
-    allowed = {"name", "description", "campaign_id", "funnel_key", "auto_sources"}
+    allowed = {
+        "name", "description", "campaign_id", "funnel_key", "auto_sources",
+        "segment_key", "segment_spec", "segment_channel",
+    }
     clean = {k: v for k, v in patch.items() if k in allowed}
     if "auto_sources" in clean:
         clean["auto_sources"] = [s for s in (clean["auto_sources"] or []) if s in LEAD_SOURCES]
+    if "segment_key" in clean:
+        clean["segment_key"] = (str(clean["segment_key"] or "").strip()) or None
+    if "segment_channel" in clean and clean["segment_channel"] not in ("email", "sms"):
+        raise ValueError("segment_channel must be 'email' or 'sms'.")
     if not clean:
         raise ValueError("Nothing to update.")
     clean["updated_at"] = mdb.utc_now_iso()
@@ -802,6 +950,95 @@ def parse_contact_text(raw: str) -> List[Dict[str, Any]]:
 # Sync from the live lead tables
 # ---------------------------------------------------------------------------
 
+def sync_segment(
+    *,
+    list_id: str,
+    segment_key: str,
+    segment_spec: Optional[Dict[str, Any]] = None,
+    channel: str = "email",
+    limit: int = 25_000,
+    actor: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Materialise one of the app's live segments into a list.
+
+    The blast service knows fourteen segments computed against the app's own
+    tables — paid, power_users, never_activated, inactive_30d, a coach's
+    roster. The engine's lists could only be fed from four fixed lead tables,
+    so "run a five-email sequence to power users" was expressible in neither
+    system. This bridges them.
+
+    It is a **snapshot**, refreshed on every sync, not a live view: contacts
+    are real rows with real suppression state, so somebody who leaves the
+    segment stops being enrolled but is not deleted. ``segment_synced_at``
+    records when the snapshot was taken so the dashboard can say so plainly.
+    """
+    from app.services import campaigns as blast_campaigns
+
+    spec = {
+        "segment": segment_key,
+        "profile_ids": [],
+        "recipients": [],
+        **(segment_spec or {}),
+    }
+    try:
+        resolved = blast_campaigns.resolve_recipients(channel, spec)
+    except ValueError as exc:
+        raise ValueError(f"Could not resolve segment {segment_key!r}: {exc}") from exc
+
+    # Only coach-scoped segments carry a creator; "all paid users" belongs to
+    # nobody in particular.
+    segment_coach_id = (
+        str(spec.get("coach_id") or "").strip() or None
+        if segment_key in ("coach_clients", "coach_paying")
+        else None
+    )
+
+    known = list_known_identifiers(list_id)
+    added_ids: List[str] = []
+    for entry in resolved[:limit]:
+        recipient = str(entry.get("recipient") or "").strip()
+        if not recipient or recipient in known:
+            continue
+        try:
+            contact = upsert_contact(
+                email=recipient if channel == "email" else None,
+                phone=recipient if channel == "sms" else None,
+                name=entry.get("name"),
+                profile_id=entry.get("profile_id"),
+                source=f"segment:{segment_key}",
+                source_detail=blast_campaigns.describe_audience(spec),
+                coach_id=segment_coach_id,
+                coach_source=f"segment:{segment_key}" if segment_coach_id else None,
+            )
+        except Exception:
+            _LOG.warning("marketing: could not upsert %s from segment", recipient, exc_info=True)
+            continue
+        added_ids.append(str(contact["id"]))
+        known.add(recipient)
+
+    result: Dict[str, Any] = {
+        "segment": segment_key,
+        "channel": channel,
+        "resolved": len(resolved),
+        "added": 0,
+    }
+    if added_ids:
+        outcome = add_to_list(list_id, added_ids, source="segment_sync", actor=actor or "scheduler")
+        result["added"] = outcome["added"] + outcome["reactivated"]
+
+    try:
+        get_supabase().table(mdb.T_LISTS).update(
+            {
+                "segment_synced_at": mdb.utc_now_iso(),
+                "segment_last_count": len(resolved),
+                "updated_at": mdb.utc_now_iso(),
+            }
+        ).eq("id", list_id).execute()
+    except Exception:
+        _LOG.debug("marketing: could not stamp segment sync", exc_info=True)
+    return result
+
+
 def sync_sources(
     *,
     list_id: str,
@@ -872,6 +1109,11 @@ def sync_sources(
                     profile_id=row.get("id") if source == "profiles" else None,
                     source=source,
                     source_detail=meta["label"],
+                    # Only a coach-scoped source can attribute a creator; an
+                    # app signup belongs to FitFo, not to whoever happens to
+                    # own the campaign pulling them in.
+                    coach_id=coach_id if meta.get("coach_scoped") else None,
+                    coach_source=f"lead_source:{source}" if meta.get("coach_scoped") else None,
                 )
             except Exception:
                 _LOG.warning("marketing: could not upsert lead from %s", source, exc_info=True)

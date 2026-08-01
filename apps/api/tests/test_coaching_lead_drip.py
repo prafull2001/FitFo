@@ -603,6 +603,53 @@ class EnrollmentTests(unittest.TestCase):
         self.assertEqual(summary["enrolled"], 2)
         self.assertEqual(summary["skipped_purchased"], 5)
 
+    def test_defers_funnels_the_campaigns_engine_already_owns(self) -> None:
+        """Never enroll into a funnel an active engine campaign is running.
+
+        Both systems read these same lead tables. If both enroll, one person
+        gets two different 31-day sequences from the same brand at the same
+        time, and nothing surfaces that until somebody complains. The engine
+        wins wherever it is switched on.
+        """
+        self.supa.table("coaching_presale_leads").insert(
+            {"email": "coachlead@example.com", "coach_id": "coach-1", "name": "Coach Lead"}
+        ).execute()
+        self.supa.table("coaching_2on1_presale_leads").insert(
+            {"email": "duolead@example.com", "name": "Duo Lead"}
+        ).execute()
+
+        # The engine actively owns the coach funnel; its JN campaign is only a
+        # draft, so that funnel is still the drip's to send.
+        with patch.object(
+            drip,
+            "funnels_owned_by_the_engine",
+            lambda: {drip._funnel_key("coach-1")},
+        ):
+            summary = drip.enroll_pending_leads(limit=500)
+
+        enrolled = {r["email"] for r in self.supa.tables["coaching_lead_drip_state"].rows}
+        self.assertEqual(enrolled, {"duolead@example.com"})
+        self.assertEqual(summary["skipped_engine_owns_funnel"], 1)
+        self.assertEqual(summary["enrolled"], 1)
+
+    def test_draft_engine_campaigns_do_not_claim_a_funnel(self) -> None:
+        """A draft or paused campaign is not sending, so it must not stop the drip.
+
+        Treating it as an owner would silently halt the only thing that was
+        mailing and replace it with nothing.
+        """
+        from app.services import marketing_campaigns
+
+        campaigns = [
+            {"funnel_key": "coach:coach-1", "status": "draft"},
+            {"funnel_key": "jn2on1", "status": "paused"},
+            {"funnel_key": "coach:coach-2", "status": "active"},
+            {"funnel_key": None, "status": "active"},  # platform campaign, no funnel
+        ]
+        with patch.object(marketing_campaigns, "list_campaigns", lambda: campaigns):
+            owned = drip.funnels_owned_by_the_engine()
+        self.assertEqual(owned, {"coach:coach-2"})
+
     def test_limit_caps_new_enrollments(self) -> None:
         self.supa.table("coaching_2on1_presale_leads").insert(
             [{"email": f"lead{i}@example.com", "name": f"Lead {i}"} for i in range(5)]

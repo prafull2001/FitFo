@@ -185,6 +185,47 @@ class ResolveTodayWorkoutTests(unittest.TestCase):
         self.assertEqual(out["kind"], "recovery")
         self.assertIsNone(out["workout"])
 
+    def test_swim_session_ready_via_mon_fri_packing(self):
+        friday = date(2026, 7, 31)
+        program = {
+            "id": "swim-1",
+            "name": "Swim block",
+            "sport": "swim",
+            "start_date": "2026-07-31",
+            "weeks": [
+                {
+                    "label": "Build 1",
+                    "workouts": [
+                        {
+                            "day": 1,
+                            "name": "Technique + aerobic",
+                            "kind": "swim",
+                            "exercises": [],
+                            "swim": {
+                                "version": 1,
+                                "unit": "yd",
+                                "total_distance": 1800,
+                                "estimated_minutes": 50,
+                                "blocks": [
+                                    {
+                                        "kind": "main",
+                                        "label": "Main",
+                                        "text": "8x50",
+                                        "distance": 400,
+                                    }
+                                ],
+                            },
+                        }
+                    ],
+                }
+            ],
+        }
+        out = dash.resolve_today_workout(program, 1, [], today=friday)
+        self.assertEqual(out["state"], "ready")
+        self.assertEqual(out["kind"], "swim")
+        self.assertEqual(out["workout"]["name"], "Technique + aerobic")
+        self.assertEqual(out["workout"]["swim"]["total_distance"], 1800)
+
 
 class EnrichTodayFocusTests(unittest.TestCase):
     def test_cardio_ready_on_lift_off_day(self):

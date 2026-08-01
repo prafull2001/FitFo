@@ -297,5 +297,73 @@ class ExplicitAssignmentTests(unittest.TestCase):
         self.assertEqual(dates, ["2026-07-13", "2026-07-15", "2026-07-17"])
 
 
+class SwimScheduleTests(unittest.TestCase):
+    def test_swim_sessions_with_empty_exercises_are_scheduled(self):
+        program = {
+            "id": "swim-1",
+            "name": "Swim block",
+            "sport": "swim",
+            "start_date": "2026-07-31",  # Friday
+            "weeks": [
+                {
+                    "week": 1,
+                    "workouts": [
+                        {
+                            "day": 1,
+                            "name": "Technique + aerobic",
+                            "kind": "swim",
+                            "exercises": [],
+                            "swim": {
+                                "version": 1,
+                                "unit": "yd",
+                                "total_distance": 1800,
+                                "estimated_minutes": 50,
+                                "blocks": [
+                                    {
+                                        "kind": "main",
+                                        "label": "Main",
+                                        "text": "8x50",
+                                        "distance": 400,
+                                    }
+                                ],
+                            },
+                        },
+                        {
+                            "day": 2,
+                            "name": "Endurance",
+                            "kind": "swim",
+                            "exercises": [],
+                            "swim": {
+                                "version": 1,
+                                "unit": "yd",
+                                "total_distance": 2200,
+                                "estimated_minutes": 60,
+                                "blocks": [
+                                    {
+                                        "kind": "main",
+                                        "label": "Main",
+                                        "text": "10x100",
+                                        "distance": 1000,
+                                    }
+                                ],
+                            },
+                        },
+                    ],
+                }
+            ],
+        }
+        cal = _FakeCalendar()
+        with cal.patch():
+            sched.schedule_program_week(profile_id="p1", program=program, week_number=1)
+
+        rows = cal.scheduled_rows()
+        self.assertEqual(len(rows), 2)
+        by_title = {r["title"]: r for r in rows}
+        self.assertEqual(by_title["Technique + aerobic"]["scheduled_for"], "2026-07-31")
+        self.assertEqual(by_title["Endurance"]["scheduled_for"], "2026-08-03")
+        self.assertIn("1,800 yd", by_title["Technique + aerobic"]["meta_left"])
+        self.assertEqual(by_title["Technique + aerobic"]["workout_plan"]["workout_type"], "swim")
+
+
 if __name__ == "__main__":
     unittest.main()

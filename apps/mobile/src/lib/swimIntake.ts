@@ -16,7 +16,8 @@ export type SwimIntakeForm = {
   strokes: string[];
   sessions_per_week: number;
   session_minutes: number;
-  environment: "pool" | "open_water";
+  /** Pool, open water, or both. */
+  environment: string[];
   equipment: string[];
   strength_opt_in: boolean;
 };
@@ -32,7 +33,7 @@ export const EMPTY_SWIM_INTAKE: SwimIntakeForm = {
   strokes: [],
   sessions_per_week: 3,
   session_minutes: 45,
-  environment: "pool",
+  environment: [],
   equipment: [],
   strength_opt_in: false,
 };
@@ -200,10 +201,11 @@ export const SWIM_INTAKE_STEPS: SwimIntakeStep[] = [
   {
     id: "environment",
     title: "Where do you swim?",
-    kind: "single",
+    subtitle: "Pick everything that applies.",
+    kind: "multi",
     field: "environment",
     options: ENVIRONMENT_OPTIONS,
-    isAnswered: (f) => Boolean(f.environment),
+    isAnswered: (f) => normalizeEnvironments(f.environment).length > 0,
   },
   {
     id: "equipment",
@@ -233,16 +235,30 @@ export function isSwimIntakeComplete(form: SwimIntakeForm): boolean {
   return visibleSwimIntakeSteps(form).every((step) => canAdvanceSwimIntake(step, form));
 }
 
-export function toggleInList(list: string[], value: string): string[] {
-  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+/** Coerce a legacy string (or junk) into a string[] without spreading characters. */
+export function asStringList(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map(String).filter((v) => v.trim());
+  if (typeof raw === "string" && raw.trim()) return [raw.trim()];
+  return [];
+}
+
+export function toggleInList(list: unknown, value: string): string[] {
+  const current = asStringList(list);
+  return current.includes(value)
+    ? current.filter((v) => v !== value)
+    : [...current, value];
 }
 
 /** Recap rows for the last step, in the order they were asked. */
 export function swimIntakeRecap(form: SwimIntakeForm): { label: string; value: string }[] {
   const labelFor = (options: SwimIntakeOption[], value: string) =>
     options.find((o) => o.value === value)?.label ?? value;
-  const joinLabels = (options: SwimIntakeOption[], values: string[]) =>
-    values.length ? values.map((v) => labelFor(options, v)).join(", ") : "None";
+  const joinLabels = (options: SwimIntakeOption[], values: unknown) => {
+    const list = asStringList(values);
+    return list.length
+      ? list.map((v) => labelFor(options, v)).join(", ")
+      : "None";
+  };
 
   const rows: { label: string; value: string }[] = [
     { label: "Units", value: labelFor(UNIT_OPTIONS, form.unit) },
@@ -264,9 +280,11 @@ export function swimIntakeRecap(form: SwimIntakeForm): { label: string; value: s
     label: "Availability",
     value: `${form.sessions_per_week}x per week · ${form.session_minutes} min`,
   });
-  rows.push({ label: "Where", value: labelFor(ENVIRONMENT_OPTIONS, form.environment) });
+  rows.push({
+    label: "Where",
+    value: joinLabels(ENVIRONMENT_OPTIONS, normalizeEnvironments(form.environment)),
+  });
   rows.push({ label: "Gear", value: joinLabels(EQUIPMENT_OPTIONS, form.equipment) });
-  rows.push({ label: "Dryland", value: form.strength_opt_in ? "Yes, 1x per week" : "No" });
   return rows;
 }
 
@@ -285,11 +303,25 @@ export function swimIntakeToSubmission(form: SwimIntakeForm): SwimIntakeSubmissi
     strokes: form.strokes,
     sessions_per_week: form.sessions_per_week,
     session_minutes: form.session_minutes,
-    environment: form.environment,
-    equipment: form.equipment,
-    strength_opt_in: form.strength_opt_in,
+    environment: normalizeEnvironments(form.environment) as Array<"pool" | "open_water">,
+    equipment: asStringList(form.equipment),
+    strength_opt_in: false,
     completed: true,
   };
+}
+
+/** Normalize legacy string or list into a multi-select environment list. */
+export function normalizeEnvironments(raw: unknown): string[] {
+  const allowed = new Set(ENVIRONMENT_OPTIONS.map((o) => o.value));
+  const out: string[] = [];
+  for (const value of asStringList(raw)) {
+    const clean = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const key = clean === "openwater" ? "open_water" : clean;
+    // Ignore character debris from a legacy string that was wrongly spread.
+    if (key.length < 2) continue;
+    if (allowed.has(key) && !out.includes(key)) out.push(key);
+  }
+  return out;
 }
 
 /** Rehydrate a saved payload for edit/resume. Unknown values fall back. */
@@ -297,21 +329,19 @@ export function swimIntakeFromPayload(
   payload: (SwimIntakeSubmission & { version?: number }) | null | undefined,
 ): SwimIntakeForm {
   if (!payload) return { ...EMPTY_SWIM_INTAKE };
-  const list = (value: unknown): string[] =>
-    Array.isArray(value) ? value.map(String) : [];
   return {
     unit: payload.unit === "m" ? "m" : "yd",
     pool_length: Number(payload.pool_length) || 25,
     ability: String(payload.ability ?? ""),
     times: payload.times && typeof payload.times === "object" ? { ...payload.times } : {},
-    weakness: list(payload.weakness),
+    weakness: asStringList(payload.weakness),
     goal: String(payload.goal ?? ""),
     race_week: payload.race_week ? Number(payload.race_week) : null,
-    strokes: list(payload.strokes),
+    strokes: asStringList(payload.strokes),
     sessions_per_week: Number(payload.sessions_per_week) || 3,
     session_minutes: Number(payload.session_minutes) || 45,
-    environment: payload.environment === "open_water" ? "open_water" : "pool",
-    equipment: list(payload.equipment),
+    environment: normalizeEnvironments(payload.environment),
+    equipment: asStringList(payload.equipment),
     strength_opt_in: Boolean(payload.strength_opt_in),
   };
 }

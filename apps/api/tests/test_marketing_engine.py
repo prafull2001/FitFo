@@ -12,6 +12,7 @@ campaign, and a due time computed in the wrong zone texts somebody at 3am.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -169,21 +170,24 @@ def test_one_smart_quote_halves_the_segment_budget() -> None:
 def test_us_and_canada_are_told_apart_despite_sharing_plus_one() -> None:
     # Both sit on +1, so prefix matching alone would price one as the other —
     # and the all-in US rate is ~50% higher than Canada's.
-    assert pricing.country_for_phone("+19145551234") == "US"   # 914 = New York
-    assert pricing.country_for_phone("+14165551234") == "CA"   # 416 = Toronto
-    assert pricing.country_for_phone("+16045551234") == "CA"   # 604 = Vancouver
-    assert pricing.country_for_phone("+447700900000") == "GB"
-    assert pricing.country_for_phone("not a phone number") is None
+    # The seeded map is passed explicitly so this never reaches for a database.
+    rates = pricing.seeded_rate_map()
+    assert pricing.country_for_phone("+19145551234", rates) == "US"   # 914 = New York
+    assert pricing.country_for_phone("+14165551234", rates) == "CA"   # 416 = Toronto
+    assert pricing.country_for_phone("+16045551234", rates) == "CA"   # 604 = Vancouver
+    assert pricing.country_for_phone("+447700900000", rates) == "GB"
+    assert pricing.country_for_phone("not a phone number", rates) is None
 
 
 def test_us_rate_includes_the_carrier_pass_through() -> None:
-    us = pricing.rate_for("US")
-    ca = pricing.rate_for("CA")
+    rates = pricing.seeded_rate_map()
+    us = pricing.rate_for("US", rates=rates)
+    ca = pricing.rate_for("CA", rates=rates)
     # ~$0.008-0.009 all-in is the figure the SMS guide quotes.
     assert 0.007 <= us <= 0.010
     assert ca < us
     # An unknown destination must never look cheap.
-    assert pricing.rate_for("ZZ") >= us
+    assert pricing.rate_for("ZZ", rates=rates) >= us
 
 
 def test_describe_message_names_the_offending_characters() -> None:
@@ -523,3 +527,333 @@ def test_evergreen_pool_is_varied_enough_to_rotate() -> None:
     assert len(angles) >= 6, angles
     assert len({s["name"] for s in steps}) == len(steps), "duplicate keys in the pool"
     assert all(s["audience_filter"] == "not_converted" for s in steps)
+
+
+# ---------------------------------------------------------------------------
+# Campaign chaining (drip -> evergreen hand-off)
+# ---------------------------------------------------------------------------
+
+def test_chain_statuses_default_to_completed_only() -> None:
+    from app.services import marketing_campaigns as campaigns
+
+    clean = campaigns._validate_campaign_patch({"chain_on_statuses": []})
+    assert clean["chain_on_statuses"] == ["completed"]
+
+    # Junk is dropped rather than stored; an unknown status would silently
+    # never match and the hand-off would look broken with no error anywhere.
+    clean = campaigns._validate_campaign_patch(
+        {"chain_on_statuses": ["completed", "nonsense", "converted"]}
+    )
+    assert clean["chain_on_statuses"] == ["completed", "converted"]
+
+
+def test_chaining_is_a_no_op_without_a_target() -> None:
+    assert engine.run_chaining({"id": "c1", "key": "x"}) == {"chained": 0}
+
+
+def test_seeded_drips_are_wired_to_the_evergreen_rotation() -> None:
+    import inspect
+
+    from app.services import marketing_seed
+
+    source = inspect.getsource(marketing_seed._wire_chain_to_evergreen)
+    # Somebody who bought or opted out must never be handed into a nurture
+    # rotation; only a clean completion chains.
+    assert '"chain_on_statuses": ["completed"]' in source
+    assert "on_complete_campaign_id" in source
+
+
+# ---------------------------------------------------------------------------
+# App lifecycle campaigns (welcome, activation rescue, win-back, trial ending)
+# ---------------------------------------------------------------------------
+#
+# These are FitFo-the-product campaigns, not per-creator nurture, so the
+# context below carries no coach_name — the copy itself never uses it. A
+# trial_days value is added on top of the shared CONTEXT because the
+# trial-ending arc is the one place in the whole engine that tag appears.
+
+LIFECYCLE_CONTEXT = {**CONTEXT, "trial_days": 7}
+
+_LIFECYCLE_STEP_FNS = {
+    "welcome": (templates.welcome_steps, 5),
+    "activation_rescue": (templates.activation_rescue_steps, 4),
+    "winback": (templates.winback_steps, 4),
+    "trial_ending": (templates.trial_ending_steps, 3),
+}
+
+_MERGE_TAG_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}")
+_KNOWN_MERGE_TAGS = {tag["tag"] for tag in blocks.MERGE_TAGS}
+
+
+def _merge_tags_in(value: object) -> set:
+    """Every ``{{tag}}`` referenced anywhere inside a (possibly nested) value."""
+    found: set = set()
+    if isinstance(value, str):
+        found.update(_MERGE_TAG_RE.findall(value))
+    elif isinstance(value, list):
+        for item in value:
+            found |= _merge_tags_in(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            found |= _merge_tags_in(item)
+    return found
+
+
+@pytest.mark.parametrize("name", sorted(_LIFECYCLE_STEP_FNS))
+def test_lifecycle_campaign_has_the_expected_step_count_and_order(name: str) -> None:
+    builder, expected_count = _LIFECYCLE_STEP_FNS[name]
+    steps = builder()
+    assert len(steps) == expected_count
+    assert [s["step_index"] for s in steps] == list(range(1, expected_count + 1))
+
+
+@pytest.mark.parametrize("name", sorted(_LIFECYCLE_STEP_FNS))
+def test_lifecycle_email_steps_render_with_no_unresolved_merge_tag(name: str) -> None:
+    builder, _ = _LIFECYCLE_STEP_FNS[name]
+    for step in builder():
+        if step["channel"] != "email":
+            continue
+        assert step.get("subject"), f"{name} step {step['step_index']} has no subject"
+        html = blocks.render_html(step["blocks"], context=LIFECYCLE_CONTEXT)
+        assert "{{" not in html, f"{name} step {step['step_index']} left a merge tag unresolved"
+
+
+@pytest.mark.parametrize("name", sorted(_LIFECYCLE_STEP_FNS))
+def test_lifecycle_sms_step_fits_one_segment_after_expansion(name: str) -> None:
+    builder, _ = _LIFECYCLE_STEP_FNS[name]
+    context = {**LIFECYCLE_CONTEXT, "cta_url": LONGEST_CTA}
+    for step in builder():
+        if step["channel"] != "sms":
+            continue
+        body = blocks.apply_merge_tags(step["sms_body"], context)
+        assert pricing.estimate_segments(body) == 1, (
+            f"{name} step {step['step_index']} is {len(body)} characters and would bill "
+            f"as {pricing.estimate_segments(body)} segments"
+        )
+
+
+@pytest.mark.parametrize("name", sorted(_LIFECYCLE_STEP_FNS))
+def test_lifecycle_steps_use_only_known_merge_tags(name: str) -> None:
+    builder, _ = _LIFECYCLE_STEP_FNS[name]
+    for step in builder():
+        used = _merge_tags_in(step.get("blocks")) | _merge_tags_in(step.get("sms_body"))
+        used |= _merge_tags_in(step.get("subject")) | _merge_tags_in(step.get("preheader"))
+        # contact.<key> is a free-form namespace onto contact attributes, not a
+        # tag that appears in MERGE_TAGS itself.
+        unknown = {t for t in used if t not in _KNOWN_MERGE_TAGS and not t.startswith("contact.")}
+        assert not unknown, f"{name} step {step['step_index']} uses unknown merge tag(s): {unknown}"
+
+
+def test_onboarding_never_carries_a_discount() -> None:
+    # Onboarding is explicitly "no discount anywhere" — a pitch is not the
+    # point of a welcome sequence.
+    for step in templates.welcome_steps():
+        assert step["promo_mode"] == "none"
+        assert not step.get("discount_percent")
+
+
+def test_activation_rescue_and_winback_offer_only_the_last_step() -> None:
+    # "One offer only" — everywhere else in these two arcs is about removing a
+    # blocker or rebuilding the relationship, not pitching a price.
+    for builder in (templates.activation_rescue_steps, templates.winback_steps):
+        steps = builder()
+        offering = [s["step_index"] for s in steps if s["promo_mode"] != "none"]
+        assert offering == [steps[-1]["step_index"]]
+        assert all(s.get("discount_percent") for s in steps if s["promo_mode"] != "none")
+
+
+def test_trial_ending_sms_is_the_only_sms_in_the_lifecycle_set() -> None:
+    # SMS is expensive and rationed (471 of ~21,598 reachable users have SMS
+    # consent) so it should show up exactly once, on the final trial-ending
+    # reminder, and nowhere else in the lifecycle set.
+    steps = templates.trial_ending_steps()
+    sms_steps = [s for s in steps if s["channel"] == "sms"]
+    assert len(sms_steps) == 1
+    assert sms_steps[0]["step_index"] == steps[-1]["step_index"]
+    for builder in (templates.welcome_steps, templates.activation_rescue_steps, templates.winback_steps):
+        assert all(s["channel"] == "email" for s in builder())
+
+
+def test_lifecycle_campaigns_are_wired_as_fitfo_not_a_coach() -> None:
+    from app.services import marketing_seed
+
+    assert len(marketing_seed.LIFECYCLE_CAMPAIGNS) == 4
+    for config in marketing_seed.LIFECYCLE_CAMPAIGNS:
+        assert config["channel"] in ("email", "sms", "multi")
+        # These speak as the product; nothing here should read as a coach's
+        # own nurture sequence.
+        assert "coach_id" not in config
+        assert "fitfo" in config["description"].lower()
+        assert "coach" not in config["name"].lower()
+
+
+def test_seed_all_default_signature_keeps_lifecycle_opt_in() -> None:
+    import inspect
+
+    from app.services import marketing_seed
+
+    signature = inspect.signature(marketing_seed.seed_all)
+    assert signature.parameters["include_lifecycle"].default is False
+
+
+def test_plan_lists_lifecycle_campaigns_under_their_own_key() -> None:
+    import inspect
+
+    from app.services import marketing_seed
+
+    source = inspect.getsource(marketing_seed.plan)
+    # Kept out of `communities` deliberately — these are FitFo-the-product
+    # campaigns, not per-creator nurture, and should read as an optional extra.
+    assert "app_lifecycle" in source
+
+
+# ---------------------------------------------------------------------------
+# Seed resync — the escape hatch for campaigns created from an older arc
+# ---------------------------------------------------------------------------
+def test_resync_email_steps_replaces_stale_copy_but_keeps_scheduling(monkeypatch):
+    """Re-push template copy onto an already-seeded campaign.
+
+    /seed is skip-if-exists, so a campaign created before the template changed
+    keeps its old emails and a re-seed just says "already exists". Resync is the
+    only way to pull the current copy through, and it must not clobber the
+    operational fields (delay, send hour, enabled/disabled) while doing it.
+    """
+    from app.services import marketing_campaigns as campaigns
+    from app.services import marketing_seed
+
+    campaign = {"id": "camp-1", "key": "nurture-jesse"}
+    # Step 1 is stale, step 2 already matches the template, step 3 is missing.
+    template = marketing_seed.marketing_templates.email_steps()
+    stale = {
+        "id": "step-1",
+        "step_index": 1,
+        "subject": "an older subject",
+        "preheader": "old",
+        "blocks": [{"type": "text", "text": "old copy"}],
+        "cta_label": "Old CTA",
+        "promo_mode": "none",
+        "discount_percent": None,
+        "trial_days": None,
+        "discount_scope": "first_month",
+        "name": "Day 1",
+        "delay_days": 4,
+        "status": "disabled",
+    }
+    fresh = {"id": "step-2", **{k: template[1].get(k) for k in (
+        "step_index", "subject", "preheader", "blocks", "cta_label", "promo_mode",
+        "discount_percent", "trial_days", "discount_scope", "name")}}
+
+    patches: list = []
+    created: list = []
+    monkeypatch.setattr(campaigns, "get_campaign_by_key", lambda key: campaign)
+    monkeypatch.setattr(campaigns, "list_steps", lambda cid: [stale, fresh])
+    monkeypatch.setattr(
+        campaigns, "update_step",
+        lambda sid, patch, actor=None: patches.append((sid, patch)) or {"id": sid},
+    )
+    monkeypatch.setattr(
+        campaigns, "create_step",
+        lambda cid, step, actor=None: created.append(step["step_index"]) or {"id": "new"},
+    )
+
+    result = marketing_seed.resync_email_steps(campaign_keys=["nurture-jesse"], actor="test")
+
+    row = result["campaigns"][0]
+    assert row["status"] == "resynced"
+    assert row["steps_updated"] == 1, "the stale step should be rewritten"
+    assert row["steps_unchanged"] == 1, "a step already matching must not be touched"
+    assert row["steps_created"] == len(template) - 2, "missing steps get created"
+
+    # The one update carried the template copy, and left scheduling alone.
+    step_id, patch = patches[0]
+    assert step_id == "step-1"
+    assert patch["subject"] == template[0]["subject"]
+    assert "delay_days" not in patch, "scheduling is an operational choice, not copy"
+    assert "status" not in patch, "a disabled step must stay disabled"
+
+
+def test_resync_reports_missing_campaigns_instead_of_raising(monkeypatch):
+    from app.services import marketing_campaigns as campaigns
+    from app.services import marketing_seed
+
+    monkeypatch.setattr(campaigns, "get_campaign_by_key", lambda key: None)
+    result = marketing_seed.resync_email_steps(campaign_keys=["nope"])
+    assert result["campaigns"] == [{"campaign_key": "nope", "status": "missing"}]
+
+
+def test_create_list_does_not_use_on_conflict_against_an_expression_index(monkeypatch):
+    """marketing_lists uniqueness is a functional index, so upsert cannot work.
+
+    235_marketing_engine.sql declares `unique index ... on marketing_lists
+    (lower(key))`. Postgres cannot infer an expression index from
+    `ON CONFLICT (key)`, so the old upsert raised 42P10 and every seed run
+    failed with zero campaigns created. This pins the read-then-write path.
+    """
+    from app.services import marketing_contacts
+
+    calls = {"insert": 0, "update": 0, "upsert": 0}
+
+    class _Q:
+        def __init__(self, store):
+            self.store = store
+
+        def upsert(self, *a, **k):
+            calls["upsert"] += 1
+            raise AssertionError("create_list must not use upsert on marketing_lists")
+
+        def insert(self, row):
+            calls["insert"] += 1
+            self.store.append(dict(row, id="list-1"))
+            return self
+
+        def update(self, patch):
+            calls["update"] += 1
+            self.patch = patch
+            return self
+
+        def eq(self, *a, **k):
+            return self
+
+        def execute(self):
+            return type("R", (), {"data": list(self.store)})()
+
+    store: list = []
+    monkeypatch.setattr(marketing_contacts, "get_supabase", lambda: type("S", (), {"table": staticmethod(lambda _n: _Q(store))})())
+    monkeypatch.setattr(marketing_contacts, "get_list_by_key", lambda key: None)
+    monkeypatch.setattr(marketing_contacts.mdb, "record_audit", lambda **k: None)
+
+    result = marketing_contacts.create_list(key="Leads-Jesse", name="Jesse leads", actor="test")
+
+    assert calls["upsert"] == 0
+    assert calls["insert"] == 1
+    assert result["key"] == "leads-jesse", "keys are normalised to lowercase"
+
+
+def test_create_list_updates_an_existing_key_instead_of_duplicating(monkeypatch):
+    from app.services import marketing_contacts
+
+    seen = {}
+
+    class _Q:
+        def update(self, patch):
+            seen["patch"] = patch
+            return self
+
+        def eq(self, *a, **k):
+            return self
+
+        def execute(self):
+            return type("R", (), {"data": [{"id": "list-1", "key": "leads-jesse"}]})()
+
+        def insert(self, row):
+            raise AssertionError("must not insert when the key already exists")
+
+    monkeypatch.setattr(marketing_contacts, "get_supabase", lambda: type("S", (), {"table": staticmethod(lambda _n: _Q())})())
+    monkeypatch.setattr(marketing_contacts, "get_list_by_key", lambda key: {"id": "list-1", "key": key})
+    monkeypatch.setattr(marketing_contacts.mdb, "record_audit", lambda **k: None)
+
+    result = marketing_contacts.create_list(key="leads-jesse", name="Renamed", actor="test")
+
+    assert result["id"] == "list-1"
+    assert seen["patch"]["name"] == "Renamed"
+    assert "key" not in seen["patch"], "the key itself is the identity and must not be rewritten"

@@ -17,7 +17,7 @@ def _intake(**over):
         "session_minutes": 60,
         "goal": "Faster swim splits",
         "equipment": ["fins", "pull_buoy"],
-        "environment": "pool",
+        "environment": ["pool"],
     }
     base.update(over)
     return base
@@ -291,3 +291,28 @@ class TestPlainText(unittest.TestCase):
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
+
+class TestSessionLogStatus(unittest.TestCase):
+    """Completion status added by 236_swim_session_log_status.sql."""
+
+    def setUp(self):
+        from app.services import swim_intake
+
+        self.svc = swim_intake
+
+    def test_missing_or_unknown_status_reads_completed(self):
+        self.assertEqual(self.svc.normalize_session_status(None), "completed")
+        self.assertEqual(self.svc.normalize_session_status(""), "completed")
+        self.assertEqual(self.svc.normalize_session_status("nonsense"), "completed")
+
+    def test_known_statuses_pass_through_case_insensitively(self):
+        self.assertEqual(self.svc.normalize_session_status("skipped"), "skipped")
+        self.assertEqual(self.svc.normalize_session_status(" PARTIAL "), "partial")
+        self.assertEqual(self.svc.normalize_session_status("modified"), "modified")
+
+    def test_every_mobile_status_is_accepted(self):
+        # Mirrors STATUS_OPTIONS in mobile/src/lib/swimSessionLog.ts.
+        for status in ("completed", "modified", "partial", "skipped"):
+            self.assertEqual(self.svc.normalize_session_status(status), status)
+            self.assertIn(status, self.svc.SESSION_STATUSES)
