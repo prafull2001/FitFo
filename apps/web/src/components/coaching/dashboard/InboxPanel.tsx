@@ -5,6 +5,7 @@ import type { CohortClient } from "@/lib/coachingApi";
 import type { DirectReplyState } from "./inboxStatus";
 
 export interface InboxPanelProps {
+  coachId: string;
   clients: CohortClient[];
   onAddClient?: () => void;
   initialClientId?: string | null;

@@ -2742,11 +2742,13 @@ export function saveCoachOnboarding(
   onboarding: CoachOnboarding;
   onboarded_at: string | null;
   published_offers_count?: number;
+  creator_brain_training_started?: boolean;
 }> {
   return request<{
     onboarding: CoachOnboarding;
     onboarded_at: string | null;
     published_offers_count?: number;
+    creator_brain_training_started?: boolean;
   }>("/me/onboarding", { auth: "coach", method: "PUT", body: patch });
 }
 

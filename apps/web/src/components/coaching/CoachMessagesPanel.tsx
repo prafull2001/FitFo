@@ -45,7 +45,6 @@ import {
   deleteRoomMessage,
   editClientDirectMessage,
   editRoomMessage,
-  fetchChatConfig,
   fetchChatToken,
   fetchCoachVoice,
   getClientDirectMessages,
@@ -60,6 +59,7 @@ import {
   suggestClientNudges,
   suggestClientReply,
   type CoachChatConfig,
+  type CoachDirectThread,
   type CoachChatRoom,
   type CoachMemberMute,
   type CoachMuteDuration,
@@ -106,6 +106,40 @@ import { useCoachingChatReminders } from "@/lib/coachingChatReminders";
 import { prepareChatContent } from "@/lib/chatContent";
 
 type WhopElementsHandle = ReturnType<typeof loadWhopElements>;
+
+const NATIVE_CHAT_CONFIG: CoachChatConfig = {
+  enabled: true,
+  can_create_rooms: true,
+};
+const coachRoomListCache = new Map<string, CoachChatRoom[]>();
+const directThreadCache = new Map<string, CoachDirectThread>();
+let coachChatCacheGeneration = 0;
+const sharedThreadCache = new Map<
+  string,
+  {
+    current_user_id: string;
+    messages: CoachRoomChatMessage[];
+    member_mutes: CoachMemberMute[];
+    allow_uploads: boolean;
+  }
+>();
+
+export function clearCoachMessageCaches() {
+  coachChatCacheGeneration += 1;
+  coachRoomListCache.clear();
+  directThreadCache.clear();
+  sharedThreadCache.clear();
+}
+
+function cacheRecent<K, V>(cache: Map<K, V>, key: K, value: V, maxEntries: number) {
+  cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > maxEntries) {
+    const oldest = cache.keys().next().value as K | undefined;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
 
 /** Stable token getter — the SDK calls this and refreshes the token itself. */
 async function getChatToken(): Promise<string> {
@@ -222,6 +256,7 @@ function focusableElements(container: HTMLElement): HTMLElement[] {
 }
 
 export function CoachMessagesPanel({
+  coachId,
   clients,
   onAddClient,
   initialClientId,
@@ -239,6 +274,7 @@ export function CoachMessagesPanel({
   onActiveDirectClientChange,
   containerClassName = "flex h-[calc(100vh-9rem)] gap-1.5",
 }: {
+  coachId: string;
   clients: CohortClient[];
   onAddClient?: () => void;
   initialClientId?: string | null;
@@ -263,10 +299,13 @@ export function CoachMessagesPanel({
   containerClassName?: string;
 }) {
   const [elements, setElements] = useState<WhopElementsHandle | null>(null);
-  const [config, setConfig] = useState<CoachChatConfig | null>(null);
-  const [rooms, setRooms] = useState<CoachChatRoom[]>([]);
-  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const config = NATIVE_CHAT_CONFIG;
+  const cachedRooms = coachRoomListCache.get(coachId);
+  const [rooms, setRooms] = useState<CoachChatRoom[]>(() => cachedRooms ?? []);
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(
+    () => cachedRooms?.find((room) => room.room_type !== "private")?.id ?? null,
+  );
+  const [loading, setLoading] = useState(() => !cachedRooms);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -289,32 +328,36 @@ export function CoachMessagesPanel({
   }, []);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    const hasCachedRooms = coachRoomListCache.has(coachId);
+    const cacheGeneration = coachChatCacheGeneration;
+    if (!hasCachedRooms) setLoading(true);
     setError(null);
     try {
-      const cfg = await fetchChatConfig();
-      setConfig(cfg);
-      if (cfg.enabled) {
-        const { rooms: list } = await listChatRooms();
-        const normalized = dedupePrivateRooms(list);
-        setRooms(normalized);
-        setActiveRoomId((prev) => {
-          if (prev && normalized.some((room) => room.id === prev)) return prev;
-          return normalized.find((room) => room.room_type !== "private")?.id ?? null;
-        });
-      }
+      const { rooms: list } = await listChatRooms();
+      if (cacheGeneration !== coachChatCacheGeneration) return;
+      const normalized = dedupePrivateRooms(list);
+      cacheRecent(coachRoomListCache, coachId, normalized, 4);
+      setRooms(normalized);
+      setActiveRoomId((prev) => {
+        if (prev && normalized.some((room) => room.id === prev)) return prev;
+        return normalized.find((room) => room.room_type !== "private")?.id ?? null;
+      });
     } catch (e) {
       setError(e instanceof CoachingApiError ? e.message : "Could not load chat.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [coachId]);
 
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!loading) cacheRecent(coachRoomListCache, coachId, rooms, 4);
+  }, [coachId, loading, rooms]);
 
   useEffect(() => {
     if (!initialRoomId || loading || !config?.enabled) return;
@@ -947,6 +990,7 @@ export function CoachMessagesPanel({
         {activeRoom?.room_type === "private" && activeDirectClientId && activeDirectClientName ? (
           <DirectClientChat
             key={activeDirectClientId}
+            coachId={coachId}
             clientId={activeDirectClientId}
             clientName={activeDirectClientName}
             cohortClient={clients.find((item) => item.id === activeDirectClientId) ?? null}
@@ -977,6 +1021,7 @@ export function CoachMessagesPanel({
         ) : activeRoom && activeRoomIsSharedNative ? (
           <NativeRoomChat
             key={activeRoom.id}
+            coachId={coachId}
             room={activeRoom}
             onBack={() => setActiveRoomId(null)}
           />
@@ -1175,6 +1220,7 @@ function ResizableChatComposer({
 }
 
 function DirectClientChat({
+  coachId,
   clientId,
   clientName,
   cohortClient = null,
@@ -1190,6 +1236,7 @@ function DirectClientChat({
   onToggleReminder,
   onBack,
 }: {
+  coachId: string;
   clientId: string;
   clientName: string;
   cohortClient?: CohortClient | null;
@@ -1205,9 +1252,13 @@ function DirectClientChat({
   onToggleReminder: () => void;
   onBack?: () => void;
 }) {
-  const [messages, setMessages] = useState<CoachRoomChatMessage[]>([]);
-  const [meId, setMeId] = useState("");
-  const [loading, setLoading] = useState(true);
+  const threadCacheKey = `${coachId}:${clientId}`;
+  const cachedThread = directThreadCache.get(threadCacheKey);
+  const [messages, setMessages] = useState<CoachRoomChatMessage[]>(
+    () => cachedThread?.messages ?? [],
+  );
+  const [meId, setMeId] = useState(() => cachedThread?.current_user_id ?? "");
+  const [loading, setLoading] = useState(() => !cachedThread);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [replyingTo, setReplyingTo] = useState<CoachRoomChatMessage | null>(null);
@@ -1435,12 +1486,15 @@ function DirectClientChat({
 
   const load = useCallback(
     async (initial: boolean) => {
-      if (initial) setLoading(true);
+      const hasCachedThread = directThreadCache.has(threadCacheKey);
+      if (initial && !hasCachedThread) setLoading(true);
       const mutationVersion = messageMutationVersionRef.current;
       const requestId = ++latestLoadRequestRef.current;
+      const cacheGeneration = coachChatCacheGeneration;
       try {
         const thread = await getClientDirectMessages(clientId);
         if (
+          cacheGeneration !== coachChatCacheGeneration ||
           mutationVersion !== messageMutationVersionRef.current ||
           requestId !== latestLoadRequestRef.current
         ) {
@@ -1448,6 +1502,7 @@ function DirectClientChat({
         }
         setMeId(thread.current_user_id);
         setMessages(thread.messages);
+        cacheRecent(directThreadCache, threadCacheKey, thread, 50);
         const latest = thread.messages[thread.messages.length - 1] ?? null;
         onReplyStateChanged?.(clientId, {
           awaiting: Boolean(latest && !latest.author.is_coach),
@@ -1468,10 +1523,10 @@ function DirectClientChat({
           setError(e instanceof CoachingApiError ? e.message : "Couldn't load this chat.");
         }
       } finally {
-        if (initial) setLoading(false);
+        if (initial && !hasCachedThread) setLoading(false);
       }
     },
-    [clientId, onReplyStateChanged, onThreadOpened],
+    [clientId, onReplyStateChanged, onThreadOpened, threadCacheKey],
   );
 
   useEffect(() => {
@@ -1479,6 +1534,17 @@ function DirectClientChat({
     const timer = window.setInterval(() => void load(false), POLL_MS);
     return () => window.clearInterval(timer);
   }, [load]);
+
+  useEffect(() => {
+    if (!loading) {
+      cacheRecent(
+        directThreadCache,
+        threadCacheKey,
+        { current_user_id: meId, messages },
+        50,
+      );
+    }
+  }, [loading, meId, messages, threadCacheKey]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -2074,17 +2140,27 @@ function DirectClientChat({
  * coach moderation: delete any message, mute members on a timer.
  */
 function NativeRoomChat({
+  coachId,
   room,
   onBack,
 }: {
+  coachId: string;
   room: CoachChatRoom;
   onBack?: () => void;
 }) {
-  const [messages, setMessages] = useState<CoachRoomChatMessage[]>([]);
-  const [meId, setMeId] = useState("");
-  const [mutes, setMutes] = useState<CoachMemberMute[]>([]);
-  const [allowUploads, setAllowUploads] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const threadCacheKey = `${coachId}:${room.id}`;
+  const cachedThread = sharedThreadCache.get(threadCacheKey);
+  const [messages, setMessages] = useState<CoachRoomChatMessage[]>(
+    () => cachedThread?.messages ?? [],
+  );
+  const [meId, setMeId] = useState(() => cachedThread?.current_user_id ?? "");
+  const [mutes, setMutes] = useState<CoachMemberMute[]>(
+    () => cachedThread?.member_mutes ?? [],
+  );
+  const [allowUploads, setAllowUploads] = useState(
+    () => cachedThread?.allow_uploads ?? false,
+  );
+  const [loading, setLoading] = useState(() => !cachedThread);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [replyingTo, setReplyingTo] = useState<CoachRoomChatMessage | null>(null);
@@ -2097,9 +2173,12 @@ function NativeRoomChat({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
+  const threadMutationVersionRef = useRef(0);
+  const latestLoadRequestRef = useRef(0);
 
   const patchMessageLike = useCallback(
     (messageId: string, patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => {
+      threadMutationVersionRef.current += 1;
       setMessages((prev) =>
         prev.map((item) => (item.id === messageId ? { ...item, ...patch } : item)),
       );
@@ -2125,9 +2204,11 @@ function NativeRoomChat({
     if (!editingMessageId || editBusy) return;
     const text = prepareChatContent(editDraft);
     if (!text) return;
+    threadMutationVersionRef.current += 1;
     setEditBusy(true);
     try {
       const updated = await editRoomMessage(room.id, editingMessageId, text);
+      threadMutationVersionRef.current += 1;
       setMessages((prev) =>
         prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
       );
@@ -2144,23 +2225,35 @@ function NativeRoomChat({
 
   const load = useCallback(
     async (initial: boolean) => {
-      if (initial) setLoading(true);
+      const hasCachedThread = sharedThreadCache.has(threadCacheKey);
+      if (initial && !hasCachedThread) setLoading(true);
+      const mutationVersion = threadMutationVersionRef.current;
+      const requestId = ++latestLoadRequestRef.current;
+      const cacheGeneration = coachChatCacheGeneration;
       try {
         const thread = await getRoomMessages(room.id);
+        if (
+          cacheGeneration !== coachChatCacheGeneration ||
+          mutationVersion !== threadMutationVersionRef.current ||
+          requestId !== latestLoadRequestRef.current
+        ) {
+          return;
+        }
         setMeId(thread.current_user_id);
         setMessages(thread.messages);
         setMutes(thread.member_mutes ?? []);
         setAllowUploads(thread.allow_uploads);
+        cacheRecent(sharedThreadCache, threadCacheKey, thread, 30);
         setError(null);
       } catch (e) {
         if (initial) {
           setError(e instanceof CoachingApiError ? e.message : "Couldn’t load this chat.");
         }
       } finally {
-        if (initial) setLoading(false);
+        if (initial && !hasCachedThread) setLoading(false);
       }
     },
-    [room.id],
+    [room.id, threadCacheKey],
   );
 
   useEffect(() => {
@@ -2168,6 +2261,22 @@ function NativeRoomChat({
     const timer = window.setInterval(() => void load(false), POLL_MS);
     return () => window.clearInterval(timer);
   }, [load]);
+
+  useEffect(() => {
+    if (!loading) {
+      cacheRecent(
+        sharedThreadCache,
+        threadCacheKey,
+        {
+          current_user_id: meId,
+          allow_uploads: allowUploads,
+          messages,
+          member_mutes: mutes,
+        },
+        30,
+      );
+    }
+  }, [allowUploads, loading, meId, messages, mutes, room, threadCacheKey]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -2200,6 +2309,7 @@ function NativeRoomChat({
     if ((!text && !pendingFile) || sending) return;
     const replyToMessageId = replyingTo?.id;
     const savedReply = replyingTo;
+    threadMutationVersionRef.current += 1;
     setSending(true);
     const savedDraft = draft;
     const savedFile = pendingFile;
@@ -2210,6 +2320,7 @@ function NativeRoomChat({
       const message = savedFile
         ? await sendRoomMessageWithMedia(room.id, savedFile, text)
         : await sendRoomMessage(room.id, text, { replyToMessageId });
+      threadMutationVersionRef.current += 1;
       setMessages((prev) => [...prev, message]);
       setError(null);
     } catch (e) {
@@ -2241,12 +2352,14 @@ function NativeRoomChat({
   const sendVoice = useCallback(async () => {
     const text = prepareChatContent(draft);
     if (!text || sending || sendingVoice) return;
+    threadMutationVersionRef.current += 1;
     setSendingVoice(true);
     const savedDraft = draft;
     setDraft("");
     setReplyingTo(null);
     try {
       const message = await sendRoomVoiceMessage(room.id, text);
+      threadMutationVersionRef.current += 1;
       setMessages((prev) => [...prev, message]);
       setError(null);
     } catch (e) {
@@ -2269,8 +2382,10 @@ function NativeRoomChat({
   const removeMessage = useCallback(
     async (messageId: string) => {
       if (!window.confirm("Delete this message for everyone?")) return;
+      threadMutationVersionRef.current += 1;
       try {
         await deleteRoomMessage(room.id, messageId);
+        threadMutationVersionRef.current += 1;
         setMessages((prev) => prev.filter((m) => m.id !== messageId));
       } catch (e) {
         setError(e instanceof CoachingApiError ? e.message : "Couldn’t delete the message.");
@@ -2281,8 +2396,10 @@ function NativeRoomChat({
 
   const applyMute = useCallback(async (clientId: string, duration: CoachMuteDuration) => {
     setMuteMenuFor(null);
+    threadMutationVersionRef.current += 1;
     try {
       const result = await setMemberMute({ client_id: clientId, muted: true, duration });
+      threadMutationVersionRef.current += 1;
       setMutes((prev) => [
         ...prev.filter((m) => m.client_id !== clientId),
         { coach_id: "", client_id: clientId, muted_until: result.muted_until },
@@ -2293,8 +2410,10 @@ function NativeRoomChat({
   }, []);
 
   const unmute = useCallback(async (clientId: string) => {
+    threadMutationVersionRef.current += 1;
     try {
       await setMemberMute({ client_id: clientId, muted: false });
+      threadMutationVersionRef.current += 1;
       setMutes((prev) => prev.filter((m) => m.client_id !== clientId));
     } catch (e) {
       setError(e instanceof CoachingApiError ? e.message : "Couldn’t unmute this member.");

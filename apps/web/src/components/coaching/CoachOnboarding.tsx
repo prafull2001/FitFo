@@ -139,6 +139,7 @@ export function CoachOnboarding({
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [published, setPublished] = useState(false);
+  const [creatorBrainTrainingStarted, setCreatorBrainTrainingStarted] = useState(false);
   // Top-bar toggle: flip between the setup wizard and a full-screen preview of
   // the live client page (exactly what clients see in Discover).
   const [view, setView] = useState<"onboarding" | "client">("onboarding");
@@ -211,10 +212,11 @@ export function CoachOnboarding({
           : state.offer,
       };
       await updateCoachProfile(syncCoachProfilePayload(nextState));
-      await saveCoachOnboarding(
+      const result = await saveCoachOnboarding(
         buildOnboardingSavePayload(nextState, { complete }),
       );
       setState(nextState);
+      return result;
     },
     [state],
   );
@@ -352,7 +354,8 @@ export function CoachOnboarding({
     }
     setSaving(true);
     try {
-      await persist(ONBOARDING_STEP_COUNT - 1, true, publishStatus);
+      const result = await persist(ONBOARDING_STEP_COUNT - 1, true, publishStatus);
+      setCreatorBrainTrainingStarted(Boolean(result.creator_brain_training_started));
       if (publishStatus === "published") {
         setPublished(true);
       } else {
@@ -391,8 +394,11 @@ export function CoachOnboarding({
       };
       await updateCoachProfile({ ...syncCoachProfilePayload(nextState), email });
       await updateCoachPassword(acctPassword);
-      await saveCoachOnboarding(buildOnboardingSavePayload(nextState, { complete: true }));
+      const result = await saveCoachOnboarding(
+        buildOnboardingSavePayload(nextState, { complete: true }),
+      );
       setState(nextState);
+      setCreatorBrainTrainingStarted(Boolean(result.creator_brain_training_started));
       setPublished(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create your account.");
@@ -669,6 +675,19 @@ export function CoachOnboarding({
                     />
                   </div>
                 </Field>
+                <div className="flex gap-3 rounded-2xl border border-primary/25 bg-primary/[0.07] px-4 py-3.5">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                    <Sparkles size={16} strokeWidth={2.2} />
+                  </span>
+                  <div>
+                    <p className="text-[13px] font-bold text-text-primary">
+                      Your TikTok trains your Creator Brain
+                    </p>
+                    <p className="mt-1 text-[12.5px] leading-relaxed text-text-muted">
+                      When setup finishes, FitFo learns your coaching voice and methods from your videos so AI drafts sound like you.
+                    </p>
+                  </div>
+                </div>
                 <Field label="YouTube" hint="Public">
                   <div className="flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
                     <span className="flex items-center px-3 text-text-muted">@</span>
@@ -882,6 +901,19 @@ export function CoachOnboarding({
                 <p className="mx-auto mt-2 max-w-[320px] text-sm text-text-muted">
                   Your coaching page is published. This is exactly what clients see.
                 </p>
+                {creatorBrainTrainingStarted ? (
+                  <div className="mx-auto mt-4 flex max-w-[360px] items-center gap-3 rounded-xl border border-primary/25 bg-primary/[0.08] px-4 py-3 text-left">
+                    <Sparkles className="shrink-0 text-primary" size={18} />
+                    <div>
+                      <p className="text-[12.5px] font-bold text-text-primary">
+                        Creator Brain is learning your style
+                      </p>
+                      <p className="mt-0.5 text-[11.5px] leading-relaxed text-text-muted">
+                        Your TikTok videos are being analyzed in the background.
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
                 <p className="mx-auto mt-3 max-w-[340px] truncate text-[12.5px] text-text-secondary">
                   {SITE_URL.replace(/^https?:\/\//, "").replace(/\/$/, "")}/
                   {pub.handle.replace(/^@/, "") || "yourname"}

@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 
 import { AddClientModal } from "./AddClientModal";
+import { clearCoachMessageCaches } from "./CoachMessagesPanel";
 import { ImportClientsWizard } from "./ImportClientsWizard";
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { findRosterClientMatch, applyWelcomeSentToClients } from "@/lib/coachPersonalWelcome";
@@ -799,6 +800,7 @@ export function CoachDashboard() {
 
   const signOut = () => {
     setProfileMenuOpen(false);
+    clearCoachMessageCaches();
     clearCoachToken();
     setAuthPhase("signed_out");
     setOverview(null);
@@ -1681,6 +1683,7 @@ export function CoachDashboard() {
           </div>
         ) : view === "inbox" ? (
           <InboxPanel
+            coachId={String(overview.coach.id)}
             clients={rosterForPrograms}
             onAddClient={() => openAddClient("hub")}
             initialClientId={messageClientId ?? lastInboxClientId}

@@ -40,6 +40,26 @@ import {
 type Theme = ReturnType<typeof getTheme>;
 
 const POLL_MS = 8000;
+const threadCache = new Map<string, { current_user_id: string; messages: CoachChatMessage[] }>();
+let threadCacheGeneration = 0;
+
+export function clearCoachDirectThreadCache() {
+  threadCacheGeneration += 1;
+  threadCache.clear();
+}
+
+function cacheThread(
+  key: string,
+  thread: { current_user_id: string; messages: CoachChatMessage[] },
+) {
+  threadCache.delete(key);
+  threadCache.set(key, thread);
+  while (threadCache.size > 50) {
+    const oldest = threadCache.keys().next().value;
+    if (!oldest) break;
+    threadCache.delete(oldest);
+  }
+}
 
 interface CoachChatScreenProps {
   session: CoachSession;
@@ -65,10 +85,17 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
+  const messageMutationVersionRef = useRef(0);
+  const latestLoadRequestRef = useRef(0);
 
-  const [messages, setMessages] = useState<CoachChatMessage[]>([]);
-  const [meId, setMeId] = useState<string>("");
-  const [loading, setLoading] = useState(true);
+  const threadCacheKey = `${session.profile?.id ?? "current-coach"}:${client.id}`;
+  const cachedThread = threadCache.get(threadCacheKey);
+
+  const [messages, setMessages] = useState<CoachChatMessage[]>(
+    () => cachedThread?.messages ?? [],
+  );
+  const [meId, setMeId] = useState(() => cachedThread?.current_user_id ?? "");
+  const [loading, setLoading] = useState(() => !cachedThread);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -88,21 +115,33 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
 
   const load = useCallback(
     async (initial: boolean) => {
-      if (initial) setLoading(true);
+      const hasCachedThread = threadCache.has(threadCacheKey);
+      if (initial && !hasCachedThread) setLoading(true);
+      const mutationVersion = messageMutationVersionRef.current;
+      const requestId = ++latestLoadRequestRef.current;
+      const cacheGeneration = threadCacheGeneration;
       try {
         const thread = await getClientThread(session.token, client.id);
+        if (
+          cacheGeneration !== threadCacheGeneration ||
+          mutationVersion !== messageMutationVersionRef.current ||
+          requestId !== latestLoadRequestRef.current
+        ) {
+          return;
+        }
         setMeId(thread.current_user_id);
         setMessages(thread.messages);
+        cacheThread(threadCacheKey, thread);
         setError(null);
       } catch (err) {
         if (initial) {
           setError(err instanceof CoachApiError ? err.message : "Couldn’t load this conversation.");
         }
       } finally {
-        if (initial) setLoading(false);
+        if (initial && !hasCachedThread) setLoading(false);
       }
     },
-    [session.token, client.id],
+    [session.token, client.id, threadCacheKey],
   );
 
   useEffect(() => {
@@ -112,6 +151,12 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
   }, [load]);
 
   useEffect(() => {
+    if (!loading) {
+      cacheThread(threadCacheKey, { current_user_id: meId, messages });
+    }
+  }, [loading, meId, messages, threadCacheKey]);
+
+  useEffect(() => {
     const id = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
     return () => clearTimeout(id);
   }, [messages.length]);
@@ -119,10 +164,12 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
   const send = async () => {
     const text = prepareChatContent(draft);
     if (!text || sending) return;
+    messageMutationVersionRef.current += 1;
     setSending(true);
     setDraft("");
     try {
       const message = await sendClientMessage(session.token, client.id, text);
+      messageMutationVersionRef.current += 1;
       setMessages((prev) => [...prev, message]);
     } catch (err) {
       setDraft(text); // restore so the coach doesn't lose the message

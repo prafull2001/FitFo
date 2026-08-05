@@ -29,14 +29,14 @@ import {
 } from "../../lib/coachApi";
 import { CoachDashboardScreen } from "../CoachDashboardScreen";
 import { CoachClientScreen } from "../CoachClientScreen";
-import { CoachChatScreen } from "./CoachChatScreen";
+import { CoachChatScreen, clearCoachDirectThreadCache } from "./CoachChatScreen";
 import { CoachClientsScreen } from "./CoachClientsScreen";
 import { CoachProgramsScreen } from "./CoachProgramsScreen";
 import { CoachCallsScreen } from "./CoachCallsScreen";
 import { CoachInboxScreen } from "./CoachInboxScreen";
 import { CoachOnboardingGateScreen } from "./CoachOnboardingGateScreen";
 import { CoachProfileScreen } from "./CoachProfileScreen";
-import { CoachRoomChatScreen } from "./CoachRoomChatScreen";
+import { CoachRoomChatScreen, clearCoachRoomThreadCache } from "./CoachRoomChatScreen";
 
 type CoachTab = "home" | "clients" | "programs" | "calls" | "inbox" | "profile";
 type ClientTab = "intake" | "about" | "program" | "logs" | "checkins";
@@ -251,6 +251,8 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   }, []);
 
   const handleSignOut = () => {
+    clearCoachDirectThreadCache();
+    clearCoachRoomThreadCache();
     void clearCoachSession();
     void import("../../lib/notifications").then(({ cancelLaunchCalendarReminders }) =>
       cancelLaunchCalendarReminders(),
@@ -379,6 +381,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
       {chatRoom ? (
         <View style={styles.overlay}>
           <CoachRoomChatScreen
+            key={chatRoom.id}
             session={session}
             room={chatRoom}
             onBack={() => setChatRoom(null)}
@@ -390,6 +393,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
       {chatClient ? (
         <View style={styles.overlay}>
           <CoachChatScreen
+            key={chatClient.id}
             session={session}
             client={chatClient}
             onBack={() => setChatClient(null)}

@@ -207,6 +207,58 @@ def _upsert(coach_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
     return res.data[0] if res.data else payload
 
 
+def _claim_build(
+    coach_id: str,
+    existing: Optional[Mapping[str, Any]],
+    patch: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Atomically move one Brain row into ``running`` via updated_at CAS."""
+    supa = get_coaching_supabase()
+    current = dict(existing) if existing else None
+    if current is None:
+        inserted_at = _now_iso()
+        try:
+            res = (
+                supa.table(_TABLE)
+                .insert(
+                    {
+                        "coach_id": coach_id,
+                        "status": "idle",
+                        "updated_at": inserted_at,
+                    }
+                )
+                .execute()
+            )
+            current = res.data[0] if res.data else {
+                "coach_id": coach_id,
+                "status": "idle",
+                "updated_at": inserted_at,
+            }
+        except Exception:
+            # A concurrent caller may have inserted the one-row-per-coach record.
+            current = _row(coach_id)
+            if current is None:
+                raise
+            if _normalize_status(current.get("status")) in {"running", "active"}:
+                return None
+
+    expected_updated_at = str(current.get("updated_at") or "").strip()
+    expected_status = str(current.get("status") or "idle").strip()
+    if not expected_updated_at:
+        return None
+
+    payload = {"updated_at": _now_iso(), **patch}
+    res = (
+        supa.table(_TABLE)
+        .update(payload)
+        .eq("coach_id", coach_id)
+        .eq("status", expected_status)
+        .eq("updated_at", expected_updated_at)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
 def _transcribe_timeout_sec() -> float:
     try:
         return max(30.0, float(os.environ.get("CREATOR_BRAIN_TRANSCRIBE_TIMEOUT_SEC") or 90))
@@ -543,11 +595,12 @@ def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, An
             raise CreatorBrainError("brain_already_enabled")
         # Idempotent: another click while a batch is running just returns status.
         if _running_recently(existing) and not needs_build_resume(existing):
-            return serialize(existing)
+            return {**serialize(existing), "build_started": False}
 
     initial = not bool(existing and existing.get("sections"))
-    row = _upsert(
+    row = _claim_build(
         coach_id,
+        existing,
         {
             # Background sync stays on for every connected Creator Brain.
             "sync_enabled": True,
@@ -564,7 +617,10 @@ def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, An
             "started_at": _now_iso(),
         },
     )
-    return serialize(row)
+    if row is None:
+        # Another request claimed the row after our read; only that caller runs.
+        return {**serialize(_row(coach_id)), "build_started": False}
+    return {**serialize(row), "build_started": True}
 
 
 def _transcribe_target(*, initial: bool) -> int:

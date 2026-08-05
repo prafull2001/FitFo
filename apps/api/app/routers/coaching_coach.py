@@ -604,6 +604,43 @@ def _sync_coach_from_onboarding(
     return patch
 
 
+def _maybe_start_creator_brain_training(
+    body: "CoachOnboardingRequest",
+    coach: Dict[str, Any],
+    background_tasks: BackgroundTasks,
+) -> bool:
+    """Best-effort initial Brain training from a completed onboarding."""
+    if not body.complete:
+        return False
+
+    coach_id = str(coach["id"])
+    try:
+        public_profile = body.coach_public_profile or {}
+        social_links = public_profile.get("social_links")
+        if not isinstance(social_links, dict):
+            return False
+        tiktok_url = str(social_links.get("tiktok_url") or "").strip()
+        handle = coaching_creator_brain.default_handle({"tiktok_url": tiktok_url})
+        if not handle:
+            return False
+
+        current = coaching_creator_brain.get_brain(coach_id)
+        if current.get("status") in {"running", "active", "completed"}:
+            return False
+        brain = coaching_creator_brain.start_build(
+            {**coach, "tiktok_url": tiktok_url}, handle
+        )
+        if brain.get("status") != "running" or not brain.get("build_started", True):
+            return False
+        background_tasks.add_task(
+            coaching_creator_brain.run_build, coach_id, brain["source_handle"]
+        )
+        return True
+    except Exception:  # noqa: BLE001 — Brain training must never block onboarding
+        _LOG.exception("creator brain onboarding start failed coach=%s", coach_id)
+        return False
+
+
 def _coach_profile_out(row: Dict[str, Any]) -> Dict[str, Any]:
     from app.services.swim_program import normalize_sport
 
@@ -744,6 +781,7 @@ def get_my_onboarding(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[st
 @router.put("/me/onboarding")
 def upsert_my_onboarding(
     body: CoachOnboardingRequest,
+    background_tasks: BackgroundTasks,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     answers = {
@@ -834,10 +872,14 @@ def upsert_my_onboarding(
                     "shared offer draft sync failed coach=%s", coach["id"]
                 )
         published_count = _maybe_publish_offers(str(coach["id"]), body, supa)
+        creator_brain_training_started = _maybe_start_creator_brain_training(
+            body, coach, background_tasks
+        )
         return {
             "onboarding": res.data[0] if res.data else payload,
             "onboarded_at": onboarded_at,
             "published_offers_count": published_count,
+            "creator_brain_training_started": creator_brain_training_started,
         }
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -4241,7 +4283,7 @@ def build_creator_brain(
     except Exception as exc:  # noqa: BLE001
         _LOG.exception("creator brain build failed to start for coach %s", coach.get("id"))
         raise HTTPException(status_code=503, detail="creator_brain_storage_unavailable") from exc
-    if brain.get("status") == "running":
+    if brain.get("status") == "running" and brain.get("build_started", True):
         background_tasks.add_task(
             coaching_creator_brain.run_build, str(coach["id"]), brain["source_handle"]
         )

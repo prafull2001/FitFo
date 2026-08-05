@@ -174,18 +174,23 @@ class StartBuildTests(unittest.TestCase):
 
     def test_falls_back_to_profile_handle(self):
         with mock.patch.object(brain, "_row", return_value=None), mock.patch.object(
-            brain, "_upsert", side_effect=lambda cid, patch: {"coach_id": cid, **patch}
-        ) as upsert:
+            brain,
+            "_claim_build",
+            side_effect=lambda cid, _existing, patch: {"coach_id": cid, **patch},
+        ) as claim:
             result = brain.start_build(
                 {"id": "c1", "tiktok_url": "https://tiktok.com/@nunoliftz"}, None
             )
         self.assertEqual(result["status"], "running")
+        self.assertTrue(result["build_started"])
         self.assertEqual(result["source_handle"], "nunoliftz")
-        self.assertEqual(upsert.call_args.args[0], "c1")
+        self.assertEqual(claim.call_args.args[0], "c1")
 
     def test_explicit_handle_wins_and_is_cleaned(self):
         with mock.patch.object(brain, "_row", return_value=None), mock.patch.object(
-            brain, "_upsert", side_effect=lambda cid, patch: {"coach_id": cid, **patch}
+            brain,
+            "_claim_build",
+            side_effect=lambda cid, _existing, patch: {"coach_id": cid, **patch},
         ):
             result = brain.start_build({"id": "c1"}, "@JacobCoach")
         self.assertEqual(result["source_handle"], "JacobCoach")
@@ -202,16 +207,19 @@ class StartBuildTests(unittest.TestCase):
             "source_stats": {"stage": "scraping", "batch_size": 10},
         }
         with mock.patch.object(brain, "_row", return_value=running_row), mock.patch.object(
-            brain, "_upsert"
-        ) as upsert:
+            brain, "_claim_build"
+        ) as claim:
             result = brain.start_build({"id": "c1"}, "jacob")
         self.assertEqual(result["status"], "running")
-        upsert.assert_not_called()
+        self.assertFalse(result["build_started"])
+        claim.assert_not_called()
 
     def test_stale_running_row_can_restart(self):
         stale_row = {"status": "running", "started_at": "2026-01-01T00:00:00+00:00"}
         with mock.patch.object(brain, "_row", return_value=stale_row), mock.patch.object(
-            brain, "_upsert", side_effect=lambda cid, patch: {"coach_id": cid, **patch}
+            brain,
+            "_claim_build",
+            side_effect=lambda cid, _existing, patch: {"coach_id": cid, **patch},
         ):
             result = brain.start_build({"id": "c1"}, "jacob")
         self.assertEqual(result["status"], "running")
@@ -259,14 +267,30 @@ class StartBuildTests(unittest.TestCase):
             "ingestion_state": {"ingested_video_ids": ["1"], "total_ingested": 1},
         }
         with mock.patch.object(brain, "_row", return_value=active_row), mock.patch.object(
-            brain, "_upsert", side_effect=lambda cid, patch: {"coach_id": cid, **patch}
-        ) as upsert:
+            brain,
+            "_claim_build",
+            side_effect=lambda cid, _existing, patch: {"coach_id": cid, **patch},
+        ) as claim:
             result = brain.start_build({"id": "c1"}, "jacob")
         self.assertEqual(result["status"], "running")
         self.assertTrue(result["sync_enabled"])
         self.assertEqual(result["batch_size"], 10)
-        self.assertEqual(upsert.call_args.args[1]["source_stats"]["sync_mode"], "incremental")
-        self.assertEqual(upsert.call_args.args[1]["source_stats"]["batch_size"], 10)
+        self.assertEqual(claim.call_args.args[2]["source_stats"]["sync_mode"], "incremental")
+        self.assertEqual(claim.call_args.args[2]["source_stats"]["batch_size"], 10)
+
+    def test_losing_atomic_claim_does_not_start_duplicate_work(self):
+        running_row = {
+            "status": "running",
+            "source_handle": "jacob",
+            "started_at": "2026-08-05T16:00:00+00:00",
+        }
+        with mock.patch.object(
+            brain, "_row", side_effect=[None, running_row]
+        ), mock.patch.object(brain, "_claim_build", return_value=None):
+            result = brain.start_build({"id": "c1"}, "jacob")
+
+        self.assertEqual(result["status"], "running")
+        self.assertFalse(result["build_started"])
 
     def test_rejects_handle_change_after_brain_exists(self):
         active_row = {

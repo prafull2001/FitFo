@@ -337,12 +337,11 @@ function IntakeTab({
     );
   }
 
-  const fields = [
-    { label: "Goal", value: summary.goal },
-    { label: "Training experience", value: summary.trainingExperience },
+  const trainingFields = [
+    { label: "Experience", value: summary.trainingExperience },
     { label: "Days per week", value: summary.daysPerWeek },
     { label: "Gym access", value: summary.gymAccess },
-    { label: "Current bodyweight", value: summary.currentBodyweight },
+    { label: "Bodyweight", value: summary.currentBodyweight },
     { label: "Session length", value: summary.sessionLength },
     { label: "Available days", value: summary.trainingDays },
   ].filter((field) => field.value);
@@ -351,31 +350,65 @@ function IntakeTab({
     <View style={styles.tabBody}>
       <VitalsPanel vitals={vitals} theme={theme} />
 
-      <Text translate={false} style={styles.intakeEyebrow}>
-        CLIENT INTAKE
-      </Text>
-      {summary.submittedAt ? (
-        <Text style={styles.intakeSubmitted}>
-          Submitted {relativeTime(summary.submittedAt)}
+      <View style={styles.intakeHeading}>
+        <Text translate={false} style={styles.intakeEyebrow}>
+          CLIENT INTAKE
         </Text>
+        {summary.submittedAt ? (
+          <Text style={styles.intakeSubmitted}>
+            Submitted {relativeTime(summary.submittedAt)}
+          </Text>
+        ) : null}
+      </View>
+
+      {summary.goal || summary.mainStruggle ? (
+        <View style={styles.intakeFocusCard}>
+          <View style={styles.intakeFocusHeader}>
+            <View style={styles.intakeFocusIcon}>
+              <Ionicons color={theme.colors.primary} name="flag-outline" size={16} />
+            </View>
+            <Text translate={false} style={styles.intakeFocusLabel}>
+              COACHING FOCUS
+            </Text>
+          </View>
+          {summary.goal ? <Text style={styles.intakeGoal}>{summary.goal}</Text> : null}
+          {summary.mainStruggle ? (
+            <View
+              style={[
+                styles.intakeStruggle,
+                summary.goal ? styles.intakeStruggleWithGoal : null,
+              ]}
+            >
+              <Text style={styles.intakeStruggleLabel}>Main struggle</Text>
+              <Text style={styles.intakeStruggleValue}>{summary.mainStruggle}</Text>
+            </View>
+          ) : null}
+        </View>
       ) : null}
 
-      {fields.map((field) => (
-        <Card key={field.label} title={field.label} theme={theme}>
-          <Text style={styles.intakeValue}>{field.value}</Text>
-        </Card>
-      ))}
-
-      {summary.mainStruggle ? (
-        <Card title="Main struggle" theme={theme}>
-          <Text style={styles.intakeValue}>{summary.mainStruggle}</Text>
+      {trainingFields.length > 0 ? (
+        <Card title="Training setup" theme={theme}>
+          <View style={styles.intakeSetupGrid}>
+            {trainingFields.map((field) => (
+              <View key={field.label} style={styles.intakeSetupTile}>
+                <Text translate={false} style={styles.intakeSetupLabel}>
+                  {field.label.toUpperCase()}
+                </Text>
+                <Text style={styles.intakeSetupValue}>{field.value}</Text>
+              </View>
+            ))}
+          </View>
         </Card>
       ) : null}
 
       {summary.injuriesLimitations ? (
-        <Card title="Injuries / limitations" theme={theme}>
-          <Text style={styles.intakeValue}>{summary.injuriesLimitations}</Text>
-        </Card>
+        <View style={styles.intakeAlertCard}>
+          <View style={styles.intakeAlertHeader}>
+            <Ionicons color={theme.colors.error} name="alert-circle-outline" size={18} />
+            <Text style={styles.intakeAlertTitle}>Injuries / limitations</Text>
+          </View>
+          <Text style={styles.intakeAlertValue}>{summary.injuriesLimitations}</Text>
+        </View>
       ) : null}
 
       {summary.weakPoints.length > 0 ? (
@@ -1196,21 +1229,102 @@ function createStyles(theme: Theme) {
       paddingVertical: 10,
     },
     retryText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    intakeHeading: { gap: 3, paddingHorizontal: 2 },
     intakeEyebrow: {
       color: colors.primary,
       fontFamily: F.bold,
       fontSize: 10,
       letterSpacing: 0.8,
-      paddingHorizontal: 2,
     },
     intakeSubmitted: {
       color: colors.textMuted,
       fontFamily: F.medium,
       fontSize: 12,
-      marginBottom: 4,
-      paddingHorizontal: 2,
     },
-    intakeValue: {
+    intakeFocusCard: {
+      backgroundColor: `${colors.primary}12`,
+      borderColor: `${colors.primary}45`,
+      borderRadius: 14,
+      borderWidth: 1,
+      gap: 14,
+      padding: 18,
+    },
+    intakeFocusHeader: { alignItems: "center", flexDirection: "row", gap: 8 },
+    intakeFocusIcon: {
+      alignItems: "center",
+      backgroundColor: `${colors.primary}18`,
+      borderRadius: 8,
+      height: 28,
+      justifyContent: "center",
+      width: 28,
+    },
+    intakeFocusLabel: {
+      color: colors.primary,
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 0.8,
+    },
+    intakeGoal: {
+      color: colors.textPrimary,
+      fontFamily: F.black,
+      fontSize: 23,
+      letterSpacing: -0.4,
+      lineHeight: 28,
+    },
+    intakeStruggle: { gap: 4 },
+    intakeStruggleWithGoal: {
+      borderTopColor: `${colors.primary}28`,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      paddingTop: 12,
+    },
+    intakeStruggleLabel: {
+      color: colors.textMuted,
+      fontFamily: MONO,
+      fontSize: 10,
+      letterSpacing: 0.5,
+      textTransform: "uppercase",
+    },
+    intakeStruggleValue: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    intakeSetupGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    intakeSetupTile: {
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 10,
+      flexBasis: "47%",
+      flexGrow: 1,
+      gap: 4,
+      justifyContent: "center",
+      minHeight: 68,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    intakeSetupLabel: {
+      color: colors.textMuted,
+      fontFamily: MONO,
+      fontSize: 9,
+      letterSpacing: 0.5,
+    },
+    intakeSetupValue: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 14,
+      lineHeight: 18,
+    },
+    intakeAlertCard: {
+      backgroundColor: `${colors.error}10`,
+      borderColor: `${colors.error}38`,
+      borderRadius: 12,
+      borderWidth: 1,
+      gap: 9,
+      padding: 16,
+    },
+    intakeAlertHeader: { alignItems: "center", flexDirection: "row", gap: 8 },
+    intakeAlertTitle: { color: colors.error, fontFamily: F.bold, fontSize: 14 },
+    intakeAlertValue: {
       color: colors.textPrimary,
       fontFamily: F.medium,
       fontSize: 14,

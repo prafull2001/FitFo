@@ -46,6 +46,29 @@ import {
 type Theme = ReturnType<typeof getTheme>;
 
 const POLL_MS = 8000;
+type CachedRoomThread = {
+  current_user_id: string;
+  messages: CoachChatMessage[];
+  member_mutes: CoachMemberMute[];
+  allow_uploads: boolean;
+};
+const roomThreadCache = new Map<string, CachedRoomThread>();
+let roomThreadCacheGeneration = 0;
+
+export function clearCoachRoomThreadCache() {
+  roomThreadCacheGeneration += 1;
+  roomThreadCache.clear();
+}
+
+function cacheRoomThread(key: string, thread: CachedRoomThread) {
+  roomThreadCache.delete(key);
+  roomThreadCache.set(key, thread);
+  while (roomThreadCache.size > 30) {
+    const oldest = roomThreadCache.keys().next().value;
+    if (!oldest) break;
+    roomThreadCache.delete(oldest);
+  }
+}
 
 interface CoachRoomChatScreenProps {
   session: CoachSession;
@@ -130,12 +153,23 @@ export function CoachRoomChatScreen({
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
+  const threadMutationVersionRef = useRef(0);
+  const latestLoadRequestRef = useRef(0);
 
-  const [messages, setMessages] = useState<CoachChatMessage[]>([]);
-  const [meId, setMeId] = useState<string>("");
-  const [mutes, setMutes] = useState<CoachMemberMute[]>([]);
-  const [allowUploads, setAllowUploads] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const threadCacheKey = `${session.profile?.id ?? "current-coach"}:${room.id}`;
+  const cachedThread = roomThreadCache.get(threadCacheKey);
+
+  const [messages, setMessages] = useState<CoachChatMessage[]>(
+    () => cachedThread?.messages ?? [],
+  );
+  const [meId, setMeId] = useState(() => cachedThread?.current_user_id ?? "");
+  const [mutes, setMutes] = useState<CoachMemberMute[]>(
+    () => cachedThread?.member_mutes ?? [],
+  );
+  const [allowUploads, setAllowUploads] = useState(
+    () => cachedThread?.allow_uploads ?? false,
+  );
+  const [loading, setLoading] = useState(() => !cachedThread);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [pendingMedia, setPendingMedia] = useState<PickedAskChatMedia | null>(null);
@@ -149,23 +183,40 @@ export function CoachRoomChatScreen({
 
   const load = useCallback(
     async (initial: boolean) => {
-      if (initial) setLoading(true);
+      const hasCachedThread = roomThreadCache.has(threadCacheKey);
+      if (initial && !hasCachedThread) setLoading(true);
+      const mutationVersion = threadMutationVersionRef.current;
+      const requestId = ++latestLoadRequestRef.current;
+      const cacheGeneration = roomThreadCacheGeneration;
       try {
         const thread = await getRoomMessages(session.token, room.id);
+        if (
+          cacheGeneration !== roomThreadCacheGeneration ||
+          mutationVersion !== threadMutationVersionRef.current ||
+          requestId !== latestLoadRequestRef.current
+        ) {
+          return;
+        }
         setMeId(thread.current_user_id);
         setMessages(thread.messages);
         setMutes(thread.member_mutes ?? []);
         setAllowUploads(thread.allow_uploads);
+        cacheRoomThread(threadCacheKey, {
+          current_user_id: thread.current_user_id,
+          messages: thread.messages,
+          member_mutes: thread.member_mutes ?? [],
+          allow_uploads: thread.allow_uploads,
+        });
         setError(null);
       } catch (err) {
         if (initial) {
           setError(err instanceof CoachApiError ? err.message : "Couldn’t load this chat.");
         }
       } finally {
-        if (initial) setLoading(false);
+        if (initial && !hasCachedThread) setLoading(false);
       }
     },
-    [session.token, room.id],
+    [session.token, room.id, threadCacheKey],
   );
 
   useEffect(() => {
@@ -175,6 +226,17 @@ export function CoachRoomChatScreen({
   }, [load]);
 
   useEffect(() => {
+    if (!loading) {
+      cacheRoomThread(threadCacheKey, {
+        current_user_id: meId,
+        messages,
+        member_mutes: mutes,
+        allow_uploads: allowUploads,
+      });
+    }
+  }, [allowUploads, loading, meId, messages, mutes, threadCacheKey]);
+
+  useEffect(() => {
     const id = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
     return () => clearTimeout(id);
   }, [messages.length]);
@@ -182,6 +244,7 @@ export function CoachRoomChatScreen({
   const send = async () => {
     const text = prepareChatContent(draft);
     if ((!text && !pendingMedia) || sending) return;
+    threadMutationVersionRef.current += 1;
     setSending(true);
     const savedDraft = draft;
     const savedMedia = pendingMedia;
@@ -191,6 +254,7 @@ export function CoachRoomChatScreen({
       const message = savedMedia
         ? await sendRoomMessageWithMedia(session.token, room.id, text, savedMedia)
         : await sendRoomMessage(session.token, room.id, text);
+      threadMutationVersionRef.current += 1;
       setMessages((prev) => [...prev, message]);
       setError(null);
     } catch (err) {
@@ -224,9 +288,11 @@ export function CoachRoomChatScreen({
           text: "Delete",
           style: "destructive",
           onPress: () => {
+            threadMutationVersionRef.current += 1;
             void (async () => {
               try {
                 await deleteRoomMessage(session.token, room.id, message.id);
+                threadMutationVersionRef.current += 1;
                 setMessages((prev) => prev.filter((m) => m.id !== message.id));
               } catch (err) {
                 Alert.alert(
@@ -244,6 +310,7 @@ export function CoachRoomChatScreen({
 
   const applyMute = useCallback(
     (clientId: string, name: string, duration: CoachMuteDuration) => {
+      threadMutationVersionRef.current += 1;
       void (async () => {
         try {
           const result = await setMemberMute(session.token, {
@@ -251,6 +318,7 @@ export function CoachRoomChatScreen({
             muted: true,
             duration,
           });
+          threadMutationVersionRef.current += 1;
           setMutes((prev) => [
             ...prev.filter((m) => m.client_id !== clientId),
             { coach_id: "", client_id: clientId, muted_until: result.muted_until },
@@ -268,9 +336,11 @@ export function CoachRoomChatScreen({
 
   const unmute = useCallback(
     (clientId: string, name: string) => {
+      threadMutationVersionRef.current += 1;
       void (async () => {
         try {
           await setMemberMute(session.token, { client_id: clientId, muted: false });
+          threadMutationVersionRef.current += 1;
           setMutes((prev) => prev.filter((m) => m.client_id !== clientId));
         } catch (err) {
           Alert.alert(
